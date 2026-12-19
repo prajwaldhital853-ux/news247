@@ -19,8 +19,11 @@ export function proxy(req: NextRequest) {
   if (path === '/admin' || path.startsWith('/admin/')) {
     const url = new URL(req.url);
     /* A loopback address cannot carry a subdomain, so dev goes to admin.localhost,
-       which Chrome and Firefox resolve to the same machine. */
+       which Chrome and Firefox resolve to the same machine. A platform preview host
+       (any *.vercel.app) cannot carry one either — no DNS can exist under it — so the
+       console answers in place there and moves to its own host only on a real domain. */
     const bare = url.hostname;
+    if (bare.endsWith('.vercel.app')) return NextResponse.next();
     const loopback = bare === 'localhost' || bare === '127.0.0.1' || bare === '[::1]' || bare === '::1';
     url.hostname = loopback ? 'admin.localhost' : `admin.${bare}`;
     return NextResponse.redirect(url.toString());
