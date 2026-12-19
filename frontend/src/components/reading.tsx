@@ -2,11 +2,11 @@
 
 import React, { useEffect, useState } from 'react';
 import { useEdition } from './Edition';
-import { AdCreative, Piece, PieceDetail, RiverResponse, apiUrl, imgSrc } from '@/lib/config';
-import { AFFAIRS, locNum as locNumFn } from '@/lib/i18n';
+import { AdCreative, Piece, PieceDetail, RiverResponse, apiUrl, imgSrc, pieceHref } from '@/lib/config';
+import { AFFAIRS, LANGS, locNum as locNumFn } from '@/lib/i18n';
 import { isSaved, letterPrefs, saveLetterPrefs, toggleSave } from '@/lib/store';
 import { PlainCard } from './pieces';
-import { AdTall } from './aside';
+import { AdBand, AdTall } from './aside';
 
 interface SubjectsPayload {
   newsSubs?: string[];
@@ -30,6 +30,53 @@ function bodyParas(body: string): string[] {
     }
   }
   return paras;
+}
+
+/* Rich bodies are one HTML string; this returns its top-level blocks so the page can
+   lay an ad band between runs of paragraphs — never inside a quote or a list. */
+const VOID_TAGS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input',
+  'link', 'meta', 'source', 'track', 'wbr']);
+
+function splitBlocks(html: string): string[] {
+  const blocks: string[] = [];
+  let depth = 0;
+  let start = 0;
+  const tagRe = /<(\/?)([a-z][a-z0-9]*)\b[^>]*>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = tagRe.exec(html))) {
+    const closing = m[1] === '/';
+    const selfClose = !closing && (m[0].endsWith('/>') || VOID_TAGS.has(m[2].toLowerCase()));
+    if (closing) {
+      depth = Math.max(0, depth - 1);
+    } else if (!selfClose) {
+      depth += 1;
+    }
+    if (depth === 0 && (closing || selfClose)) {
+      blocks.push(html.slice(start, tagRe.lastIndex));
+      start = tagRe.lastIndex;
+    }
+  }
+  if (start < html.length) blocks.push(html.slice(start));
+  return blocks;
+}
+
+function runsOf(blocks: string[], every: number): string[] {
+  const runs: string[] = [];
+  for (let i = 0; i < blocks.length; i += every) {
+    runs.push(blocks.slice(i, i + every).join(''));
+  }
+  return runs;
+}
+
+function chunkList<T>(rows: T[], every: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < rows.length; i += every) out.push(rows.slice(i, i + every));
+  return out;
+}
+
+function langName(code: string): string {
+  const hit = LANGS.find(([c]) => c === code);
+  return hit ? hit[1] : code;
 }
 
 /* The subjects a reader may ask the letter for. These are the marks a piece carries, not the
@@ -116,7 +163,7 @@ function LetterLine() {
 }
 
 export function ReadPage({ piece }: { piece: PieceDetail }) {
-  const { ui, lang, locDate, locNum, fmtViews, toast } = useEdition();
+  const { ui, lang, locDate, locNum, fmtViews, toast, setPairLinks } = useEdition();
   const isNews = piece.kind === 'news';
   const src = imgSrc(piece.img);
   const paras = bodyParas(piece.body);
@@ -124,6 +171,23 @@ export function ReadPage({ piece }: { piece: PieceDetail }) {
      plain text and keeps the blank-line paragraph split it was always read with. */
   const rich = /<[a-z][a-z0-9]*[\s/>]/i.test(piece.body || '');
   const langAttr = lang === 'en' ? undefined : lang;
+
+  /* The other edition of this piece is its own story, so the language picker opens it
+     instead of leaving the reader on a text filed in another tongue (1.1). */
+  const pairs = piece.pair || [];
+  useEffect(() => {
+    const links: Record<string, string> = {};
+    for (const row of piece.pair || []) links[row.lang] = pieceHref(row);
+    setPairLinks(links);
+    return () => setPairLinks({});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [piece.slug, setPairLinks]);
+
+  /* The dateline rides at the head of the lead paragraph, as the desk filed it (1.1). */
+  const dateline = piece.place ? `${piece.place.toUpperCase()} — ` : '';
+  const richBody = dateline
+    ? piece.body.replace(/<p(\s[^>]*)?>/, (m) => `${m}<span class="dateline">${dateline}</span>`)
+    : piece.body;
 
   /* initShare: the copy and native paths stay on the page, the nets open a share window. */
   const share = (net: string) => {
@@ -180,10 +244,16 @@ export function ReadPage({ piece }: { piece: PieceDetail }) {
      river's head, so the rail never sits empty. */
   const [related, setRelated] = useState<Piece[]>([]);
   const [slot3, setSlot3] = useState<AdCreative | null>(null);
+  const [inAd, setInAd] = useState<AdCreative | null>(null);
   useEffect(() => {
     fetch(apiUrl('/api/ads/'))
       .then((r) => r.json())
-      .then((d) => setSlot3(d.slots['3'] || null))
+      .then((d) => {
+        setSlot3(d.slots['3'] || null);
+        /* The in-piece band is whatever creative the desk filed on an in-piece slot;
+           none filed, and the body reads with no break at all (10.1). */
+        setInAd((Object.values(d.slots || {}) as AdCreative[]).find((s) => s.position === 'in_piece') || null);
+      })
       .catch(() => {});
   }, []);
   useEffect(() => {
@@ -208,11 +278,19 @@ export function ReadPage({ piece }: { piece: PieceDetail }) {
     return () => { on = false; };
   }, [piece.slug, piece.subject, isNews]);
 
+  /* The body runs in blocks when the desk filed an in-piece band: one band between each
+     run of the piece's ads_every blocks, never inside a quote or a list (10.1). A piece
+     with no band keeps a single run and its markup stands untouched. */
+  const every = !piece.no_ads && piece.ads_every > 0 && inAd ? piece.ads_every : 0;
+  const adRuns = every ? runsOf(splitBlocks(richBody), every) : [richBody];
+  const paraRuns = every ? chunkList(paras, every) : [paras];
+
   return (
     <div className="layout layout--2">
       <section className="read">
       <p className="kicker-row">
         <span className={isNews ? 'kicker kicker--news' : 'kicker'}>{ui(piece.label)}</span>
+        {piece.kicker && <span className="chip chip--on">{piece.kicker}</span>}
         <a className="cat" href={'/search?q=' + encodeURIComponent(piece.subject)}>{ui(piece.subject)}</a>
         {(piece.tags || []).map((t) => (
           t === 'breaking'
@@ -220,6 +298,9 @@ export function ReadPage({ piece }: { piece: PieceDetail }) {
             : <a key={t} className="chip" href={'/search?q=' + encodeURIComponent(t)}>{ui(t)}</a>
         ))}
         {piece.sponsored && <span className="chip chip--sponsored">{ui('Sponsored')}</span>}
+        {pairs.map((p) => (
+          <a key={p.id} className="chip chip--on" href={pieceHref(p)} lang={p.lang}>{langName(p.lang)}</a>
+        ))}
       </p>
 
       {/* The desk files a piece in two languages, so the pair only has two halves. Any other edition
@@ -290,11 +371,32 @@ export function ReadPage({ piece }: { piece: PieceDetail }) {
       )}
 
       {rich ? (
-        <div className="prose" dangerouslySetInnerHTML={{ __html: piece.body }} />
+        adRuns.length > 1 ? (
+          <div className="prose">
+            {adRuns.map((run, i) => (
+              <React.Fragment key={i}>
+                <div dangerouslySetInnerHTML={{ __html: run }} />
+                {i < adRuns.length - 1 && <AdBand ad={inAd} slotLabel={ui('In-piece slot.')} />}
+              </React.Fragment>
+            ))}
+          </div>
+        ) : (
+          <div className="prose" dangerouslySetInnerHTML={{ __html: richBody }} />
+        )
       ) : (
         paras.length > 0 && (
           <div className="prose">
-            {paras.map((p, i) => <p key={i}>{p}</p>)}
+            {paraRuns.map((run, i) => (
+              <React.Fragment key={i}>
+                {run.map((p, j) => (
+                  <p key={j}>
+                    {i === 0 && j === 0 && dateline ? <span className="dateline">{dateline}</span> : null}
+                    {p}
+                  </p>
+                ))}
+                {i < paraRuns.length - 1 && <AdBand ad={inAd} slotLabel={ui('In-piece slot.')} />}
+              </React.Fragment>
+            ))}
           </div>
         )
       )}
@@ -311,7 +413,8 @@ export function ReadPage({ piece }: { piece: PieceDetail }) {
             </ul>
           </div>
         )}
-        <AdTall ad={slot3} slotLabel={ui('Slot 3.')} />
+        {/* A no-ads piece carries nothing paid anywhere on its page (1.1). */}
+        {!piece.no_ads && <AdTall ad={slot3} slotLabel={ui('Slot 3.')} />}
       </aside>
     </div>
   );

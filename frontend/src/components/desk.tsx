@@ -10,7 +10,7 @@ import type { DeskPiece } from './desk-admin';
 
 /* ------------------------------------------------------------------ roles */
 
-type Role = 'owner' | 'opinion' | 'news';
+type Role = 'owner' | 'editor' | 'reporter' | 'contributor' | 'admanager' | 'opinion' | 'news';
 type TabName =
   | 'dashboard'
   | 'today'
@@ -27,19 +27,50 @@ type TabName =
   | 'activity';
 type Src = 'idle' | 'api' | 'mock';
 
-/* The seat decides which desks open. The three desks the prototype gated are unchanged;
-   the panes added for the live site keep the same split, so a news editor never sees a
-   seat or an ad slot. */
+/* The seat decides which desks open. The owner keeps every door; the ad manager gets
+   the ad desk and nothing else; a reporter or a contributor sees the writing rooms
+   only (5). */
 const PERMS: Record<Role, TabName[]> = {
   owner: ['dashboard', 'today', 'new', 'scheduled', 'library', 'history', 'sections', 'ads', 'alerts', 'readers', 'inbox', 'editors', 'activity'],
+  editor: ['dashboard', 'today', 'new', 'scheduled', 'library', 'history', 'sections', 'alerts', 'readers', 'inbox', 'activity'],
+  reporter: ['today', 'new', 'scheduled', 'library', 'history', 'inbox'],
+  contributor: ['today', 'new', 'library', 'history', 'inbox'],
+  admanager: ['dashboard', 'ads', 'activity'],
   opinion: ['today', 'new', 'scheduled', 'library', 'history', 'sections', 'alerts', 'readers', 'inbox'],
   news: ['today', 'new', 'scheduled', 'library', 'history', 'inbox'],
 };
 
 const ROLE_NOTES: Record<Role, string> = {
-  owner: 'Super admin: every desk, and the only role that can create editor seats.',
+  owner: 'Super admin: every desk, and the only role that can create seats.',
+  editor: 'Editor: works both lines, approves what reporters file, and publishes.',
+  reporter: 'Reporter: files news under their own byline. An editor decides what publishes.',
+  contributor: 'Contributor: files opinion under their own byline. An editor decides what publishes.',
+  admanager: 'Ad manager: owns the ad slots and nothing else.',
   opinion: 'Opinion editor: publishes articles and features them on the Opinion page. News is not this seat.',
   news: 'News editor: publishes news items and schedules them. Articles are not this seat.',
+};
+
+/* Who may press publish: the editors' call, never a reporter's (5). */
+const PUBLISHING_ROLES: Role[] = ['owner', 'editor', 'opinion', 'news'];
+
+/* The seats the owner can hand out, by the value the API stores. */
+const SEAT_ROLES: [string, string][] = [
+  ['editor', 'Editor'],
+  ['reporter', 'Reporter / author'],
+  ['contributor', 'Contributor'],
+  ['admanager', 'Ad manager'],
+  ['opinion', 'Opinion editor'],
+  ['news', 'News editor'],
+];
+
+const SEAT_LABEL: Record<string, string> = {
+  owner: 'Super admin',
+  editor: 'Editor',
+  reporter: 'Reporter / author',
+  contributor: 'Contributor',
+  admanager: 'Ad manager',
+  opinion: 'Opinion editor',
+  news: 'News editor',
 };
 
 const LOCKED_TITLE = 'Your role cannot open this desk.';
@@ -153,6 +184,9 @@ const ICONS: Record<string, React.ReactNode> = {
 };
 
 const SUBJECTS = ['Politics', 'Economics', 'International', 'Society', 'Sports'];
+/* The quick marks a desk puts above a headline, and the datelines it files from (1.1). */
+const KICKERS = ['Exclusive', 'Analysis', 'Developing', 'Fact Check', 'Explainer', 'Live', 'Interview'];
+const PLACES = ['Kathmandu', 'Pokhara', 'Lalitpur', 'Biratnagar', 'Bharatpur', 'Butwal', 'Hetauda', 'Dhangadhi', 'Janakpur', 'Nepalgunj'];
 const SUBS_KEY = 'news247.subs';
 const BASE_SUBS = ['Sports'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -296,7 +330,7 @@ function mapSeatRow(r: SeatApiRow, i: number): SeatRow {
   return {
     id: typeof r.id === 'number' ? r.id : -(i + 1),
     name: r.name || 'Editor',
-    seat: r.seat || (role === 'owner' ? 'Super admin' : role === 'opinion' ? 'Opinion editor' : 'News editor'),
+    seat: r.seat || SEAT_LABEL[role] || SEAT_LABEL.news,
     status: r.active === false || r.status === 'Asleep' ? 'Asleep' : 'Active',
     removable: role !== 'owner' && r.name !== 'Owner',
   };
@@ -382,10 +416,26 @@ interface PieceResponse {
   id?: number;
 }
 
+/* The other half of a language pair, as the library search hands it back. */
+interface PairHit {
+  id: number;
+  title: string;
+  lang: string;
+}
+
+interface NoteRow {
+  id: number;
+  actor: string;
+  body: string;
+  at: string;
+}
+
 interface ComposerState {
   kind: 'article' | 'news';
   title: string;
+  titleCard: string;
   dek: string;
+  kicker: string;
   lang: string;
   body: string;
   label: string;
@@ -393,15 +443,23 @@ interface ComposerState {
   sub: string;
   newSub: string;
   author: string;
+  place: string;
+  minsOverride: string;
   url: string;
   tags: string;
   breaking: boolean;
+  featured: boolean;
+  trending: boolean;
   pin: string;
   img: string;
   alt: string;
   credit: string;
   paid: boolean;
   letter: boolean;
+  pair: PairHit | null;
+  noAds: boolean;
+  adsEvery: string;
+  expires: string;
   publish: 'draft' | 'now' | 'later';
   when: string;
 }
@@ -432,7 +490,9 @@ export function Desk() {
   const [c, setC] = useState<ComposerState>({
     kind: 'article',
     title: 'Kathmandu keeps paying for water it never receives',
+    titleCard: 'Kathmandu keeps paying for water',
     dek: 'Two decades of tariffs, three unfinished schemes, and no office that answers for the gap.',
+    kicker: 'Analysis',
     lang: 'en',
     body: "Kathmandu's water problem is old, and the honesty with which it is described is not.",
     label: 'Opinion',
@@ -440,15 +500,23 @@ export function Desk() {
     sub: 'Sports',
     newSub: '',
     author: 'R. Shrestha',
+    place: 'Kathmandu',
+    minsOverride: '',
     url: '',
     tags: 'Water, Federalism',
     breaking: true,
+    featured: false,
+    trending: false,
     pin: 'In the river',
     img: 'kathmandu-water',
     alt: 'A public water tanker parked outside a Kathmandu house.',
     credit: 'The Melamchu intake at Singati after the 2021 flood',
     paid: false,
     letter: true,
+    pair: null,
+    noAds: false,
+    adsEvery: '3',
+    expires: '',
     publish: 'now',
     when: '2026-12-17T07:30',
   });
@@ -464,6 +532,12 @@ export function Desk() {
   /* The library hands a live piece back to the composer with its id, so a save writes
      over that piece instead of filing a second one beside it. */
   const [editing, setEditing] = useState<number | null>(null);
+  /* The hand-off round (5): who holds the bench, whether the piece waits on an editor,
+     and the desk's own notes on it. */
+  const [reviewing, setReviewing] = useState(false);
+  const [lockedBy, setLockedBy] = useState('');
+  const [notes, setNotes] = useState<NoteRow[]>([]);
+  const [noteDraft, setNoteDraft] = useState('');
 
   /* panes, each seeded from demo-data.json so the desk is never empty */
   const [queueRows, setQueueRows] = useState<QueueRow[]>(MOCK_QUEUE);
@@ -481,7 +555,7 @@ export function Desk() {
   const [seatName, setSeatName] = useState('');
   const [seatEmail, setSeatEmail] = useState('');
   const [seatPass, setSeatPass] = useState('');
-  const [seatRole, setSeatRole] = useState('News editor');
+  const [seatRole, setSeatRole] = useState('news');
   const [ads, setAds] = useState<AdSlotState[]>(MOCK_ADS.map((a) => ({ ...a })));
   const [adsSrc, setAdsSrc] = useState<Src>('idle');
   const [pushWho, setPushWho] = useState<'breaking' | 'opinion'>('breaking');
@@ -709,8 +783,13 @@ export function Desk() {
   /* applyRole() from the prototype: disabled tabs with a title, is-locked panes and
      publication-line radios, the role note, and a jump to the first allowed desk. */
   const allowed = PERMS[role];
-  const okArticle = role === 'owner' || role === 'opinion';
-  const okNews = role === 'owner' || role === 'news';
+  /* The line a seat may work (5): editors work both, a reporter files news and a
+     contributor files opinion. */
+  const okArticle = role === 'owner' || role === 'editor' || role === 'opinion' || role === 'contributor';
+  const okNews = role === 'owner' || role === 'editor' || role === 'news' || role === 'reporter';
+  /* The go button that reaches readers is an editor's call; a filing seat keeps to
+     drafts and the review queue (5). */
+  const goLive = c.publish !== 'draft' && PUBLISHING_ROLES.indexOf(role) === -1;
 
   /* applyRole() also snapped the open desk and the publication line to what the seat
      allows. That adjustment is made against the previous role during render, the way
@@ -778,35 +857,92 @@ export function Desk() {
 
   /* ------------------------------------------------------------ composer */
 
-  const up = (k: keyof ComposerState, v: string | boolean) => setC((p) => ({ ...p, [k]: v }));
+  const up = (k: keyof ComposerState, v: string | boolean | PairHit | null) => setC((p) => ({ ...p, [k]: v }));
+
+  /* The pair picker: the desk names the other half of the language pair by finding it
+     in the library. Two clicks, and the two pieces carry each other's address (1.1). */
+  const [pairQ, setPairQ] = useState('');
+  const [pairHits, setPairHits] = useState<PairHit[]>([]);
+  const searchPair = async (q: string) => {
+    setPairQ(q);
+    if (q.trim().length < 2) {
+      setPairHits([]);
+      return;
+    }
+    if (auth === 'in' && token) {
+      try {
+        const res = await deskApi(token, `/api/desk/library/?q=${encodeURIComponent(q.trim())}&state=all`);
+        const d = await res.json();
+        if (res.ok) {
+          setPairHits(
+            (d.items || [])
+              .filter((r: { id: number }) => r.id !== editing)
+              .slice(0, 5)
+              .map((r: { id: number; title: string; lang?: string }) => ({
+                id: r.id,
+                title: r.title,
+                lang: r.lang || 'en',
+              }))
+          );
+          return;
+        }
+      } catch {
+        /* fall through to the quiet empty list */
+      }
+    }
+    setPairHits([]);
+  };
 
   const editPiece = (p: DeskPiece) => {
     const marks = (p.tags || []).filter((t) => t !== 'breaking');
+    /* The pair is restored from the link itself when it is there, so a piece that carries
+       two halves keeps the one the desk tied it to. */
+    const rows = p.pair || [];
+    const hit = rows.find((r) => r.id === p.translation_of) || rows[0];
     setC((prev) => ({
       ...prev,
       kind: p.kind === 'news' ? 'news' : 'article',
       title: p.title,
+      titleCard: p.title_card || '',
       dek: p.dek || '',
-      lang: p.title_ne ? 'ne' : 'en',
+      kicker: p.kicker || '',
+      lang: p.lang || (p.title_ne ? 'ne' : 'en'),
       body: p.body || '',
       label: p.label,
       subject: p.subject,
       sub: p.section || prev.sub,
       author: p.author,
+      place: p.place || '',
+      minsOverride: p.mins_locked && p.mins ? String(p.mins) : '',
       url: p.slug,
       tags: marks.join(', '),
       breaking: (p.tags || []).indexOf('breaking') !== -1,
+      featured: !!p.featured,
+      trending: !!p.trending,
       pin: RANK_PIN(p.rank == null ? 100 : p.rank),
       img: p.img || '',
       alt: p.alt || '',
       credit: p.credit || '',
       paid: !!p.sponsored,
       letter: p.in_letter !== false,
+      pair: hit ? { id: hit.id, title: hit.title, lang: hit.lang } : null,
+      noAds: !!p.no_ads,
+      adsEvery: String(p.ads_every == null ? 3 : p.ads_every),
+      expires: p.expires_at ? p.expires_at.slice(0, 16) : '',
       publish: p.published ? 'now' : p.scheduled_at ? 'later' : 'draft',
       when: p.scheduled_at ? p.scheduled_at.slice(0, 16) : prev.when,
     }));
     setPhotoName(p.img ? `${p.img} is the picture on file.` : 'No picture chosen.');
     setEditing(p.id);
+    setReviewing(!!p.submitted_at);
+    setLockedBy(p.locked_by || '');
+    setNoteDraft('');
+    if (p.id > 0) {
+      void holdLock(p.id);
+      void loadNotes(p.id);
+    } else {
+      setNotes([]);
+    }
     setTab('new');
     toast('Opened in the composer. Saving writes over this piece instead of filing a new one.');
   };
@@ -836,6 +972,20 @@ export function Desk() {
       credit: c.credit,
       alt: c.alt,
       author: c.author,
+      title_card: c.titleCard,
+      kicker: c.kicker,
+      place: c.place,
+      lang: c.lang,
+      /* The pair rides as the other piece's id; blank tears the pair apart (1.1). */
+      translation_of: c.pair ? c.pair.id : null,
+      /* Blank means the minutes are counted from the text; a number locks them. */
+      mins_locked: c.minsOverride !== '',
+      ...(c.minsOverride !== '' ? { mins: Math.max(1, parseInt(c.minsOverride, 10) || 1) } : {}),
+      ads_every: Math.max(0, parseInt(c.adsEvery, 10) || 0),
+      no_ads: c.noAds,
+      expires_at: c.expires || null,
+      featured: c.featured,
+      trending: c.trending,
       rank: PIN_RANK[c.pin],
     };
     /* A new filing keeps the address the desk typed; an edit keeps the one it was given. */
@@ -851,7 +1001,19 @@ export function Desk() {
                 method: 'PATCH',
                 body: JSON.stringify(Object.assign({}, payload, schedule)),
               });
-        if (!res.ok) throw new Error('save');
+        if (!res.ok) {
+          /* A 409 names the seat already at the bench; the desk should read that, not a
+             shrug (5). */
+          if (res.status === 409) {
+            const d: { detail?: string } = await res.json().catch(() => ({}));
+            const line2 = d.detail || 'Another seat is editing this piece.';
+            setLockedBy(line2.replace(/ is editing this piece\.$/, ''));
+            toast(line2);
+            setComposerNote(line2);
+            return;
+          }
+          throw new Error('save');
+        }
         const piece: PieceResponse = await res.json();
         /* A draft stays on the desk and a scheduled piece stays on the clock; only
            publish-now moves the piece onto the river through the publish endpoint. */
@@ -876,6 +1038,125 @@ export function Desk() {
     if (auth === 'demo') {
       setComposerNote('Demo mode: the desk API is unreachable, so nothing was saved.');
     }
+  };
+
+  /* ------------------------------------------------------- the hand-off */
+
+  /* The bench lock (5): whoever opens a piece claims it, and a 409 names the seat
+     already inside. Force walks in anyway. */
+  const holdLock = async (id: number, force = false) => {
+    if (auth !== 'in' || !token) return;
+    try {
+      const res = await deskApi(token, `/api/desk/pieces/${id}/lock/`, {
+        method: 'POST',
+        body: JSON.stringify(force ? { force: true } : {}),
+      });
+      const d: { locked_by?: string; detail?: string } = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setLockedBy(d.locked_by || '');
+        return;
+      }
+      if (res.status === 409) {
+        setLockedBy((d.detail || '').replace(/ is editing this piece\.$/, ''));
+        toast(d.detail || 'Another seat is editing this piece.');
+      }
+    } catch {
+      /* The lock is a courtesy between seats; a dead API just leaves the bench open. */
+    }
+  };
+
+  const takeOver = async () => {
+    if (editing == null) return;
+    await holdLock(editing, true);
+    toast('The bench is yours now.');
+  };
+
+  const loadNotes = async (id: number) => {
+    setNotes([]);
+    if (auth !== 'in' || !token) return;
+    try {
+      const res = await deskApi(token, `/api/desk/pieces/${id}/notes/`);
+      const d: { notes?: NoteRow[] } = await res.json().catch(() => ({}));
+      if (res.ok) setNotes(d.notes || []);
+    } catch {
+      /* An empty note rail is honest. */
+    }
+  };
+
+  const addNote = async () => {
+    const body = noteDraft.trim();
+    if (!body || editing == null) return;
+    if (auth === 'in' && token) {
+      try {
+        const res = await deskApi(token, `/api/desk/pieces/${editing}/notes/`, {
+          method: 'POST',
+          body: JSON.stringify({ body }),
+        });
+        const d: NoteRow = await res.json().catch(() => ({ id: 0, actor: '', body: '', at: '' }));
+        if (!res.ok) throw new Error('note');
+        setNotes((rows) => rows.concat(d));
+        setNoteDraft('');
+        return;
+      } catch {
+        toast('The desk API refused that. The note was not kept.');
+        return;
+      }
+    }
+    toast('The desk API refused that. The note was not kept.');
+  };
+
+  const dropNote = async (row: NoteRow) => {
+    if (editing == null) return;
+    if (auth === 'in' && token) {
+      try {
+        const res = await deskApi(token, `/api/desk/pieces/${editing}/notes/${row.id}/`, { method: 'DELETE' });
+        if (!res.ok) throw new Error('note');
+      } catch {
+        toast('The desk API refused that. The note is still there.');
+        return;
+      }
+    }
+    setNotes((rows) => rows.filter((n) => n.id !== row.id));
+    toast('Note torn up.');
+  };
+
+  const submitForReview = async () => {
+    if (editing == null) {
+      toast('Save the piece first; a filing needs an address.');
+      return;
+    }
+    if (auth === 'in' && token) {
+      try {
+        const res = await deskApi(token, `/api/desk/pieces/${editing}/submit/`, {
+          method: 'POST',
+          body: JSON.stringify({}),
+        });
+        if (!res.ok) throw new Error('submit');
+      } catch {
+        toast('The desk API refused that. The piece was not filed.');
+        return;
+      }
+    }
+    setReviewing(true);
+    toast('Filed for an editor. It stays off the floor until they say otherwise.');
+  };
+
+  const approvePiece = async (publish: boolean) => {
+    if (editing == null) return;
+    if (auth === 'in' && token) {
+      try {
+        const res = await deskApi(token, `/api/desk/pieces/${editing}/approve/`, {
+          method: 'POST',
+          body: JSON.stringify(publish ? { action: 'publish' } : {}),
+        });
+        if (!res.ok) throw new Error('approve');
+      } catch {
+        toast('The desk API refused that. Nothing changed.');
+        return;
+      }
+    }
+    setReviewing(false);
+    toast(publish ? PUBLISH_TOAST : 'Approved. The piece is off review; publish when you are ready.');
   };
 
   /* --------------------------------------------------------------- queue */
@@ -946,11 +1227,12 @@ export function Desk() {
       toast('Give the seat a name first.');
       return;
     }
-    const roleValue = seatRole === 'Opinion editor' ? 'opinion' : 'news';
+    const roleValue = seatRole;
+    const seatWord = SEAT_LABEL[roleValue] || roleValue;
     const row: SeatRow = {
       id: -(Date.now()),
       name,
-      seat: seatRole,
+      seat: seatWord,
       status: 'Active',
       removable: true,
     };
@@ -967,7 +1249,7 @@ export function Desk() {
         setSeatName('');
         setSeatEmail('');
         setSeatPass('');
-        toast(`${name} can sign in as ${seatRole} now.`);
+        toast(`${name} can sign in as ${seatWord} now.`);
         return;
       } catch {
         toast('The desk API refused that. The seat was not created.');
@@ -978,7 +1260,7 @@ export function Desk() {
     setSeatName('');
     setSeatEmail('');
     setSeatPass('');
-    toast(`${name} can sign in as ${seatRole} now.`);
+    toast(`${name} can sign in as ${seatWord} now.`);
     if (auth === 'demo') setSeatsSrc('mock');
   };
 
@@ -1241,9 +1523,12 @@ export function Desk() {
               value={role}
               onChange={(e) => setRole(e.target.value as Role)}
             >
-              <option value="owner">Super admin</option>
-              <option value="opinion">Opinion editor</option>
-              <option value="news">News editor</option>
+              <option value="owner">{SEAT_LABEL.owner}</option>
+              {SEAT_ROLES.map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
             </select>
           </div>
         </header>
@@ -1284,9 +1569,32 @@ export function Desk() {
                   The composer holds piece #{editing}. Saving writes over that piece; the river keeps its place until
                   you do.
                 </span>
-                <button type="button" className="btn btn--ghost btn--sm" onClick={() => setEditing(null)}>
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--sm"
+                  onClick={() => {
+                    setEditing(null);
+                    setReviewing(false);
+                    setLockedBy('');
+                    setNotes([]);
+                    setNoteDraft('');
+                  }}
+                >
                   File a new piece instead
                 </button>
+              </div>
+            )}
+            {editing != null && lockedBy && lockedBy !== (me?.name || '') && (
+              <div className="desk-editing">
+                <span>{lockedBy} is editing this piece.</span>
+                <button type="button" className="btn btn--ghost btn--sm" onClick={takeOver}>
+                  Take over
+                </button>
+              </div>
+            )}
+            {editing != null && reviewing && (
+              <div className="desk-editing">
+                <span>Filed for review. An editor decides what publishes.</span>
               </div>
             )}
             <div className="desk-compose">
@@ -1363,13 +1671,61 @@ export function Desk() {
                       <span className="hint">Sits at the very top of the home river while it is live.</span>
                     </span>
                   </label>
+                  <label className="switch-row">
+                    <input
+                      className="switch"
+                      type="checkbox"
+                      checked={c.featured}
+                      onChange={(e) => up('featured', e.target.checked)}
+                    />
+                    <span>
+                      <strong>Featured</strong>
+                      <br />
+                      <span className="hint">Offered among the reads the desk has chosen (2).</span>
+                    </span>
+                  </label>
+                  <label className="switch-row">
+                    <input
+                      className="switch"
+                      type="checkbox"
+                      checked={c.trending}
+                      onChange={(e) => up('trending', e.target.checked)}
+                    />
+                    <span>
+                      <strong>Trending</strong>
+                      <br />
+                      <span className="hint">Wears the rising mark wherever the piece is listed (2).</span>
+                    </span>
+                  </label>
                 </div>
 
                 <div className="field">
                   <label className="label" htmlFor="cTitle">
                     Title
                   </label>
-                  <input className="input" id="cTitle" value={c.title} onChange={(e) => up('title', e.target.value)} />
+                  <input
+                    className="input"
+                    id="cTitle"
+                    maxLength={250}
+                    value={c.title}
+                    onChange={(e) => up('title', e.target.value)}
+                  />
+                  <p className="hint">{c.title.length} of 250 characters.</p>
+                </div>
+
+                <div className="field">
+                  <label className="label" htmlFor="cTitleCard">
+                    Card headline
+                  </label>
+                  <input
+                    className="input"
+                    id="cTitleCard"
+                    maxLength={120}
+                    value={c.titleCard}
+                    placeholder="The short headline the river cards print. Blank keeps the full title."
+                    onChange={(e) => up('titleCard', e.target.value)}
+                  />
+                  <p className="hint">{c.titleCard.length} of 120 characters.</p>
                 </div>
 
                 <div className="field">
@@ -1377,6 +1733,63 @@ export function Desk() {
                     One line under the title
                   </label>
                   <input className="input" id="cDek" value={c.dek} onChange={(e) => up('dek', e.target.value)} />
+                </div>
+
+                <div className="field">
+                  <label className="label" htmlFor="cKicker">
+                    Kicker
+                  </label>
+                  <input
+                    className="input"
+                    id="cKicker"
+                    value={c.kicker}
+                    placeholder="Blank prints none"
+                    onChange={(e) => up('kicker', e.target.value)}
+                  />
+                  <div className="cat-row" style={{ marginTop: 8 }}>
+                    {KICKERS.map((k) => (
+                      <button
+                        key={k}
+                        type="button"
+                        className={`cat-chip${c.kicker === k ? ' is-on' : ''}`}
+                        onClick={() => up('kicker', k)}
+                      >
+                        {k}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="hint">Prints beside the publication line on the piece and on its card.</p>
+                </div>
+
+                <div className="grid-2">
+                  <div className="field">
+                    <label className="label" htmlFor="cPlace">
+                      Dateline
+                    </label>
+                    <select className="select" id="cPlace" value={c.place} onChange={(e) => up('place', e.target.value)}>
+                      <option value="">No dateline</option>
+                      {PLACES.map((p) => (
+                        <option key={p}>{p}</option>
+                      ))}
+                    </select>
+                    <p className="hint">Prints in bold caps at the head of the lead paragraph.</p>
+                  </div>
+                  <div className="field">
+                    <label className="label" htmlFor="cMins">
+                      Reading time (minutes)
+                    </label>
+                    <input
+                      className="input"
+                      id="cMins"
+                      type="number"
+                      min={1}
+                      max={99}
+                      placeholder="Counted from the text"
+                      value={c.minsOverride}
+                      onChange={(e) => up('minsOverride', e.target.value)}
+                    />
+                    <p className="hint">Blank counts it from the text; a number holds it there.</p>
+                  </div>
                 </div>
 
                 <div className="field">
@@ -1571,6 +1984,48 @@ export function Desk() {
                   </select>
                 </div>
 
+                <div className="desk-flags">
+                  <label className="switch-row">
+                    <input className="switch" type="checkbox" checked={c.noAds} onChange={(e) => up('noAds', e.target.checked)} />
+                    <span>
+                      <strong>No ads on this piece</strong>
+                      <br />
+                      <span className="hint">Every paid placement stays off its page — for an obituary, a correction, anything the desk would not sell beside.</span>
+                    </span>
+                  </label>
+                </div>
+
+                <div className="grid-2">
+                  <div className="field">
+                    <label className="label" htmlFor="cAdsEvery">
+                      Ad break every N blocks
+                    </label>
+                    <input
+                      className="input"
+                      id="cAdsEvery"
+                      type="number"
+                      min={0}
+                      max={20}
+                      value={c.adsEvery}
+                      onChange={(e) => up('adsEvery', e.target.value)}
+                    />
+                    <p className="hint">A block is a paragraph, a list or a quote. 0 leaves the text unbroken.</p>
+                  </div>
+                  <div className="field">
+                    <label className="label" htmlFor="cExpires">
+                      Takes itself down at
+                    </label>
+                    <input
+                      className="input"
+                      id="cExpires"
+                      type="datetime-local"
+                      value={c.expires}
+                      onChange={(e) => up('expires', e.target.value)}
+                    />
+                    <p className="hint">Blank keeps it up. Meant for a notice that stops being true.</p>
+                  </div>
+                </div>
+
                 <div className="field">
                   <span className="label">Publication date &amp; time</span>
                   <div className="seg">
@@ -1621,10 +2076,12 @@ export function Desk() {
                     <option value="en">English</option>
                     <option value="ne">Nepali</option>
                     <option value="hi">Hindi</option>
-                    <option value="ur">Urdu</option>
+                    <option value="zh">Chinese</option>
+                    <option value="es">Spanish</option>
+                    <option value="fr">French</option>
                   </select>
                   <span className="hint">
-                    {words} words · about {readMin} min read
+                    {words} words · {c.minsOverride ? `${c.minsOverride} min read, held` : `about ${readMin} min read`}
                   </span>
                 </div>
                 <p className="hint">
@@ -1632,12 +2089,66 @@ export function Desk() {
                   may file in more than one edition; until then a reader in another edition is offered the original,
                   never a machine&apos;s guess at it.
                 </p>
+
+                <div className="field">
+                  <span className="label">The other half of this piece</span>
+                  {c.pair ? (
+                    <div className="cat-row">
+                      <button
+                        type="button"
+                        className="cat-chip is-on"
+                        title="Click to tear the pair apart"
+                        onClick={() => {
+                          up('pair', null);
+                          setPairHits([]);
+                          setPairQ('');
+                        }}
+                      >
+                        {c.pair.title} [{c.pair.lang}]
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <input
+                        className="input"
+                        placeholder="Search the library for the piece in the other language"
+                        value={pairQ}
+                        onChange={(e) => searchPair(e.target.value)}
+                      />
+                      <div className="cat-row" style={{ marginTop: 8 }}>
+                        {pairHits.map((h) => (
+                          <button
+                            key={h.id}
+                            type="button"
+                            className="cat-chip"
+                            onClick={() => {
+                              up('pair', h);
+                              setPairHits([]);
+                              setPairQ('');
+                            }}
+                          >
+                            {h.title} [{h.lang}]
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                  <p className="hint">
+                    Tie the two halves together and the reader&apos;s language picker opens the other edition instead
+                    of leaving them on words in the wrong tongue. Click the mark to tear the pair apart.
+                  </p>
+                </div>
                 {/* keyed by the piece so switching drafts reseeds the field; typing never re-renders it */}
                 <RichEditor key={`rt-${editing ?? 'new'}`} html={c.body} onHtml={(v) => up('body', v)} />
 
                 <div className="preview" id="preview">
                   <p className="pv-kicker">
                     {c.kind === 'news' ? 'News' : 'Opinion'} <span className="dot">.</span> {c.subject}
+                    {c.kicker && (
+                      <>
+                        <span className="dot">.</span> {c.kicker}
+                      </>
+                    )}
                     {c.breaking && (
                       <>
                         <span className="dot">.</span> Breaking
@@ -1675,9 +2186,65 @@ export function Desk() {
                   >
                     Preview
                   </button>
-                  <button className="btn btn--go" type="button" onClick={() => submitComposer(c.publish)}>
+                  {editing != null && !reviewing && (
+                    <button className="btn btn--ghost" type="button" onClick={submitForReview}>
+                      Submit for review
+                    </button>
+                  )}
+                  {editing != null && reviewing && PUBLISHING_ROLES.indexOf(role) !== -1 && (
+                    <>
+                      <button className="btn btn--ghost" type="button" onClick={() => approvePiece(false)}>
+                        Approve
+                      </button>
+                      <button className="btn btn--ghost" type="button" onClick={() => approvePiece(true)}>
+                        Approve & publish
+                      </button>
+                    </>
+                  )}
+                  <button
+                    className="btn btn--go"
+                    type="button"
+                    disabled={goLive}
+                    title={goLive ? 'Reporters file; an editor publishes.' : undefined}
+                    onClick={() => submitComposer(c.publish)}
+                  >
                     {c.publish === 'draft' ? 'Save draft' : c.publish === 'later' ? 'Schedule it' : 'Publish'}
                   </button>
+                </div>
+
+                <div className="desk-notes">
+                  <h3>Editor notes</h3>
+                  <p className="hint">The desk talking to itself. A reader never sees a word of this.</p>
+                  {notes.length === 0 && <p className="hint">No notes on this piece yet.</p>}
+                  {notes.map((n) => (
+                    <div key={n.id} className="desk-note">
+                      <div className="desk-note-top">
+                        <strong>{n.actor}</strong>
+                        <span className="hint">{(n.at || '').slice(0, 16).replace('T', ' ')}</span>
+                        <button type="button" className="btn btn--ghost btn--sm" onClick={() => void dropNote(n)}>
+                          Tear up
+                        </button>
+                      </div>
+                      <p>{n.body}</p>
+                    </div>
+                  ))}
+                  <div className="actions">
+                    <input
+                      className="input"
+                      value={noteDraft}
+                      onChange={(e) => setNoteDraft(e.target.value)}
+                      placeholder="A word for the next seat on this piece"
+                    />
+                    <button
+                      className="btn btn--ghost btn--sm"
+                      type="button"
+                      disabled={!noteDraft.trim() || editing == null}
+                      title={editing == null ? 'Save the piece first; a note needs a piece.' : undefined}
+                      onClick={addNote}
+                    >
+                      Add note
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1910,8 +2477,11 @@ export function Desk() {
                     Seat
                   </label>
                   <select className="select" id="seatRole" value={seatRole} onChange={(e) => setSeatRole(e.target.value)}>
-                    <option>Opinion editor</option>
-                    <option>News editor</option>
+                    {SEAT_ROLES.map(([value, label]) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>

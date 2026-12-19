@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { deskApi } from '@/lib/config';
+import { deskApi, PairRow } from '@/lib/config';
 import { useEdition } from './Edition';
 
 /* Every pane the desk owns beyond the prototype's six. Each one reads and writes the
@@ -25,6 +25,25 @@ export interface DeskPiece {
   alt?: string;
   credit?: string;
   title_ne?: string;
+  dek_ne?: string;
+  title_card?: string;
+  kicker?: string;
+  place?: string;
+  lang?: string;
+  translation_of?: number | null;
+  pair?: PairRow[];
+  mins?: number;
+  mins_locked?: boolean;
+  ads_every?: number;
+  no_ads?: boolean;
+  expires_at?: string | null;
+  featured?: boolean;
+  trending?: boolean;
+  archived?: boolean;
+  deleted_at?: string | null;
+  status?: string;
+  submitted_at?: string | null;
+  locked_by?: string;
   rank?: number;
   published: boolean;
   in_letter?: boolean;
@@ -240,9 +259,13 @@ const STATES: [string, string][] = [
   ['live', 'Live'],
   ['draft', 'Drafts'],
   ['scheduled', 'Scheduled'],
+  ['pending', 'In review'],
+  ['archived', 'Archived'],
+  ['featured', 'Featured'],
   ['breaking', 'Breaking'],
   ['archive', 'Archive shelf'],
   ['sponsored', 'Paid'],
+  ['trash', 'Trash'],
 ];
 
 const SORTS: [string, string][] = [
@@ -300,6 +323,10 @@ export function LibraryPane({
   const [data, setData] = useState<{ items: DeskPiece[]; counts: Record<string, number>; total: number; hasMore: boolean } | null>(null);
   const [span, setSpan] = useState<Span>('all');
   const [anchor, setAnchor] = useState(() => new Date());
+  /* Rows picked for one hand across many; a bulk write bumps the tick and the list
+     asks again. */
+  const [picked, setPicked] = useState<number[]>([]);
+  const [tick, setTick] = useState(0);
 
   const range = spanRange(span, anchor);
 
@@ -326,7 +353,7 @@ export function LibraryPane({
     return () => {
       alive = false;
     };
-  }, [token, state, sort, pool, q, page, span, anchor]);
+  }, [token, state, sort, pool, q, page, span, anchor, tick]);
 
   if (!token) return <Offline />;
 
@@ -357,9 +384,36 @@ export function LibraryPane({
 
   const drop = async (p: DeskPiece) => {
     const ok = await send(token, `/api/desk/pieces/${p.id}/`, 'DELETE');
-    toast(ok ? 'Deleted. The address is free again.' : 'Only a super admin may delete a piece outright.');
-    if (ok) setData((d) => (d ? { ...d, items: d.items.filter((r) => r.id !== p.id), total: d.total - 1 } : d));
+    toast(ok ? 'In the trash. It keeps its address and its history until it is purged.' : 'Only an owner may pull a piece off the floor.');
+    if (ok) setTick((t) => t + 1);
   };
+
+  const restore = async (p: DeskPiece) => {
+    const ok = await send(token, `/api/desk/pieces/${p.id}/restore/`, 'POST');
+    toast(ok ? 'Back on the desk, unpublished exactly as it went in.' : 'The desk API refused that.');
+    if (ok) setTick((t) => t + 1);
+  };
+
+  const purge = async (p: DeskPiece) => {
+    const ok = await send(token, `/api/desk/pieces/${p.id}/?purge=1`, 'DELETE');
+    toast(ok ? 'Erased for good. The address is free again.' : 'The desk API refused that.');
+    if (ok) setTick((t) => t + 1);
+  };
+
+  const togglePick = (id: number) =>
+    setPicked((list) => (list.indexOf(id) === -1 ? list.concat(id) : list.filter((x) => x !== id)));
+
+  const bulk = async (action: string) => {
+    const ok = await send(token, '/api/desk/pieces/bulk/', 'POST', { action, ids: picked });
+    toast(ok ? `${picked.length} pieces handled.` : 'The desk API refused that batch.');
+    if (ok) {
+      setPicked([]);
+      setTick((t) => t + 1);
+    }
+  };
+
+  const rows = data?.items || [];
+  const standing = (p: DeskPiece) => p.status || (p.published ? 'published' : p.scheduled_at ? 'scheduled' : 'draft');
 
   return (
     <>
@@ -476,9 +530,59 @@ export function LibraryPane({
         </div>
       </div>
 
+      {picked.length > 0 && (
+        <div className="lib-bar">
+          <span className="hint">{picked.length} picked</span>
+          <div className="lib-tools">
+            <button className="btn btn--ghost btn--sm" type="button" onClick={() => bulk('publish')}>
+              Publish
+            </button>
+            <button className="btn btn--ghost btn--sm" type="button" onClick={() => bulk('unpublish')}>
+              Pull
+            </button>
+            <button className="btn btn--ghost btn--sm" type="button" onClick={() => bulk('feature')}>
+              Feature
+            </button>
+            <button className="btn btn--ghost btn--sm" type="button" onClick={() => bulk('unfeature')}>
+              Unfeature
+            </button>
+            <button className="btn btn--ghost btn--sm" type="button" onClick={() => bulk('archive')}>
+              Archive
+            </button>
+            {role === 'owner' && (
+              <>
+                <button
+                  className="btn btn--ghost btn--sm"
+                  type="button"
+                  onClick={() => bulk(state === 'trash' ? 'restore' : 'trash')}
+                >
+                  {state === 'trash' ? 'Restore' : 'Trash'}
+                </button>
+                {state === 'trash' && (
+                  <button className="btn btn--ghost btn--sm" type="button" onClick={() => bulk('purge')}>
+                    Purge
+                  </button>
+                )}
+              </>
+            )}
+            <button className="btn btn--ghost btn--sm" type="button" onClick={() => setPicked([])}>
+              Clear
+            </button>
+          </div>
+        </div>
+      )}
+
       <table className="table">
         <thead>
           <tr>
+            <th>
+              <input
+                type="checkbox"
+                aria-label="Pick every row on this page"
+                checked={rows.length > 0 && picked.length === rows.length}
+                onChange={(e) => setPicked(e.target.checked ? rows.map((r) => r.id) : [])}
+              />
+            </th>
             <th>Piece</th>
             <th>Line</th>
             <th>Beat</th>
@@ -488,8 +592,16 @@ export function LibraryPane({
           </tr>
         </thead>
         <tbody>
-          {(data?.items || []).map((p) => (
+          {rows.map((p) => (
             <tr key={p.id}>
+              <td>
+                <input
+                  type="checkbox"
+                  aria-label={`Pick ${p.title}`}
+                  checked={picked.indexOf(p.id) !== -1}
+                  onChange={() => togglePick(p.id)}
+                />
+              </td>
               <td>
                 <button className="li-btn lib-title" type="button" onClick={() => void open(p)}>
                   {p.title}
@@ -500,39 +612,64 @@ export function LibraryPane({
               <td>{p.section || p.subject}</td>
               <td>{(p.views || 0).toLocaleString()}</td>
               <td>
-                <span className={`chip chip--${p.published ? 'live' : p.scheduled_at ? 'clock' : 'draft'}`}>
-                  {p.published ? 'Live' : p.scheduled_at ? `At ${when(p.scheduled_at)}` : 'Draft'}
+                <span className={`chip chip--${standing(p) === 'published' ? 'live' : standing(p) === 'scheduled' || standing(p) === 'pending' ? 'clock' : 'draft'}`}>
+                  {standing(p) === 'published'
+                    ? 'Live'
+                    : standing(p) === 'scheduled'
+                      ? `At ${when(p.scheduled_at || '')}`
+                      : standing(p) === 'pending'
+                        ? 'In review'
+                        : standing(p) === 'archived'
+                          ? 'Archived'
+                          : standing(p) === 'trash'
+                            ? 'In the trash'
+                            : 'Draft'}
                 </span>
+                {p.featured && <span className="chip">Featured</span>}
+                {p.trending && <span className="chip">Trending</span>}
                 {(p.tags || []).indexOf('breaking') !== -1 && <span className="chip">Breaking</span>}
                 {p.sponsored && <span className="chip">Paid</span>}
               </td>
               <td className="ta-r">
                 <div className="lib-acts">
-                  <button className="btn btn--ghost btn--sm" type="button" onClick={() => open(p)}>
-                    Open
-                  </button>
-                  <button className="btn btn--ghost btn--sm" type="button" onClick={() => ring(p)}>
-                    {(p.tags || []).indexOf('breaking') === -1 ? 'Ring' : 'Unring'}
-                  </button>
-                  <button className="btn btn--ghost btn--sm" type="button" onClick={() => flip(p)}>
-                    {p.published ? 'Pull' : 'Publish'}
-                  </button>
-                  <button
-                    className="btn btn--ghost btn--sm"
-                    type="button"
-                    disabled={role !== 'owner'}
-                    title={role !== 'owner' ? 'Only a super admin may delete a piece.' : undefined}
-                    onClick={() => drop(p)}
-                  >
-                    Delete
-                  </button>
+                  {standing(p) === 'trash' ? (
+                    <>
+                      <button className="btn btn--ghost btn--sm" type="button" disabled={role !== 'owner'} onClick={() => restore(p)}>
+                        Restore
+                      </button>
+                      <button className="btn btn--ghost btn--sm" type="button" disabled={role !== 'owner'} onClick={() => purge(p)}>
+                        Purge
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button className="btn btn--ghost btn--sm" type="button" onClick={() => open(p)}>
+                        Open
+                      </button>
+                      <button className="btn btn--ghost btn--sm" type="button" onClick={() => ring(p)}>
+                        {(p.tags || []).indexOf('breaking') === -1 ? 'Ring' : 'Unring'}
+                      </button>
+                      <button className="btn btn--ghost btn--sm" type="button" onClick={() => flip(p)}>
+                        {p.published ? 'Pull' : 'Publish'}
+                      </button>
+                      <button
+                        className="btn btn--ghost btn--sm"
+                        type="button"
+                        disabled={role !== 'owner'}
+                        title={role !== 'owner' ? 'Only an owner may pull a piece off the floor.' : undefined}
+                        onClick={() => drop(p)}
+                      >
+                        Trash
+                      </button>
+                    </>
+                  )}
                 </div>
               </td>
             </tr>
           ))}
-          {(data?.items || []).length === 0 && (
+          {rows.length === 0 && (
             <tr>
-              <td colSpan={6}>
+              <td colSpan={7}>
                 <p className="hint">Nothing on the floor matches that.</p>
               </td>
             </tr>

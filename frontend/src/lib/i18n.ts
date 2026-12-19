@@ -46,10 +46,12 @@ export function ui(lang: Lang, s: string): string {
 }
 
 /* The English the author filed, or the Nepali the desk wrote beside it. */
-export function txt(lang: Lang, item: { title: string; dek: string; title_ne?: string; dek_ne?: string }) {
+export function txt(lang: Lang, item: { title: string; dek: string; title_card?: string; title_ne?: string; dek_ne?: string }) {
   const alt = lang === 'ne' && item.title_ne ? { title: item.title_ne, dek: item.dek_ne } : null;
   return {
-    title: (alt && alt.title) || item.title,
+    /* A card wears the desk's short headline when it filed one; the article page keeps
+       the full title. */
+    title: (alt && alt.title) || item.title_card || item.title,
     dek: (alt && alt.dek) || item.dek,
   };
 }

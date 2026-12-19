@@ -517,6 +517,10 @@ p { margin: 0; }
 .prose { font-family: var(--serif); font-size: 18px; line-height: 1.7; }
 .prose p { margin: 0 0 18px; }
 .prose p:first-of-type::first-letter { font-size: 3.1em; float: left; line-height: .82; padding: 4px 8px 0 0; font-weight: 600; }
+/* The dateline opens the lead paragraph in bold caps (1.1). It carries the emphasis
+   itself, so the drop cap steps aside whenever the dateline is there. */
+.dateline { font-weight: 700; letter-spacing: .04em; }
+.prose p:has(> .dateline)::first-letter { font-size: inherit; float: none; line-height: inherit; padding: 0; font-weight: inherit; }
 .prose blockquote {
   margin: 26px 0; padding: 0;
   font-size: 21px; line-height: 1.45; color: var(--ink); font-style: italic;
@@ -661,6 +665,13 @@ figcaption cite { font-style: normal; color: #85878d; }
   display: flex; gap: 14px; align-items: center; flex-wrap: wrap; padding: 12px 14px;
   background: var(--accent-soft); border-left: 3px solid var(--accent); font-size: 14px;
 }
+
+/* The notes rail (5): the desk talking to itself, stacked rows under the composer. */
+.desk-notes { display: grid; gap: 10px; margin-top: 20px; }
+.desk-note { border-top: 1px solid var(--line); padding-top: 10px; }
+.desk-note-top { display: flex; gap: 10px; align-items: baseline; }
+.desk-note-top .btn { margin-inline-start: auto; }
+.desk-note p { margin: 6px 0 0; font-size: 14px; }
 
 .lib-bar { display: grid; gap: 12px; }
 .lib-chips { display: flex; flex-wrap: wrap; gap: 7px; }
@@ -1082,6 +1093,12 @@ figcaption cite { font-style: normal; color: #85878d; }
 /* compose: the SS two-column create view */
 
 .desk-compose { display: grid; gap: 22px; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); align-items: start; }
+/* The writing card travels with the fields column like any other block and holds only
+   once its own end has come into view — the fields then scroll on alone. No inner
+   scroll, no idle pin. */
+@media (min-width: 1081px) {
+  .desk-compose > .desk-card--text { position: sticky; align-self: start; bottom: 22px; }
+}
 .desk-card { display: grid; gap: 14px; padding: 18px 20px; border-radius: 6px; }
 .desk-flags { display: grid; gap: 2px; border: 1px solid var(--dk-line); border-radius: 6px; padding: 4px 14px; background: #fafbfc; }
 .desk-flags .switch-row { border-bottom: 0; padding: 10px 0; }

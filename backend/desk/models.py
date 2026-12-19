@@ -3,16 +3,21 @@ from django.db import models
 
 
 class Seat(models.Model):
-    """A staff seat (8.1). Three roles only; the super admin may create as many
-    seats as they wish (8.5)."""
+    """A staff seat (8.1). The ladder is owner, editor, reporter, contributor and the
+    ad manager; the two line editors of the first desk keep their words so the seats
+    already on file keep working (5)."""
 
     ROLE_CHOICES = [
         ('owner', 'Owner / super admin'),
+        ('editor', 'Editor'),
+        ('reporter', 'Reporter / author'),
+        ('contributor', 'Contributor'),
+        ('admanager', 'Ad manager'),
         ('opinion', 'Opinion editor'),
         ('news', 'News editor'),
     ]
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='seat')
-    role = models.CharField(max_length=10, choices=ROLE_CHOICES)
+    role = models.CharField(max_length=12, choices=ROLE_CHOICES)
 
     def __str__(self):
         return f'{self.user.username} ({self.role})'

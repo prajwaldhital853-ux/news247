@@ -40,19 +40,49 @@ class Piece(models.Model):
     sponsored = models.BooleanField(default=False)
     title = models.CharField(max_length=250)
     dek = models.CharField(max_length=400, blank=True)
+    # The short headline that prints on cards; blank falls back to the full title.
+    title_card = models.CharField(max_length=120, blank=True, default='')
     title_ne = models.CharField(max_length=250, blank=True)
     dek_ne = models.CharField(max_length=400, blank=True)
+    # Eyebrow above the headline: Exclusive, Analysis, Developing, Fact Check (1.1).
+    kicker = models.CharField(max_length=32, blank=True, default='')
     author = models.CharField(max_length=80)
+    # Dateline location — Kathmandu, Pokhara — printed at the head of the lead (1.1).
+    place = models.CharField(max_length=40, blank=True, default='')
+    # The edition the text was filed in ('en', 'ne', …).
+    lang = models.CharField(max_length=2, blank=True, default='en')
+    # The other half of this piece's language pair (1.1); one hop both ways resolves it.
+    translation_of = models.ForeignKey('self', null=True, blank=True, on_delete=models.SET_NULL,
+                                       related_name='translations')
     mins = models.PositiveSmallIntegerField(default=0)
+    # Once the desk takes the clock over, the counted reading time stands aside (1.1).
+    mins_locked = models.BooleanField(default=False)
     views = models.PositiveIntegerField(default=0)
     img = models.CharField(max_length=40, blank=True)
     alt = models.CharField(max_length=200, blank=True)
     credit = models.CharField(max_length=200, blank=True)
     body = models.TextField(blank=True)
+    # An ad band every N top-level blocks; 0 keeps the text clean (1.2). A sensitive
+    # story flips no_ads and no band ever lands in it.
+    ads_every = models.PositiveSmallIntegerField(default=0)
+    no_ads = models.BooleanField(default=False)
     # Desk ranking: smaller sorts higher. Breaking leads inside a filter (3.7).
     rank = models.PositiveIntegerField(default=100)
+    # The two standing flags beyond breaking and the pin: a featured piece is offered
+    # as one of the desk's chosen reads, a trending one wears the rising mark (2).
+    featured = models.BooleanField(default=False)
+    trending = models.BooleanField(default=False)
     published = models.BooleanField(default=False)
     published_at = models.DateTimeField(null=True, blank=True)
+    # The review workflow's mark: filed for an editor's eye and waiting on it (5).
+    submitted_at = models.DateTimeField(null=True, blank=True)
+    # A notice with a shelf life steps off the river on this moment on its own (1.1).
+    expires_at = models.DateTimeField(null=True, blank=True)
+    # Pulled off the floor for good and kept in the drawer: archived (2).
+    archived = models.BooleanField(default=False)
+    # The trash: a deleted piece keeps its address and its history until it is purged,
+    # so a wrong click costs nothing (2).
+    deleted_at = models.DateTimeField(null=True, blank=True)
     in_letter = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

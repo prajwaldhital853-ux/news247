@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+import re
 
 from django.contrib.auth.models import User
 from django.db.models import Count, Q, Sum
@@ -15,11 +16,41 @@ from advertising.models import AdSlot
 from alerts.models import AlertSetting, QueuedAlert
 from letter.models import Subscriber
 from pages.models import ContactMessage
-from publishing.models import Version
+from publishing.models import EditLock, Note, Version
 from stories.models import Piece, Section
+from stories.serializers import pair_rows, piece_status
+from stories.views import clock_in
 from .clean import clean_body
 from .models import AuditLog, Seat
 from .serializers import DeskTokenSerializer, SeatSerializer
+
+# An average news read, the number the counted minute is built on (1.1).
+WORDS_PER_MIN = 225
+
+
+def settle_mins(piece):
+    """Reading time is counted off the text on every save unless the desk has taken
+    the clock over (mins_locked), so a piece never carries a minute the text cannot."""
+    if piece.mins_locked:
+        return
+    words = len(re.sub(r'<[^>]+>', ' ', piece.body or '').split())
+    piece.mins = max(1, (words + WORDS_PER_MIN - 1) // WORDS_PER_MIN) if words else 0
+
+
+def link_id(data):
+    """The pair link rides as the other piece's id; blank tears the pair apart."""
+    if 'translation_of' not in data:
+        return None
+    ref = data.get('translation_of')
+    return int(ref) if ref else None
+
+
+def moment(raw):
+    """A desk clock reading ('2026-12-20T10:30') stored as one absolute moment."""
+    if not raw:
+        return None
+    when = datetime.fromisoformat(raw)
+    return when if when.tzinfo else timezone.make_aware(when)
 
 
 def role_of(user):
@@ -52,8 +83,7 @@ def piece_dict(piece):
     data['rank'] = piece.rank
     data['in_letter'] = piece.in_letter
     data['scheduled_at'] = piece.published_at.isoformat() if piece.published_at else ''
-    data['status'] = ('live' if piece.published
-                      else 'scheduled' if piece.published_at else 'draft')
+    data['status'] = piece_status(piece)
     return data
 
 
@@ -65,8 +95,16 @@ def stamp(piece, user):
 @permission_classes([IsAuthenticated])
 def queue(request):
     """The publish queue: scheduled pieces first, drafts under them (9.1)."""
-    scheduled = list(Piece.objects.exclude(published=True).filter(published_at__isnull=False).order_by('published_at'))
-    drafts = list(Piece.objects.filter(published=False, published_at__isnull=True).order_by('-updated_at'))
+    clock_in()
+    scheduled = list(
+        Piece.objects.filter(deleted_at__isnull=True, archived=False)
+        .exclude(published=True).filter(published_at__isnull=False).order_by('published_at')
+    )
+    drafts = list(
+        Piece.objects.filter(deleted_at__isnull=True, archived=False, published=False,
+                             published_at__isnull=True)
+        .order_by('-updated_at')
+    )
     return Response({
         'scheduled': [piece_dict(p) for p in scheduled],
         'drafts': [piece_dict(p) for p in drafts],
@@ -78,6 +116,7 @@ def queue(request):
 def library(request):
     """Every piece the desk owns, live or not, with the columns it sorts on. The queue
     only shows what is unpublished, so the whole floor needs its own door."""
+    clock_in()
     state = request.GET.get('state', 'all')
     pool = request.GET.get('pool', 'all')
     q = request.GET.get('q', '').strip()
@@ -85,18 +124,30 @@ def library(request):
     page = max(1, int(request.GET.get('page', '1') or 1))
     size = 20
     qs = Piece.objects.all()
+    # The trash is its own state; every other list leaves it out (2).
+    if state == 'trash':
+        qs = qs.filter(deleted_at__isnull=False)
+    else:
+        qs = qs.filter(deleted_at__isnull=True)
     if state == 'live':
         qs = qs.filter(published=True)
     elif state == 'draft':
-        qs = qs.filter(published=False, published_at__isnull=True)
+        qs = qs.filter(published=False, published_at__isnull=True, archived=False)
     elif state == 'scheduled':
-        qs = qs.filter(published=False).exclude(published_at__isnull=True)
+        qs = qs.filter(published=False, archived=False).exclude(published_at__isnull=True)
+    elif state == 'pending':
+        qs = qs.filter(published=False, archived=False, published_at__isnull=True,
+                       submitted_at__isnull=False)
+    elif state == 'archived':
+        qs = qs.filter(archived=True)
     elif state == 'archive':
         qs = qs.filter(rank__gte=90)
     elif state == 'breaking':
         qs = qs.filter(tags__contains='breaking')
     elif state == 'sponsored':
         qs = qs.filter(sponsored=True)
+    elif state == 'featured':
+        qs = qs.filter(featured=True)
     if pool in (Piece.KIND_ARTICLE, Piece.KIND_NEWS):
         qs = qs.filter(kind=pool)
     # The strip above the library filters by the piece's own clock: a live piece by the
@@ -118,14 +169,20 @@ def library(request):
     total = qs.count()
     start = (page - 1) * size
     rows = list(qs[start:start + size])
+    live = Piece.objects.filter(deleted_at__isnull=True)
     counts = {
-        'all': Piece.objects.count(),
-        'live': Piece.objects.filter(published=True).count(),
-        'draft': Piece.objects.filter(published=False, published_at__isnull=True).count(),
-        'scheduled': Piece.objects.exclude(published=True).filter(published_at__isnull=False).count(),
-        'archive': Piece.objects.filter(rank__gte=90).count(),
-        'breaking': Piece.objects.filter(tags__contains='breaking').count(),
-        'sponsored': Piece.objects.filter(sponsored=True).count(),
+        'all': live.count(),
+        'live': live.filter(published=True).count(),
+        'draft': live.filter(published=False, published_at__isnull=True, archived=False).count(),
+        'scheduled': live.filter(published=False, archived=False).exclude(published_at__isnull=True).count(),
+        'pending': live.filter(published=False, archived=False, published_at__isnull=True,
+                              submitted_at__isnull=False).count(),
+        'archived': live.filter(archived=True).count(),
+        'archive': live.filter(rank__gte=90).count(),
+        'breaking': live.filter(tags__contains='breaking').count(),
+        'sponsored': live.filter(sponsored=True).count(),
+        'featured': live.filter(featured=True).count(),
+        'trash': Piece.objects.filter(deleted_at__isnull=False).count(),
     }
     return Response({
         'items': [piece_dict(p) for p in rows],
@@ -138,11 +195,42 @@ def library(request):
 
 
 def can_touch(role, kind):
-    if role == 'owner':
+    """Who works which line: an editor both, a reporter the news, a contributor the
+    opinion page (5). The two line editors keep the split they always had."""
+    if role in ('owner', 'editor'):
         return True
-    if role == 'opinion':
+    if role in ('opinion', 'contributor'):
         return kind == Piece.KIND_ARTICLE
     return kind == Piece.KIND_NEWS
+
+
+def may_edit(user, piece):
+    """A reporter or a contributor works their own byline only; everyone else on the
+    line works the whole line (5)."""
+    role = role_of(user)
+    if not role or not can_touch(role, piece.kind):
+        return False
+    if role in ('reporter', 'contributor'):
+        return piece.author == user.get_username()
+    return True
+
+
+def may_publish(role):
+    """Reporters and contributors file; the call to publish is an editor's (5)."""
+    return role in ('owner', 'editor', 'opinion', 'news')
+
+
+# An edit lock older than this is an abandoned tab, not a hand on the piece (1.1).
+LOCK_TTL = timedelta(minutes=30)
+
+
+def lock_row(piece):
+    """The lock on this piece, dead ones swept on the way past."""
+    holder = getattr(piece, 'edit_lock', None)
+    if holder and timezone.now() - holder.at > LOCK_TTL:
+        holder.delete()
+        return None
+    return holder
 
 
 @api_view(['POST'])
@@ -153,12 +241,16 @@ def piece_create(request):
     if not role or not can_touch(role, kind):
         return Response({'detail': 'Your role cannot file this kind of piece.'}, status=403)
     allowed = ['kind', 'slug', 'label', 'subject', 'section', 'tags', 'sponsored',
-               'title', 'dek', 'title_ne', 'dek_ne', 'author', 'mins', 'img', 'alt',
-               'credit', 'body', 'rank', 'in_letter']
+               'title', 'dek', 'title_card', 'title_ne', 'dek_ne', 'kicker', 'author',
+               'place', 'lang', 'mins', 'mins_locked', 'img', 'alt', 'credit', 'body',
+               'rank', 'featured', 'trending', 'in_letter', 'ads_every', 'no_ads']
     fields = {k: request.data[k] for k in allowed if k in request.data}
     if 'body' in fields:
         fields['body'] = clean_body(fields['body'])
     fields.setdefault('author', request.user.get_username())
+    # A reporter or a contributor files under their own byline, never someone else's (5).
+    if role in ('reporter', 'contributor'):
+        fields['author'] = request.user.get_username()
     # Every filed address is slugified and de-duplicated here, so a typed or stale
     # address can never collide with a piece already on the floor.
     base = slugify(fields.get('slug') or '') or slugify(fields.get('title') or '') or 'piece'
@@ -168,7 +260,11 @@ def piece_create(request):
         slug = f'{base}-{n}'
         n += 1
     fields['slug'] = slug
+    fields['translation_of_id'] = link_id(request.data)
+    fields['expires_at'] = moment(request.data.get('expires_at'))
     piece = Piece.objects.create(published=False, **fields)
+    settle_mins(piece)
+    piece.save(update_fields=['mins'])
     stamp(piece, request.user)
     audit(request.user, 'create', piece.slug)
     return Response(piece_dict(piece), status=201)
@@ -178,41 +274,66 @@ def piece_create(request):
 @permission_classes([IsAuthenticated])
 def piece_edit(request, piece_id):
     if request.method == 'DELETE':
-        """Only an owner pulls a piece off the floor outright; everyone else unpublishes."""
+        """Only an owner pulls a piece off the floor; everyone else unpublishes. The
+        piece goes to the trash with its address and its history intact, so a wrong
+        click costs nothing — only an explicit purge erases it for good (2)."""
         if role_of(request.user) != 'owner':
             return Response({'detail': 'Your role cannot open this desk.'}, status=403)
         doomed = Piece.objects.filter(pk=piece_id).first()
         if not doomed:
             return Response({'detail': 'Not found.'}, status=404)
-        slug = doomed.slug
-        doomed.delete()
-        audit(request.user, 'delete', slug)
-        return Response({'ok': True})
+        if request.GET.get('purge'):
+            slug = doomed.slug
+            doomed.delete()
+            audit(request.user, 'purge', slug)
+            return Response({'ok': True})
+        doomed.deleted_at = timezone.now()
+        doomed.published = False
+        doomed.published_at = None
+        doomed.save()
+        audit(request.user, 'trash', doomed.slug)
+        return Response(piece_dict(doomed))
     role = role_of(request.user)
     piece = Piece.objects.filter(pk=piece_id).first()
     if not piece:
         return Response({'detail': 'Not found.'}, status=404)
-    if not role or not can_touch(role, piece.kind):
+    if not role:
         return Response({'detail': 'Your role cannot edit this piece.'}, status=403)
     if request.method == 'GET':
         # The river serializer leaves the text out; the composer needs all of it.
         full = piece_dict(piece)
         full['body'] = piece.body
+        full['pair'] = pair_rows(piece)
+        holder = lock_row(piece)
+        full['locked_by'] = holder.actor if holder else ''
         return Response(full)
+    if not may_edit(request.user, piece):
+        return Response({'detail': 'Your role cannot edit this piece.'}, status=403)
+    # One hand on the piece at a time: another seat's fresh lock holds the door and
+    # names who is inside (1.1).
+    holder = lock_row(piece)
+    if holder and holder.actor != request.user.get_username():
+        return Response({'detail': f'{holder.actor} is editing this piece.'}, status=409)
     allowed = ['label', 'subject', 'section', 'tags', 'sponsored', 'title', 'dek',
-               'title_ne', 'dek_ne', 'author', 'mins', 'img', 'alt', 'credit', 'body',
-               'in_letter', 'rank']
+               'title_card', 'title_ne', 'dek_ne', 'kicker', 'author', 'place', 'lang',
+               'mins', 'mins_locked', 'img', 'alt', 'credit', 'body', 'in_letter',
+               'rank', 'featured', 'trending', 'ads_every', 'no_ads']
     for k in allowed:
         if k in request.data:
             value = clean_body(request.data[k]) if k == 'body' else request.data[k]
             setattr(piece, k, value)
+    if 'translation_of' in request.data:
+        piece.translation_of_id = link_id(request.data)
+    if 'expires_at' in request.data:
+        piece.expires_at = moment(request.data.get('expires_at'))
     if 'scheduled_at' in request.data:
-        raw = request.data['scheduled_at']
-        if raw:
-            when = datetime.fromisoformat(raw)
-            piece.published_at = when if when.tzinfo else timezone.make_aware(when)
-        else:
-            piece.published_at = None
+        piece.published_at = moment(request.data.get('scheduled_at'))
+    if request.data.get('status') == 'draft':
+        # Back to the drawer: the moment goes with the pull, so the publish clock can
+        # never put an unscheduled piece back on the floor by itself.
+        piece.published = False
+        piece.published_at = None
+    settle_mins(piece)
     piece.save()
     stamp(piece, request.user)
     audit(request.user, 'edit', piece.slug)
@@ -226,11 +347,12 @@ def piece_publish(request, piece_id):
     piece = Piece.objects.filter(pk=piece_id).first()
     if not piece:
         return Response({'detail': 'Not found.'}, status=404)
-    if not role or not can_touch(role, piece.kind):
+    if not may_publish(role) or not can_touch(role, piece.kind):
         return Response({'detail': 'Your role cannot publish this piece.'}, status=403)
     action = request.data.get('action', 'publish')
     if action == 'publish':
         piece.published = True
+        piece.archived = False
         if piece.published_at is None or not request.data.get('keep_schedule'):
             piece.published_at = timezone.now()
         piece.save()
@@ -238,8 +360,10 @@ def piece_publish(request, piece_id):
         # with the letter milestone and reads in_letter + the piece's marks.
         audit(request.user, 'publish', piece.slug)
     else:
-        # A pulled piece keeps its address and its history (9.3).
+        # A pulled piece keeps its address and its history (9.3); its moment goes with
+        # the pull, so the publish clock can never put it back on the floor.
         piece.published = False
+        piece.published_at = None
         piece.save()
         audit(request.user, 'unpublish', piece.slug)
     return Response(piece_dict(piece))
@@ -274,7 +398,9 @@ def piece_revert(request, piece_id):
         return Response({'detail': 'No such version.'}, status=404)
     snap = version.snapshot
     allowed = ['label', 'subject', 'section', 'tags', 'sponsored', 'title', 'dek',
-               'title_ne', 'dek_ne', 'author', 'mins', 'img', 'alt', 'credit', 'body']
+               'title_card', 'title_ne', 'dek_ne', 'kicker', 'author', 'place', 'lang',
+               'mins', 'mins_locked', 'img', 'alt', 'credit', 'body', 'ads_every', 'no_ads',
+               'featured', 'trending']
     for k in allowed:
         if k in snap:
             setattr(piece, k, snap[k])
@@ -283,6 +409,186 @@ def piece_revert(request, piece_id):
     stamp(piece, request.user)
     audit(request.user, 'revert', piece.slug)
     return Response(piece_dict(piece))
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def piece_restore(request, piece_id):
+    """Out of the trash and back on the desk: the piece keeps its address and comes
+    back unpublished, exactly as it went in (2)."""
+    if role_of(request.user) != 'owner':
+        return Response({'detail': 'Your role cannot open this desk.'}, status=403)
+    piece = Piece.objects.filter(pk=piece_id).first()
+    if not piece:
+        return Response({'detail': 'Not found.'}, status=404)
+    piece.deleted_at = None
+    piece.save()
+    audit(request.user, 'restore', piece.slug)
+    return Response(piece_dict(piece))
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def piece_bulk(request):
+    """One hand across many rows (2). Every piece is checked on its own, so one row a
+    role cannot touch never holds up the rest of the batch."""
+    role = role_of(request.user)
+    action = request.data.get('action', '')
+    ids = request.data.get('ids') or []
+    owner_only = {'trash', 'restore', 'purge'}
+    if action in owner_only and role != 'owner':
+        return Response({'detail': 'Your role cannot do that to these pieces.'}, status=403)
+    done = 0
+    for piece in Piece.objects.filter(pk__in=ids):
+        if action not in owner_only and (not role or not can_touch(role, piece.kind)):
+            continue
+        if action == 'publish':
+            piece.published = True
+            piece.archived = False
+            if piece.published_at is None:
+                piece.published_at = timezone.now()
+        elif action == 'unpublish':
+            piece.published = False
+            piece.published_at = None
+        elif action == 'schedule':
+            when = moment(request.data.get('scheduled_at'))
+            if not when:
+                continue
+            piece.published_at = when
+        elif action == 'archive':
+            piece.archived = True
+            piece.published = False
+            piece.published_at = None
+        elif action == 'unarchive':
+            piece.archived = False
+        elif action == 'feature':
+            piece.featured = True
+        elif action == 'unfeature':
+            piece.featured = False
+        elif action == 'trend':
+            piece.trending = True
+        elif action == 'untrend':
+            piece.trending = False
+        elif action == 'trash':
+            piece.deleted_at = timezone.now()
+            piece.published = False
+            piece.published_at = None
+        elif action == 'restore':
+            piece.deleted_at = None
+        elif action == 'purge':
+            slug = piece.slug
+            piece.delete()
+            audit(request.user, 'purge', slug)
+            done += 1
+            continue
+        else:
+            continue
+        piece.save()
+        stamp(piece, request.user)
+        audit(request.user, f'bulk_{action}', piece.slug)
+        done += 1
+    return Response({'ok': done})
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def piece_submit(request, piece_id):
+    """The hand-off: a reporter or contributor files the piece for an editor's eye (5).
+    It stays off the floor until an editor says otherwise."""
+    piece = Piece.objects.filter(pk=piece_id).first()
+    if not piece:
+        return Response({'detail': 'Not found.'}, status=404)
+    if not may_edit(request.user, piece):
+        return Response({'detail': 'Your role cannot file this piece.'}, status=403)
+    piece.submitted_at = timezone.now()
+    piece.save()
+    stamp(piece, request.user)
+    audit(request.user, 'submit', piece.slug)
+    return Response(piece_dict(piece))
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def piece_approve(request, piece_id):
+    """The editor's word (5). Approve clears the review mark; with action=publish the
+    piece goes onto the floor in the same breath."""
+    role = role_of(request.user)
+    piece = Piece.objects.filter(pk=piece_id).first()
+    if not piece:
+        return Response({'detail': 'Not found.'}, status=404)
+    if not may_publish(role) or not can_touch(role, piece.kind):
+        return Response({'detail': 'Your role cannot approve this piece.'}, status=403)
+    piece.submitted_at = None
+    if request.data.get('action') == 'publish':
+        piece.published = True
+        piece.archived = False
+        if piece.published_at is None:
+            piece.published_at = timezone.now()
+    piece.save()
+    stamp(piece, request.user)
+    audit(request.user, 'approve', piece.slug)
+    return Response(piece_dict(piece))
+
+
+@api_view(['GET', 'POST'])
+@permission_classes([IsAuthenticated])
+def piece_notes(request, piece_id):
+    """Internal editorial notes on a piece (5). The desk talks to itself here; a
+    reader never sees a word of it."""
+    piece = Piece.objects.filter(pk=piece_id).first()
+    if not piece:
+        return Response({'detail': 'Not found.'}, status=404)
+    if request.method == 'GET':
+        return Response({'notes': [
+            {'id': n.pk, 'actor': n.actor, 'body': n.body, 'at': n.at.isoformat()}
+            for n in piece.notes.all()
+        ]})
+    body = (request.data.get('body') or '').strip()
+    if not body:
+        return Response({'detail': 'A note needs words.'}, status=400)
+    note = Note.objects.create(piece=piece, actor=request.user.get_username(), body=body)
+    audit(request.user, 'note', piece.slug)
+    return Response({'id': note.pk, 'actor': note.actor, 'body': note.body,
+                     'at': note.at.isoformat()}, status=201)
+
+
+@api_view(['DELETE'])
+@permission_classes([IsAuthenticated])
+def note_delete(request, piece_id, note_id):
+    note = Note.objects.filter(pk=note_id, piece_id=piece_id).first()
+    if not note:
+        return Response({'detail': 'Not found.'}, status=404)
+    if role_of(request.user) != 'owner' and note.actor != request.user.get_username():
+        return Response({'detail': 'That note is not yours.'}, status=403)
+    note.delete()
+    return Response({'ok': True})
+
+
+@api_view(['GET', 'POST', 'DELETE'])
+@permission_classes([IsAuthenticated])
+def piece_lock(request, piece_id):
+    """The edit lock (1.1). Taking a lock another seat holds needs the word force —
+    the door names who is inside, and the desk decides to walk in anyway."""
+    piece = Piece.objects.filter(pk=piece_id).first()
+    if not piece:
+        return Response({'detail': 'Not found.'}, status=404)
+    me = request.user.get_username()
+    holder = lock_row(piece)
+    if request.method == 'GET':
+        return Response({'locked_by': holder.actor if holder else ''})
+    if request.method == 'DELETE':
+        if holder:
+            holder.delete()
+            audit(request.user, 'unlock', piece.slug)
+        return Response({'locked_by': ''})
+    if holder and holder.actor != me and not request.data.get('force'):
+        return Response({'detail': f'{holder.actor} is editing this piece.'}, status=409)
+    if holder:
+        holder.actor = me
+        holder.save()
+    else:
+        EditLock.objects.create(piece=piece, actor=me)
+    return Response({'locked_by': me})
 
 
 @api_view(['GET', 'POST'])
@@ -320,7 +626,7 @@ def ads_desk(request):
 @permission_classes([IsAuthenticated])
 def ads_slot(request, slot_no):
     role = role_of(request.user)
-    if role != 'owner':
+    if role not in ('owner', 'admanager'):
         return Response({'detail': 'Your role cannot open this desk.'}, status=403)
     slot = AdSlot.objects.filter(slot=slot_no).first()
     if not slot:
@@ -339,7 +645,7 @@ def ads_slot(request, slot_no):
 def ads_slots_edit(request, slot_no=None):
     """An owner opens or closes a position outright; the reader only ever sees a slot
     that is not closed, so a new row is a new place a campaign can run."""
-    if role_of(request.user) != 'owner':
+    if role_of(request.user) not in ('owner', 'admanager'):
         return Response({'detail': 'Your role cannot open this desk.'}, status=403)
     if request.method == 'DELETE':
         slot = AdSlot.objects.filter(slot=slot_no).first()

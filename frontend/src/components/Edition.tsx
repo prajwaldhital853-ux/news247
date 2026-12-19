@@ -9,9 +9,13 @@ interface EditionCtx {
   theme: 'light' | 'dark';
   setLang: (l: Lang) => void;
   setTheme: (t: 'light' | 'dark') => void;
+  /* The piece on screen may be filed in another edition; when it is, the language
+     picker opens that story instead of leaving the reader at the top (1.1). */
+  pairLinks: Record<string, string>;
+  setPairLinks: (m: Record<string, string>) => void;
   ui: (s: string) => string;
   tr: (s: string) => string;
-  txt: (item: { title: string; dek: string; title_ne?: string; dek_ne?: string }) => { title: string; dek: string };
+  txt: (item: { title: string; dek: string; title_card?: string; title_ne?: string; dek_ne?: string }) => { title: string; dek: string };
   locNum: (n: number | string) => string;
   locDate: (when: string) => string;
   fmtViews: (n: number) => string;
@@ -129,7 +133,12 @@ export function EditionProvider({ children }: { children: React.ReactNode }) {
   const [lang, setLangState] = useState<Lang>('en');
   const [theme, setThemeState] = useState<'light' | 'dark'>('light');
   const [refreshKey, setRefreshKey] = useState(0);
+  const [pairLinks, setPairLinksState] = useState<Record<string, string>>({});
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const setPairLinks = useCallback((m: Record<string, string>) => {
+    setPairLinksState((prev) => (prev === m || (Object.keys(prev).length === 0 && Object.keys(m).length === 0) ? prev : m));
+  }, []);
 
   useEffect(() => {
     try {
@@ -184,6 +193,8 @@ export function EditionProvider({ children }: { children: React.ReactNode }) {
     theme,
     setLang,
     setTheme,
+    pairLinks,
+    setPairLinks,
     ui: (s) => uiFn(lang, s),
     tr: (s) => trFn(lang, s),
     txt: (item) => txtFn(lang, item),
@@ -193,7 +204,7 @@ export function EditionProvider({ children }: { children: React.ReactNode }) {
     nl: () => (lang === 'en' ? '' : ` lang="${lang}"`),
     toast,
     refreshKey,
-  }), [lang, theme, setLang, setTheme, toast, refreshKey]);
+  }), [lang, theme, setLang, setTheme, pairLinks, setPairLinks, toast, refreshKey]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

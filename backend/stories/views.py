@@ -34,13 +34,24 @@ def ensure_sections():
     ])
 
 
+def clock_in():
+    """The publish clock, read off every river call: a scheduled piece steps onto the
+    floor the moment its time comes (even after the host slept through it), and a
+    notice past its shelf life steps off into the drawer as archived. A pulled piece
+    carries no moment at all, so the clock can never put it back (1.1)."""
+    now = timezone.now()
+    Piece.objects.filter(published=False, published_at__lte=now, deleted_at__isnull=True).update(published=True)
+    Piece.objects.filter(published=True, expires_at__lte=now).update(
+        published=False, published_at=None, archived=True)
+
+
 def ranked(filter_name, pool='all', scope='river'):
     """The one ranking the rail reads from: breaking leads inside a filter (3.7),
     otherwise the desk's rank order. Published pieces only. Rank 90 and above is
     the archive shelf (3.11) — the prototype's river pools are ARTICLES.concat(NEWS),
     never ARCHIVE, so shelf pieces stay out of every reader river; the archive page
     asks with scope=all when it wants the whole floor."""
-    qs = Piece.objects.filter(published=True)
+    qs = Piece.objects.filter(published=True, deleted_at__isnull=True)
     if scope != 'all':
         qs = qs.exclude(rank__gte=90)
     if pool == 'articles':
@@ -64,6 +75,7 @@ def ranked(filter_name, pool='all', scope='river'):
 
 @api_view(['GET'])
 def piece_list(request):
+    clock_in()
     filter_name = request.GET.get('filter', 'all')
     pool = request.GET.get('pool', 'all')
     scope = request.GET.get('scope', 'river')
@@ -93,6 +105,7 @@ def piece_list(request):
 
 @api_view(['GET'])
 def piece_detail(request, slug):
+    clock_in()
     piece = Piece.objects.filter(slug=slug, published=True).first()
     if piece is None:
         return Response({'detail': 'Not found.'}, status=404)
@@ -106,6 +119,7 @@ def piece_detail(request, slug):
 @api_view(['GET'])
 def shelves(request):
     """The side column: opinion this week, the archive shelf (3.11)."""
+    clock_in()
     opinion = ranked('article')[:4]
     shelf = list(
         Piece.objects.filter(published=True, kind=Piece.KIND_ARTICLE, rank__gte=90)
@@ -141,6 +155,7 @@ def subjects(request):
 @api_view(['GET'])
 def archive(request):
     """Year and month pages kept in the background for Google (11.2)."""
+    clock_in()
     months = {}
     for piece in Piece.objects.filter(published=True):
         key = piece.published_at.strftime('%Y-%m')
