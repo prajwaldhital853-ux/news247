@@ -7,3 +7,4 @@ psycopg[binary]
 Pillow
 python-dotenv
 gunicorn
+whitenoise

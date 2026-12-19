@@ -39,6 +39,8 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     'corsheaders.middleware.CorsMiddleware',
     'django.middleware.security.SecurityMiddleware',
+    # gunicorn serves no files itself; WhiteNoise serves the collected statics.
+    'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -85,7 +87,8 @@ TIME_ZONE = 'Asia/Kathmandu'
 USE_I18N = True
 USE_TZ = True
 
-STATIC_URL = 'static/'
+STATIC_URL = '/static/'
+STATIC_ROOT = BASE_DIR / 'staticfiles'
 MEDIA_URL = 'media/'
 # backend/media is the media app's package; uploaded photos must not land inside it.
 MEDIA_ROOT = BASE_DIR / 'mediafiles'
@@ -96,7 +99,7 @@ CORS_ALLOWED_ORIGINS = [o.strip() for o in os.getenv('CORS_ALLOWED_ORIGINS', 'ht
 CORS_ALLOWED_ORIGIN_REGEXES = [
     r'^http://(admin\.)?localhost(:\d+)?$',
     r'^http://(admin\.)?127\.0\.0\.1(:\d+)?$',
-    r'^https://(www\.)?news-24\.today$',
+    r'^https://(admin\.|www\.)?news-24\.today$',
 ]
 CORS_ALLOW_CREDENTIALS = True
 

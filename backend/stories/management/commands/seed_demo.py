@@ -1,4 +1,5 @@
 import json
+import os
 from datetime import datetime
 from pathlib import Path
 
@@ -38,8 +39,32 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument('--file', default=str(Path(__file__).resolve().parents[4] / '.qa' / 'demo-data.json'))
+        parser.add_argument('--force', action='store_true', help='Wipe and reload the demo rows even when the desk already has pieces.')
 
     def handle(self, *args, **opts):
+        # Three demo seats: the super admin, the opinion editor, one news editor (8.1).
+        # Passwords come from the deploy environment; the dev fallbacks are what the sign-in card prints.
+        seats = [
+            ('owner', 'superadmin', os.getenv('DESK_SUPERADMIN_PASSWORD', 'superadmin247')),
+            ('opinion', 'opinion', os.getenv('DESK_OPINION_PASSWORD', 'opinion247')),
+            ('news', 'news', os.getenv('DESK_NEWS_PASSWORD', 'news247')),
+        ]
+        for role, username, password in seats:
+            user, created = User.objects.get_or_create(username=username)
+            if created:
+                user.set_password(password)
+                if role == 'owner':
+                    user.is_staff = True
+                    user.is_superuser = True
+                user.save()
+            Seat.objects.update_or_create(user=user, defaults={'role': role})
+        AlertSetting.objects.get_or_create()
+
+        # The build runs this on every deploy and the load wipes filed pieces, so it stops once the desk has any.
+        if Piece.objects.exists() and not opts['force']:
+            self.stdout.write('Pieces are already filed; demo load skipped. Pass --force to wipe and reload.')
+            return
+
         data = json.loads(Path(opts['file']).read_text(encoding='utf-8'))
         pieces = []
 
@@ -168,19 +193,5 @@ class Command(BaseCommand):
             ad_note='a tall sidebar creative, 300 wide by roughly 250, the shape that earns most on a reading page.',
             img='exam',
         )
-
-        # Three demo seats: the super admin, the opinion editor, one news editor (8.1).
-        seats = [
-            ('owner', 'owner', 'owner247'),
-            ('opinion', 'opinion', 'opinion247'),
-            ('news', 'news', 'news247'),
-        ]
-        for role, username, password in seats:
-            user, created = User.objects.get_or_create(username=username)
-            if created:
-                user.set_password(password)
-                user.save()
-            Seat.objects.update_or_create(user=user, defaults={'role': role})
-        AlertSetting.objects.get_or_create()
 
         self.stdout.write(self.style.SUCCESS(f'Seeded {len(pieces)} pieces, 5 ad slots, {len(seats)} desk seats.'))
