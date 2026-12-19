@@ -1,0 +1,78 @@
+import data from '@/i18n/i18n.json';
+
+export type Lang = 'en' | 'ne' | 'hi' | 'ur';
+
+const NUM = data.i18n.numerals as {
+  DIGITS: Partial<Record<Lang, string[]>>;
+  MONTHS: Partial<Record<Lang, Record<string, string>>>;
+};
+
+const MAPS = data.i18n.maps as Record<string, Record<string, string>>;
+const NE: Record<string, string> = { ...MAPS.ne };
+for (const [k, v] of Object.entries(MAPS.neFile || {})) NE[k] = v;
+const TABLES: Record<string, Record<string, string> | undefined> = {
+  ne: NE,
+  hi: MAPS.hi,
+  ur: MAPS.ur,
+};
+export { TABLES };
+
+export const LANGS = data.taxonomies.LANGS as [string, string][];
+export const AFFAIRS = data.taxonomies.AFFAIRS as string[];
+export const CATS = data.taxonomies.CATS as string[];
+export const LABELS = data.taxonomies.LABELS as string[];
+
+/* The river's doors. The pair is [tag, label, nepali]: the attribute swap in Edition
+   renders the Nepali half the prototype printed, hi/ur keep the filed English. */
+export const HOME_TAGS: [string, string, string?][] = [
+  ['all', 'All', 'सबै'],
+  ['breaking', 'Breaking', 'ब्रेकिङ'],
+  ['affairs', 'Current affairs', 'समसामयिक'],
+  ['news', 'News', 'समाचार'],
+  ['article', 'Opinion', 'विचार'],
+];
+export const THOUSAND = (data.i18n.numerals as { THOUSAND: Record<string, string> }).THOUSAND;
+
+/* Chrome strings only: the desk wrote a Nepali pair for the pieces themselves, so
+   only `ne` reads the per-item half. Hindi and Urdu read the filed English until
+   the translation service carries the text across. */
+export function tr(lang: Lang, s: string): string {
+  const table = TABLES[lang];
+  return (table && table[s]) || s;
+}
+
+export function ui(lang: Lang, s: string): string {
+  return lang === 'en' ? s : tr(lang, s);
+}
+
+/* The English the author filed, or the Nepali the desk wrote beside it. */
+export function txt(lang: Lang, item: { title: string; dek: string; title_ne?: string; dek_ne?: string }) {
+  const alt = lang === 'ne' && item.title_ne ? { title: item.title_ne, dek: item.dek_ne } : null;
+  return {
+    title: (alt && alt.title) || item.title,
+    dek: (alt && alt.dek) || item.dek,
+  };
+}
+
+export function locNum(lang: Lang, n: number | string): string {
+  const s = String(n);
+  if (lang === 'en') return s;
+  const digits = NUM.DIGITS[lang];
+  if (!digits) return s;
+  return s.replace(/\d/g, (d) => digits[Number(d)]);
+}
+
+export function locDate(lang: Lang, when: string): string {
+  if (!when) return '';
+  if (lang === 'en') return when;
+  const map = NUM.MONTHS[lang] || {};
+  const m = /^(\d{1,2}) ([A-Za-z]{3,9}) (\d{4})$/.exec(when.trim());
+  if (!m) return locNum(lang, when);
+  return `${locNum(lang, m[1])} ${map[m[2].slice(0, 3)] || m[2]} ${locNum(lang, m[3])}`;
+}
+
+export function fmtViews(lang: Lang, views: number): string {
+  if (views < 1000 || lang === 'en') return String(views);
+  const s = (views / 1000).toFixed(1).replace(/\.0$/, '');
+  return `${locNum(lang, s)} ${THOUSAND[lang]}`;
+}

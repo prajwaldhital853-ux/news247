@@ -1,0 +1,168 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { useEdition } from '@/components/Edition';
+import { AdTall } from '@/components/aside';
+import { Card } from '@/components/pieces';
+import { AdCreative, Piece, apiUrl } from '@/lib/config';
+import { CATS } from '@/lib/i18n';
+
+interface SearchResponse {
+  items: Piece[];
+}
+
+async function fetchResults(query: string, who: string, subject: string, which: string): Promise<Piece[]> {
+  const params = new URLSearchParams();
+  if (query.trim()) params.set('q', query.trim());
+  if (who) params.set('author', who);
+  if (subject) params.set('cat', subject);
+  if (which) params.set('kind', which);
+  const qs = params.toString();
+  const res = await fetch(apiUrl('/api/search/' + (qs ? `?${qs}` : '')));
+  if (!res.ok) throw new Error('search');
+  const d = (await res.json()) as SearchResponse;
+  return d.items || [];
+}
+
+export default function SearchClient({ initialQuery = '' }: { initialQuery?: string }) {
+  const { ui, locNum } = useEdition();
+  const [q, setQ] = useState(initialQuery);
+  const [author, setAuthor] = useState('');
+  const [cat, setCat] = useState('');
+  const [kind, setKind] = useState('');
+  const [authors, setAuthors] = useState<string[]>([]);
+  const [items, setItems] = useState<Piece[] | null>(null);
+  const [slot3, setSlot3] = useState<AdCreative | null>(null);
+  const seq = useRef(0);
+
+  useEffect(() => {
+    fetch(apiUrl('/api/search/'))
+      .then((r) => r.json())
+      .then((d: SearchResponse) => {
+        const names: string[] = [];
+        (d.items || []).forEach((it) => {
+          if (it.author && names.indexOf(it.author) === -1) names.push(it.author);
+        });
+        setAuthors(names);
+      })
+      .catch(() => {});
+    fetch(apiUrl('/api/ads/'))
+      .then((r) => r.json())
+      .then((d) => setSlot3(d.slots['3'] || null))
+      .catch(() => {});
+  }, []);
+
+  /* Every control answers through the same short delay; a late reply never paints over a
+     newer one. */
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const ticket = ++seq.current;
+      fetchResults(q, author, cat, kind)
+        .then((rows) => { if (seq.current === ticket) setItems(rows); })
+        .catch(() => { if (seq.current === ticket) setItems([]); });
+    }, 200);
+    return () => clearTimeout(t);
+  }, [q, author, cat, kind]);
+
+  const count = items === null
+    ? ''
+    : `${locNum(items.length)} ${ui(items.length === 1 ? 'result' : 'results')}`;
+
+  return (
+    <main className="wrap" id="main">
+      <div className="head">
+        <p className="eyebrow" data-ne="तीन ढोका">Three doors</p>
+        <h1 data-ne="खोज">Search</h1>
+        <p className="sub" data-ne="एउटा शब्द, एउटा लेखक वा एउटा विषय। यी तीनैलाई एउटै अनुक्रमणिकाले जवाफ दिन्छ, र त्यो धारामा देखिएको मात्र होइन, संग्रह पनि खोज्छ।">A word, an author, or a subject. The same index answers all three, and it covers the archive rather than only what is on the river.</p>
+      </div>
+
+      <div className="layout layout--2">
+        <section>
+          <div className="grid-2" style={{ marginBottom: '16px' }}>
+            <div className="field">
+              <label className="label" htmlFor="searchBox"><span data-ne="शब्द">Keyword</span></label>
+              <input
+                className="input"
+                id="searchBox"
+                type="search"
+                placeholder="water, remittance, census, coalition"
+                data-ne-ph="पानी, विप्रेषण, जनगणना, गठबन्धन"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+              />
+            </div>
+            <div className="grid-2">
+              <div className="field">
+                <label className="label" htmlFor="authorSel"><span data-ne="लेखक">Author</span></label>
+                <select
+                  className="select"
+                  id="authorSel"
+                  value={author}
+                  onChange={(e) => setAuthor(e.target.value)}
+                >
+                  <option value="">{ui('Any author')}</option>
+                  {authors.map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+              </div>
+              <div className="field">
+                <label className="label" htmlFor="catSel"><span data-ne="विषय">Subject</span></label>
+                <select
+                  className="select"
+                  id="catSel"
+                  value={cat}
+                  onChange={(e) => setCat(e.target.value)}
+                >
+                  <option value="">{ui('Any subject')}</option>
+                  {CATS.map((c) => <option key={c} value={c}>{ui(c)}</option>)}
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div className="field">
+            <label className="label" htmlFor="kindSel"><span data-ne="लेखको प्रकार">Kind of piece</span></label>
+            <select
+              className="select"
+              id="kindSel"
+              style={{ maxWidth: '220px' }}
+              value={kind}
+              onChange={(e) => setKind(e.target.value)}
+            >
+              <option value="" data-ne="लेख र समाचार">Articles and news</option>
+              <option value="article" data-ne="केवल लेख">Articles only</option>
+              <option value="news" data-ne="केवल समाचार">News items only</option>
+            </select>
+          </div>
+
+          <p className="meta" id="resultCount" style={{ margin: '6px 0 10px' }}>{count}</p>
+          <div className="river" id="results">
+            {items === null && <div className="skeleton"><i></i><i></i><i></i></div>}
+            {items !== null && (items.length
+              ? items.map((item) => <Card key={item.slug} item={item} />)
+              : <p className="empty">{ui('Nothing under that word yet. Try an author, a subject, or a shorter phrase.')}</p>
+            )}
+          </div>
+
+          <p className="hint" style={{ marginTop: '18px' }}>
+            <span data-ne="अहिले बढी पढिएका:">Popular just now:</span>{' '}
+            <a className="chip" href="/search?q=water">water</a>{' '}
+            <a className="chip" href="/search?q=remittance">remittance</a>{' '}
+            <a className="chip" href="/search?q=R.%20Shrestha">R. Shrestha</a>{' '}
+            <a className="chip" href="/search?q=society">society</a>
+          </p>
+        </section>
+
+        <aside className="aside">
+          <div className="panel">
+            <h4 data-ne="खाताबिना पढाइ">Reading without an account</h4>
+            <p data-ne="News247 को सबै कुरा पढ्न निःशुल्क छ। लेख सूची चाहिन्छ भन्नुभएमात्र इमेल सोधिन्छ।">Everything on News247 is free to read. An email address is asked for only if you want the article letter.</p>
+            <p style={{ marginTop: '10px' }}>
+              <a className="btn btn--ghost btn--sm" href="/saved" data-ne="तपाईँको सुरक्षित सूची">Your saved list</a>
+            </p>
+          </div>
+          <AdTall ad={slot3} slotLabel={ui('Slot 3.')} />
+        </aside>
+      </div>
+    </main>
+  );
+}

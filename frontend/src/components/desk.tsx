@@ -1,0 +1,2237 @@
+'use client';
+
+import React, { useCallback, useEffect, useState } from 'react';
+import { deskApi, imgSrc, pieceHref } from '@/lib/config';
+import { useEdition } from './Edition';
+import { ActivityPane, AlertQueue, InboxPane, LibraryPane, ReadersPane, SectionsPane, TodayPane } from './desk-admin';
+import { DashboardPane } from './desk-analytics';
+import { RichEditor } from './desk-editor';
+import type { DeskPiece } from './desk-admin';
+
+/* ------------------------------------------------------------------ roles */
+
+type Role = 'owner' | 'opinion' | 'news';
+type TabName =
+  | 'dashboard'
+  | 'today'
+  | 'new'
+  | 'scheduled'
+  | 'library'
+  | 'history'
+  | 'sections'
+  | 'ads'
+  | 'alerts'
+  | 'readers'
+  | 'inbox'
+  | 'editors'
+  | 'activity';
+type Src = 'idle' | 'api' | 'mock';
+
+/* The seat decides which desks open. The three desks the prototype gated are unchanged;
+   the panes added for the live site keep the same split, so a news editor never sees a
+   seat or an ad slot. */
+const PERMS: Record<Role, TabName[]> = {
+  owner: ['dashboard', 'today', 'new', 'scheduled', 'library', 'history', 'sections', 'ads', 'alerts', 'readers', 'inbox', 'editors', 'activity'],
+  opinion: ['today', 'new', 'scheduled', 'library', 'history', 'sections', 'alerts', 'readers', 'inbox'],
+  news: ['today', 'new', 'scheduled', 'library', 'history', 'inbox'],
+};
+
+const ROLE_NOTES: Record<Role, string> = {
+  owner: 'Super admin: every desk, and the only role that can create editor seats.',
+  opinion: 'Opinion editor: publishes articles and features them on the Opinion page. News is not this seat.',
+  news: 'News editor: publishes news items and schedules them. Articles are not this seat.',
+};
+
+const LOCKED_TITLE = 'Your role cannot open this desk.';
+
+const TABS: [TabName, string][] = [
+  ['dashboard', 'Dashboard'],
+  ['today', 'Today'],
+  ['new', 'Compose'],
+  ['scheduled', 'Schedule'],
+  ['library', 'Library'],
+  ['history', 'History'],
+  ['sections', 'Sections'],
+  ['ads', 'Ad slots'],
+  ['alerts', 'Alerts'],
+  ['readers', 'Readers'],
+  ['inbox', 'Inbox'],
+  ['editors', 'Seats'],
+  ['activity', 'Activity'],
+];
+
+const TOKEN_KEY = 'news247.deskToken';
+
+/* The drawer reads like the SS console: flat doors for the rooms you open hourly,
+   grouped doors for the rest, so the list never grows past one glance. */
+interface NavLeaf {
+  tab: TabName;
+  label: string;
+}
+interface NavNode {
+  key: string;
+  label: string;
+  tab?: TabName;
+  items?: NavLeaf[];
+}
+
+const NAV: NavNode[] = [
+  { key: 'dashboard', label: 'Dashboard', tab: 'dashboard' },
+  { key: 'today', label: 'Today', tab: 'today' },
+  {
+    key: 'desk',
+    label: 'News desk',
+    items: [
+      { tab: 'new', label: 'Compose' },
+      { tab: 'scheduled', label: 'Schedule' },
+      { tab: 'library', label: 'Library' },
+      { tab: 'history', label: 'History' },
+    ],
+  },
+  { key: 'sections', label: 'Sections', tab: 'sections' },
+  {
+    key: 'mail',
+    label: 'Mail',
+    items: [{ tab: 'inbox', label: 'Inbox' }],
+  },
+  { key: 'ads', label: 'Ad slots', tab: 'ads' },
+  {
+    key: 'audience',
+    label: 'Audience',
+    items: [
+      { tab: 'alerts', label: 'Alerts' },
+      { tab: 'readers', label: 'Letter readers' },
+    ],
+  },
+  {
+    key: 'admin',
+    label: 'Administration',
+    items: [
+      { tab: 'editors', label: 'Seats' },
+      { tab: 'activity', label: 'Activity' },
+    ],
+  },
+];
+
+/* Hand-drawn glyphs, no icon package: the desk is its own deploy, and a dependency tree
+   for a dozen strokes is not worth the cold start. */
+function ico(children: React.ReactNode) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="18"
+      height="18"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {children}
+    </svg>
+  );
+}
+
+const ICONS: Record<string, React.ReactNode> = {
+  dashboard: ico(<><path d="M4 19V5" /><path d="M4 19h16" /><path d="M8 15l4-6 3 4 4-7" /></>),
+  today: ico(<path d="M3 12h4l2.5-6 3 12 2.5-6h6" />),
+  new: ico(<><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 013 3L8 19l-4 1z" /><path d="M14.5 6.5l3 3" /></>),
+  scheduled: ico(<><circle cx="12" cy="12" r="8" /><path d="M12 7.5V12l3 2" /></>),
+  library: ico(<><rect x="4" y="4" width="16" height="7" rx="1.5" /><rect x="4" y="13" width="16" height="7" rx="1.5" /><path d="M8 7.5h.01M8 16.5h.01" /></>),
+  history: ico(<><path d="M20 12a8 8 0 10-3 6.2" /><path d="M20 6v6h-6" /></>),
+  sections: ico(<><path d="M5 5h14M5 12h14M5 19h9" /><circle cx="17.5" cy="19" r="1.6" /></>),
+  ads: ico(<><path d="M4 9l1.5-4h13L20 9" /><path d="M5 9h14v10a1 1 0 01-1 1H6a1 1 0 01-1-1V9z" /><path d="M9.5 20v-6h5v6" /></>),
+  alerts: ico(<><path d="M4 10v4l10 4V6L4 10z" /><path d="M14 8.5a3.5 3.5 0 010 7" /><path d="M6 14v4a1.5 1.5 0 003 0v-2.6" /></>),
+  readers: ico(<><circle cx="9" cy="9" r="3" /><path d="M3 19a6 6 0 0112 0" /><path d="M16 8.5a3 3 0 010 5" /><path d="M18.5 19a5.5 5.5 0 00-2-4" /></>),
+  inbox: ico(<path d="M4 5h16v11H9l-5 4V5z" />),
+  editors: ico(<><circle cx="12" cy="8" r="3.4" /><path d="M5.5 20a6.5 6.5 0 0113 0" /></>),
+  activity: ico(<path d="M13 3L5 14h6l-1 7 8-11h-6l1-7z" />),
+  search: ico(<><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></>),
+  go: ico(<><path d="M5 12h12" /><path d="M12 6l6 6-6 6" /></>),
+  logout: ico(<><path d="M15 4h3a2 2 0 012 2v12a2 2 0 01-2 2h-3" /><path d="M10 8l-4 4 4 4" /><path d="M6 12h9" /></>),
+};
+
+const SUBJECTS = ['Politics', 'Economics', 'International', 'Society', 'Sports'];
+const SUBS_KEY = 'news247.subs';
+const BASE_SUBS = ['Sports'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/* "Place in the river" is the piece's rank, and rank is what the ordering reads: smaller
+   sorts higher, and 90 or above leaves the river for the archive shelf. */
+const PIN_RANK: Record<string, number> = {
+  'Top of the river': 1,
+  'In the river': 20,
+  'Late in the river': 60,
+  'Archive shelf': 95,
+};
+const RANK_PIN = (rank: number): string =>
+  rank >= 90 ? 'Archive shelf' : rank <= 1 ? 'Top of the river' : rank <= 30 ? 'In the river' : 'Late in the river';
+
+const UNPUBLISH_TOAST = 'Moved back to draft. The schedule is empty and nothing published.';
+const PUBLISH_TOAST = 'Published. It is on the All stories river now.';
+const DRAFT_TOAST = 'Draft saved. Nothing is live until you or an editor publishes it.';
+const SCHEDULE_TOAST = 'Scheduled. It publishes on the Nepal time you set.';
+const DEMO_PANE_NOTE =
+  'The desk API could not be reached, so this pane shows the prototype\u2019s demo rows; nothing here is saved.';
+
+/* ------------------------------------------------------- demo-data.json seed */
+
+/* The extracted prototype rows (.qa/demo-data.json, key "admin"). They are the first
+   paint of every pane, so the desk is never empty, and they come back whenever the
+   Django API cannot be reached. */
+interface QueueRow {
+  id: number;
+  title: string;
+  line1: string;
+  line2: string;
+  when: string;
+  setBy: string;
+  sponsored: boolean;
+  href: string;
+}
+
+const MOCK_QUEUE: QueueRow[] = [
+  { id: -1, title: 'The census is a promise the map cannot keep', line1: 'Article', line2: 'Society', when: '17 Dec 2026, 07:30 NPT', setBy: 'S. Maharjan', sponsored: false, href: '/stories' },
+  { id: -2, title: 'Cross border power trade talks resume in Kathmandu', line1: 'News', line2: 'International', when: '17 Dec 2026, 18:15 NPT', setBy: 'P. Karki', sponsored: false, href: '/stories' },
+  { id: -3, title: 'What a district hospital learns that a capital hospital never will', line1: 'Article', line2: 'Guest contribution', when: '20 Dec 2026, 08:00 NPT', setBy: 'Ad desk', sponsored: true, href: '/stories' },
+];
+
+interface VersionRow {
+  id: number;
+  label: string;
+  change: string;
+  when: string;
+  by: string;
+  live: boolean;
+}
+
+const MOCK_HISTORY_PIECE = 'Kathmandu keeps paying for water it never receives';
+
+const MOCK_VERSIONS: VersionRow[] = [
+  { id: 4, label: 'v4', change: 'Headline shortened, one figure moved to the second paragraph', when: '14 Dec, 11:02', by: 'R. Shrestha', live: true },
+  { id: 3, label: 'v3', change: "Correction line added after the reader's letter", when: '14 Dec, 10:44', by: 'Opinion desk', live: false },
+  { id: 2, label: 'v2', change: 'Two paragraphs swapped, photograph replaced', when: '14 Dec, 09:15', by: 'S. Maharjan', live: false },
+  { id: 1, label: 'v1', change: 'First publication', when: '14 Dec, 08:30', by: 'R. Shrestha', live: false },
+];
+
+interface SeatRow {
+  id: number;
+  name: string;
+  seat: string;
+  status: 'Active' | 'Asleep';
+  removable: boolean;
+}
+
+const MOCK_SEATS: SeatRow[] = [
+  { id: -1, name: 'Owner', seat: 'Super admin', status: 'Active', removable: false },
+  { id: -2, name: 'S. Maharjan', seat: 'Opinion editor', status: 'Active', removable: true },
+  { id: -3, name: 'P. Karki', seat: 'News editor', status: 'Active', removable: true },
+  { id: -4, name: 'N. Adhikari', seat: 'News editor', status: 'Active', removable: true },
+  { id: -5, name: 'T. Lama', seat: 'News editor', status: 'Asleep', removable: true },
+];
+
+interface AdSlotState {
+  n: number;
+  live: boolean;
+  fill: 'banner' | 'adsense' | 'off';
+  code: string;
+}
+
+const MOCK_ADS: AdSlotState[] = [
+  { n: 1, live: true, fill: 'banner', code: '' },
+  { n: 2, live: true, fill: 'adsense', code: '' },
+  { n: 3, live: false, fill: 'off', code: '' },
+];
+
+/* ------------------------------------------------------------------ helpers */
+
+/* The schedule field is Nepal wall time and is stored as entered, so the desk prints
+   the stored moment back verbatim instead of running it through a zone conversion. */
+function fmtNpt(when: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(when);
+  if (!m) return when;
+  const [, y, mo, d, h = '00', mi = '00'] = m;
+  return `${Number(d)} ${MONTHS[Number(mo) - 1]} ${y}, ${h}:${mi} NPT`;
+}
+
+function snapshotText(snapshot: unknown): string {
+  if (typeof snapshot === 'string') return snapshot;
+  if (snapshot && typeof snapshot === 'object') {
+    const s = snapshot as Record<string, unknown>;
+    for (const k of ['summary', 'note', 'change', 'title', 'dek']) {
+      if (typeof s[k] === 'string') return s[k] as string;
+    }
+  }
+  return 'Snapshot restored';
+}
+
+function mapQueueRow(r: QueueApiRow, i: number): QueueRow {
+  const isNews = r.kind === 'news';
+  return {
+    id: typeof r.id === 'number' ? r.id : -(i + 1),
+    title: r.title || 'Untitled piece',
+    line1: isNews ? 'News' : 'Article',
+    line2: r.subject || r.label || '',
+    when: r.when ? fmtNpt(r.when) : 'Not set',
+    setBy: r.set_by || 'Desk',
+    sponsored: Boolean(r.sponsored),
+    href: r.slug ? (isNews ? `/news/${r.slug}` : `/article/${r.slug}`) : '/stories',
+  };
+}
+
+function mapVersionRow(v: HistoryApiVersion, i: number, total: number): VersionRow {
+  return {
+    id: typeof v.id === 'number' ? v.id : -(i + 1),
+    label: `v${i + 1}`,
+    change: snapshotText(v.snapshot),
+    when: v.at || '',
+    by: v.actor || 'Desk',
+    live: i === total - 1,
+  };
+}
+
+function mapSeatRow(r: SeatApiRow, i: number): SeatRow {
+  const role = r.role || 'news';
+  return {
+    id: typeof r.id === 'number' ? r.id : -(i + 1),
+    name: r.name || 'Editor',
+    seat: r.seat || (role === 'owner' ? 'Super admin' : role === 'opinion' ? 'Opinion editor' : 'News editor'),
+    status: r.active === false || r.status === 'Asleep' ? 'Asleep' : 'Active',
+    removable: role !== 'owner' && r.name !== 'Owner',
+  };
+}
+
+function mapAdsSlots(slots: Record<string, AdsApiSlot>): AdSlotState[] {
+  const defaultLive: Record<number, boolean> = { 1: true, 2: true, 3: false };
+  const defaultFill: Record<number, AdSlotState['fill']> = { 1: 'banner', 2: 'adsense', 3: 'off' };
+  return [1, 2, 3].map((n) => {
+    const s = slots[String(n)] || {};
+    const fill: AdSlotState['fill'] =
+      s.fill === 'banner' || s.fill === 'adsense' || s.fill === 'off'
+        ? s.fill
+        : typeof s.adsense === 'string' && s.adsense
+          ? 'adsense'
+          : defaultFill[n];
+    const live =
+      s.state === undefined ? defaultLive[n] : s.state === true || s.state === 'live' || s.state === 'on';
+    return { n, live, fill, code: s.code || s.adsense || '' };
+  });
+}
+
+/* ------------------------------------------------------------ api payloads */
+
+interface QueueApiRow {
+  id?: number;
+  title?: string;
+  kind?: string;
+  slug?: string;
+  subject?: string;
+  label?: string;
+  when?: string;
+  set_by?: string;
+  sponsored?: boolean;
+}
+interface QueueApiData {
+  scheduled?: QueueApiRow[];
+  drafts?: QueueApiRow[];
+}
+interface HistoryApiVersion {
+  id?: number;
+  actor?: string;
+  at?: string;
+  snapshot?: unknown;
+}
+interface HistoryApiData {
+  versions?: HistoryApiVersion[];
+}
+interface SeatApiRow {
+  id?: number;
+  name?: string;
+  role?: string;
+  seat?: string;
+  email?: string;
+  status?: string;
+  active?: boolean;
+}
+interface AdsApiSlot {
+  state?: string | boolean;
+  fill?: string;
+  code?: string;
+  adsense?: string;
+  banner?: string;
+}
+interface AdsApiData {
+  slots?: Record<string, AdsApiSlot>;
+}
+interface AlertsApiData {
+  max_per_day?: number;
+  kinds?: string[];
+}
+interface TokenResponse {
+  access?: string;
+  refresh?: string;
+  role?: string;
+  name?: string;
+}
+interface MeResponse {
+  name?: string;
+  role?: string;
+}
+interface PieceResponse {
+  id?: number;
+}
+
+interface ComposerState {
+  kind: 'article' | 'news';
+  title: string;
+  dek: string;
+  lang: string;
+  body: string;
+  label: string;
+  subject: string;
+  sub: string;
+  newSub: string;
+  author: string;
+  url: string;
+  tags: string;
+  breaking: boolean;
+  pin: string;
+  img: string;
+  alt: string;
+  credit: string;
+  paid: boolean;
+  letter: boolean;
+  publish: 'draft' | 'now' | 'later';
+  when: string;
+}
+
+/* ------------------------------------------------------------------ desk */
+
+export function Desk() {
+  const { toast } = useEdition();
+
+  const [auth, setAuth] = useState<'checking' | 'out' | 'in' | 'demo'>('checking');
+  const [token, setToken] = useState<string | null>(null);
+  const [me, setMe] = useState<{ name: string; role: Role } | null>(null);
+  const [role, setRole] = useState<Role>('owner');
+  const [tab, setTab] = useState<TabName>('today');
+  /* The News|Opinion line under the crumb: it filters the desk and drives the composer's kind. */
+  const [mode, setMode] = useState<'all' | 'news' | 'article'>('all');
+  /* The bar's query: it narrows the drawer to the screen the seat names. */
+  const [jump, setJump] = useState('');
+  const [badges, setBadges] = useState<{ scheduled?: number; inbox?: number }>({});
+
+  /* sign-in */
+  const [user, setUser] = useState('');
+  const [pass, setPass] = useState('');
+  const [signErr, setSignErr] = useState('');
+  const [signing, setSigning] = useState(false);
+
+  /* composer + live preview */
+  const [c, setC] = useState<ComposerState>({
+    kind: 'article',
+    title: 'Kathmandu keeps paying for water it never receives',
+    dek: 'Two decades of tariffs, three unfinished schemes, and no office that answers for the gap.',
+    lang: 'en',
+    body: "Kathmandu's water problem is old, and the honesty with which it is described is not.",
+    label: 'Opinion',
+    subject: 'Politics',
+    sub: 'Sports',
+    newSub: '',
+    author: 'R. Shrestha',
+    url: '',
+    tags: 'Water, Federalism',
+    breaking: true,
+    pin: 'In the river',
+    img: 'kathmandu-water',
+    alt: 'A public water tanker parked outside a Kathmandu house.',
+    credit: 'The Melamchu intake at Singati after the 2021 flood',
+    paid: false,
+    letter: true,
+    publish: 'now',
+    when: '2026-12-17T07:30',
+  });
+  const [photoName, setPhotoName] = useState('No picture chosen. One image per piece, no gallery and no video.');
+  const [subs, setSubs] = useState<string[]>(BASE_SUBS);
+  const [composerNote, setComposerNote] = useState('');
+  /* A name typed into the cover field only becomes an image once the file exists on disk;
+     a miss keeps the frame empty rather than printing a broken picture. */
+  const [imgOk, setImgOk] = useState(true);
+  useEffect(() => {
+    setImgOk(true);
+  }, [c.img]);
+  /* The library hands a live piece back to the composer with its id, so a save writes
+     over that piece instead of filing a second one beside it. */
+  const [editing, setEditing] = useState<number | null>(null);
+
+  /* panes, each seeded from demo-data.json so the desk is never empty */
+  const [queueRows, setQueueRows] = useState<QueueRow[]>(MOCK_QUEUE);
+  const [draftRows, setDraftRows] = useState<QueueRow[]>([]);
+  const [queueSrc, setQueueSrc] = useState<Src>('idle');
+  const [history, setHistory] = useState<{ piece: string; id: number | null; rows: VersionRow[]; src: Src }>({
+    piece: MOCK_HISTORY_PIECE,
+    id: null,
+    rows: MOCK_VERSIONS.map((v) => ({ ...v })),
+    src: 'idle',
+  });
+  const [restored, setRestored] = useState<number[]>([]);
+  const [seats, setSeats] = useState<SeatRow[]>(MOCK_SEATS);
+  const [seatsSrc, setSeatsSrc] = useState<Src>('idle');
+  const [seatName, setSeatName] = useState('');
+  const [seatEmail, setSeatEmail] = useState('');
+  const [seatPass, setSeatPass] = useState('');
+  const [seatRole, setSeatRole] = useState('News editor');
+  const [ads, setAds] = useState<AdSlotState[]>(MOCK_ADS.map((a) => ({ ...a })));
+  const [adsSrc, setAdsSrc] = useState<Src>('idle');
+  const [pushWho, setPushWho] = useState<'breaking' | 'opinion'>('breaking');
+  const [pushTitle, setPushTitle] = useState('Parliament passes the local finance calendar');
+  const [pushBody, setPushBody] = useState('The vote closed a session stalled twice on one clause.');
+  const [pushLink, setPushLink] = useState('/news/parliament-local-finance-calendar');
+  const [alertsMax, setAlertsMax] = useState(3);
+  const [alertsSrc, setAlertsSrc] = useState<Src>('idle');
+  /* Bumped whenever the queue changes so the list under the form asks again. */
+  const [alertTick, setAlertTick] = useState(0);
+
+  /* ------------------------------------------------------------- loading */
+
+  const loadDemoPanes = useCallback(() => {
+    setQueueRows(MOCK_QUEUE.map((r) => ({ ...r })));
+    setDraftRows([]);
+    setQueueSrc('mock');
+    setHistory({ piece: MOCK_HISTORY_PIECE, id: null, rows: MOCK_VERSIONS.map((v) => ({ ...v })), src: 'mock' });
+    setRestored([]);
+    setSeats(MOCK_SEATS.map((s) => ({ ...s })));
+    setSeatsSrc('mock');
+    setAds(MOCK_ADS.map((a) => ({ ...a })));
+    setAdsSrc('mock');
+    setAlertsSrc('mock');
+  }, []);
+
+  const loadDesk = useCallback(async (tok: string) => {
+    let firstPiece: { id: number | null; title: string } | null = null;
+
+    try {
+      const res = await deskApi(tok, '/api/desk/queue/');
+      if (!res.ok) throw new Error('queue');
+      const data: QueueApiData = await res.json();
+      const scheduled = (data.scheduled || []).map(mapQueueRow);
+      const drafts = (data.drafts || []).map(mapQueueRow);
+      setQueueRows(scheduled);
+      setDraftRows(drafts);
+      setQueueSrc('api');
+      setBadges((b) => ({ ...b, scheduled: scheduled.length || undefined }));
+      const head = scheduled[0] || drafts[0];
+      if (head && head.id > 0) firstPiece = { id: head.id, title: head.title };
+    } catch {
+      setQueueRows(MOCK_QUEUE.map((r) => ({ ...r })));
+      setDraftRows([]);
+      setQueueSrc('mock');
+      setBadges((b) => ({ ...b, scheduled: undefined }));
+    }
+
+    try {
+      const res = await deskApi(tok, '/api/desk/seats/');
+      if (!res.ok) throw new Error('seats');
+      const data = await res.json();
+      const list: SeatApiRow[] = Array.isArray(data) ? data : data.seats || [];
+      setSeats(list.map(mapSeatRow));
+      setSeatsSrc('api');
+    } catch {
+      setSeats(MOCK_SEATS.map((s) => ({ ...s })));
+      setSeatsSrc('mock');
+    }
+
+    try {
+      const res = await deskApi(tok, '/api/desk/ads/');
+      if (!res.ok) throw new Error('ads');
+      const data: AdsApiData = await res.json();
+      setAds(mapAdsSlots(data.slots || {}));
+      setAdsSrc('api');
+    } catch {
+      setAds(MOCK_ADS.map((a) => ({ ...a })));
+      setAdsSrc('mock');
+    }
+
+    try {
+      const res = await deskApi(tok, '/api/desk/alerts/');
+      if (!res.ok) throw new Error('alerts');
+      const data: AlertsApiData = await res.json();
+      setPushWho((data.kinds || []).indexOf('opinion') !== -1 ? 'opinion' : 'breaking');
+      if (typeof data.max_per_day === 'number') setAlertsMax(data.max_per_day);
+      setAlertsSrc('api');
+    } catch {
+      setAlertsSrc('mock');
+    }
+
+    /* The inbox count is a door badge: a rightsholder expects a quick answer, so the
+       open count is on the drawer before anyone clicks in. */
+    try {
+      const res = await deskApi(tok, '/api/desk/inbox/?state=open');
+      if (!res.ok) throw new Error('inbox');
+      const data: { open?: number } = await res.json();
+      setBadges((b) => ({ ...b, inbox: data.open || undefined }));
+    } catch {
+      setBadges((b) => ({ ...b, inbox: undefined }));
+    }
+
+    /* History hangs off a piece. The queue names the pieces the desk holds, so the
+       first one carries the version table; without it the demo rows stand in. */
+    if (firstPiece && firstPiece.id) {
+      try {
+        const res = await deskApi(tok, `/api/desk/pieces/${firstPiece.id}/history/`);
+        if (!res.ok) throw new Error('history');
+        const data: HistoryApiData = await res.json();
+        const versions = data.versions || [];
+        setHistory({
+          piece: firstPiece.title,
+          id: firstPiece.id,
+          rows: versions.map((v, i) => mapVersionRow(v, i, versions.length)),
+          src: 'api',
+        });
+        setRestored([]);
+        return;
+      } catch {
+        /* fall through to the demo rows */
+      }
+    }
+    setHistory({ piece: MOCK_HISTORY_PIECE, id: null, rows: MOCK_VERSIONS.map((v) => ({ ...v })), src: 'mock' });
+    setRestored([]);
+  }, []);
+
+  /* --------------------------------------------------------------- mount */
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      let stored: string | null = null;
+      try {
+        stored = localStorage.getItem(TOKEN_KEY);
+      } catch {
+        stored = null;
+      }
+      await Promise.resolve();
+      if (!alive) return;
+      if (!stored) {
+        setAuth('out');
+        return;
+      }
+      setToken(stored);
+      try {
+        const res = await deskApi(stored, '/api/desk/me/');
+        if (res.status === 401) {
+          try {
+            localStorage.removeItem(TOKEN_KEY);
+          } catch {}
+          setToken(null);
+          setAuth('out');
+          return;
+        }
+        if (!res.ok) throw new Error('me');
+        const data: MeResponse = await res.json();
+        const r: Role = data.role && PERMS[data.role as Role] ? (data.role as Role) : 'owner';
+        setMe({ name: data.name || 'Editor', role: r });
+        setRole(r);
+        setAuth('in');
+        void loadDesk(stored as string);
+      } catch {
+        setMe(null);
+        setRole('owner');
+        setAuth('demo');
+        loadDemoPanes();
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [loadDesk, loadDemoPanes]);
+
+  /* ------------------------------------------------------------- sign-in */
+
+  async function signIn(e: React.FormEvent) {
+    e.preventDefault();
+    setSignErr('');
+    setSigning(true);
+    try {
+      const res = await deskApi(null, '/api/desk/token/', {
+        method: 'POST',
+        body: JSON.stringify({ username: user, password: pass }),
+      });
+      if (!res.ok) {
+        setSignErr('The desk did not recognise that sign-in. Check the seat and the password.');
+        setSigning(false);
+        return;
+      }
+      const data: TokenResponse = await res.json();
+      const access = data.access || '';
+      if (!access) {
+        setSignErr('The desk sent no token. Check the API and try again.');
+        setSigning(false);
+        return;
+      }
+      try {
+        localStorage.setItem(TOKEN_KEY, access);
+      } catch {}
+      const r: Role = data.role && PERMS[data.role as Role] ? (data.role as Role) : 'owner';
+      setToken(access);
+      setMe({ name: data.name || user, role: r });
+      setRole(r);
+      setTab(PERMS[r][0]);
+      setAuth('in');
+      setSigning(false);
+      void loadDesk(access);
+    } catch {
+      /* Network failure: the desk still demonstrates with the prototype's demo data. */
+      setMe(null);
+      setRole('owner');
+      setTab(PERMS.owner[0]);
+      setAuth('demo');
+      loadDemoPanes();
+      setSigning(false);
+    }
+  }
+
+  /* ---------------------------------------------------------- role locks */
+
+  const signOut = () => {
+    try {
+      localStorage.removeItem(TOKEN_KEY);
+    } catch {}
+    setToken(null);
+    setMe(null);
+    setRole('owner');
+    setTab('today');
+    setBadges({});
+    setAuth('out');
+    toast('Signed out of the desk.');
+  };
+
+  /* applyRole() from the prototype: disabled tabs with a title, is-locked panes and
+     publication-line radios, the role note, and a jump to the first allowed desk. */
+  const allowed = PERMS[role];
+  const okArticle = role === 'owner' || role === 'opinion';
+  const okNews = role === 'owner' || role === 'news';
+
+  /* applyRole() also snapped the open desk and the publication line to what the seat
+     allows. That adjustment is made against the previous role during render, the way
+     React prefers, rather than in an effect that renders the page twice. */
+  const [prevRole, setPrevRole] = useState<Role>(role);
+  if (prevRole !== role) {
+    setPrevRole(role);
+    if (allowed.indexOf(tab) === -1) setTab(allowed[0]);
+    if (role === 'opinion' && c.kind === 'news') setC((p) => ({ ...p, kind: 'article' }));
+    if (role === 'news' && c.kind === 'article') setC((p) => ({ ...p, kind: 'news' }));
+    if (role === 'opinion' && mode === 'news') setMode('article');
+    if (role === 'news' && mode === 'article') setMode('news');
+  }
+
+  /* The line buttons and the composer's kind are one switch read from two places. */
+  const [prevMode, setPrevMode] = useState(mode);
+  if (prevMode !== mode) {
+    setPrevMode(mode);
+    if (mode === 'news' && c.kind !== 'news') setC((p) => ({ ...p, kind: 'news' }));
+    if (mode === 'article' && c.kind !== 'article') setC((p) => ({ ...p, kind: 'article' }));
+  }
+
+  const reqClass = (name: TabName) => (allowed.indexOf(name) === -1 ? ' is-locked' : '');
+
+  /* ---------------------------------------------------------- sub-sections */
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      await Promise.resolve();
+      if (!alive) return;
+      try {
+        const added = JSON.parse(localStorage.getItem(SUBS_KEY) || '[]');
+        if (alive && Array.isArray(added)) {
+          setSubs(BASE_SUBS.concat(added.map(String).filter((s: string) => BASE_SUBS.indexOf(s) === -1)));
+        }
+      } catch {}
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const addSub = () => {
+    const name = c.newSub.trim();
+    if (!name) {
+      toast('Give the sub-section a name first.');
+      return;
+    }
+    let added: string[] = [];
+    try {
+      const parsed = JSON.parse(localStorage.getItem(SUBS_KEY) || '[]');
+      if (Array.isArray(parsed)) added = parsed.map(String);
+    } catch {}
+    if (added.indexOf(name) === -1 && BASE_SUBS.indexOf(name) === -1) {
+      added.push(name);
+      try {
+        localStorage.setItem(SUBS_KEY, JSON.stringify(added));
+      } catch {}
+    }
+    setSubs(BASE_SUBS.concat(added.filter((s) => BASE_SUBS.indexOf(s) === -1)));
+    setC((p) => ({ ...p, newSub: '', sub: name }));
+    toast(`${name} is open. It reaches the News rail as soon as one piece is filed under it.`);
+  };
+
+  /* ------------------------------------------------------------ composer */
+
+  const up = (k: keyof ComposerState, v: string | boolean) => setC((p) => ({ ...p, [k]: v }));
+
+  const editPiece = (p: DeskPiece) => {
+    const marks = (p.tags || []).filter((t) => t !== 'breaking');
+    setC((prev) => ({
+      ...prev,
+      kind: p.kind === 'news' ? 'news' : 'article',
+      title: p.title,
+      dek: p.dek || '',
+      lang: p.title_ne ? 'ne' : 'en',
+      body: p.body || '',
+      label: p.label,
+      subject: p.subject,
+      sub: p.section || prev.sub,
+      author: p.author,
+      url: p.slug,
+      tags: marks.join(', '),
+      breaking: (p.tags || []).indexOf('breaking') !== -1,
+      pin: RANK_PIN(p.rank == null ? 100 : p.rank),
+      img: p.img || '',
+      alt: p.alt || '',
+      credit: p.credit || '',
+      paid: !!p.sponsored,
+      letter: p.in_letter !== false,
+      publish: p.published ? 'now' : p.scheduled_at ? 'later' : 'draft',
+      when: p.scheduled_at ? p.scheduled_at.slice(0, 16) : prev.when,
+    }));
+    setPhotoName(p.img ? `${p.img} is the picture on file.` : 'No picture chosen.');
+    setEditing(p.id);
+    setTab('new');
+    toast('Opened in the composer. Saving writes over this piece instead of filing a new one.');
+  };
+
+  const submitComposer = async (mode: 'draft' | 'now' | 'later') => {
+    setComposerNote('');
+    const marks = c.tags
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const filed = {
+      kind: c.kind,
+      title: c.title,
+      dek: c.dek,
+      /* The river reads the Nepali pair only in the Nepali edition, so a piece filed in
+         Nepali carries its headline in both halves and the English one stays blank. */
+      title_ne: c.lang === 'ne' ? c.title : '',
+      dek_ne: c.lang === 'ne' ? c.dek : '',
+      body: c.body,
+      label: c.label,
+      subject: c.subject,
+      section: c.kind === 'news' ? c.sub : '',
+      /* Lower case: the breaking filter on the API reads the tag as written. */
+      tags: c.breaking ? marks.concat(marks.indexOf('breaking') === -1 ? ['breaking'] : []) : marks,
+      sponsored: c.paid,
+      in_letter: c.letter,
+      credit: c.credit,
+      alt: c.alt,
+      author: c.author,
+      rank: PIN_RANK[c.pin],
+    };
+    /* A new filing keeps the address the desk typed; an edit keeps the one it was given. */
+    const payload = editing == null ? Object.assign({ slug: c.url }, filed) : filed;
+    const schedule = mode === 'later' ? { scheduled_at: c.when } : {};
+    const line = mode === 'draft' ? DRAFT_TOAST : mode === 'now' ? PUBLISH_TOAST : SCHEDULE_TOAST;
+    if (auth === 'in' && token) {
+      try {
+        const res =
+          editing == null
+            ? await deskApi(token, '/api/desk/pieces/', { method: 'POST', body: JSON.stringify(payload) })
+            : await deskApi(token, `/api/desk/pieces/${editing}/`, {
+                method: 'PATCH',
+                body: JSON.stringify(Object.assign({}, payload, schedule)),
+              });
+        if (!res.ok) throw new Error('save');
+        const piece: PieceResponse = await res.json();
+        /* A draft stays on the desk and a scheduled piece stays on the clock; only
+           publish-now moves the piece onto the river through the publish endpoint. */
+        const id = editing == null ? piece.id : editing;
+        if (mode === 'now' && id != null) {
+          const pub = await deskApi(token, `/api/desk/pieces/${id}/publish/`, {
+            method: 'POST',
+            body: JSON.stringify({ action: 'publish' }),
+          });
+          if (!pub.ok) throw new Error('publish');
+        }
+        setEditing(null);
+        toast(editing == null ? line : `Saved. ${line.charAt(0).toLowerCase()}${line.slice(1)}`);
+        return;
+      } catch {
+        toast('The desk API refused that. Nothing was saved.');
+        setComposerNote('The desk API could not be reached; the piece was not saved.');
+        return;
+      }
+    }
+    toast(line);
+    if (auth === 'demo') {
+      setComposerNote('Demo mode: the desk API is unreachable, so nothing was saved.');
+    }
+  };
+
+  /* --------------------------------------------------------------- queue */
+
+  const unschedule = async (row: QueueRow) => {
+    if (auth === 'in' && token && row.id > 0) {
+      try {
+        const res = await deskApi(token, `/api/desk/pieces/${row.id}/`, {
+          method: 'PATCH',
+          body: JSON.stringify({ status: 'draft' }),
+        });
+        if (!res.ok) throw new Error('unschedule');
+        toast(UNPUBLISH_TOAST);
+        setQueueRows((rows) => rows.filter((r) => r.id !== row.id));
+        return;
+      } catch {
+        toast('The desk API refused that. The schedule is unchanged.');
+        return;
+      }
+    }
+    toast(UNPUBLISH_TOAST);
+  };
+
+  const publishDraft = async (row: QueueRow) => {
+    if (auth === 'in' && token && row.id > 0) {
+      try {
+        const res = await deskApi(token, `/api/desk/pieces/${row.id}/publish/`, {
+          method: 'POST',
+          body: JSON.stringify({ action: 'publish' }),
+        });
+        if (!res.ok) throw new Error('publish');
+        toast(PUBLISH_TOAST);
+        setDraftRows((rows) => rows.filter((r) => r.id !== row.id));
+        return;
+      } catch {
+        toast('The desk API refused that. The draft is unchanged.');
+        return;
+      }
+    }
+    toast(PUBLISH_TOAST);
+  };
+
+  /* ------------------------------------------------------------- history */
+
+  const revert = async (row: VersionRow) => {
+    const n = row.label.replace(/[^0-9]/g, '') || row.label;
+    if (auth === 'in' && token && history.id != null && history.id > 0) {
+      try {
+        const res = await deskApi(token, `/api/desk/pieces/${history.id}/revert/`, {
+          method: 'POST',
+          body: JSON.stringify({ version_id: row.id }),
+        });
+        if (!res.ok) throw new Error('revert');
+      } catch {
+        toast('The desk API refused that. The live text is unchanged.');
+        return;
+      }
+    }
+    toast(`Version ${n} restored as the live text. The old version stays in history.`);
+    setRestored((ids) => (ids.indexOf(row.id) === -1 ? ids.concat(row.id) : ids));
+  };
+
+  /* --------------------------------------------------------------- seats */
+
+  const addSeat = async () => {
+    const name = seatName.trim();
+    if (!name) {
+      toast('Give the seat a name first.');
+      return;
+    }
+    const roleValue = seatRole === 'Opinion editor' ? 'opinion' : 'news';
+    const row: SeatRow = {
+      id: -(Date.now()),
+      name,
+      seat: seatRole,
+      status: 'Active',
+      removable: true,
+    };
+    if (auth === 'in' && token) {
+      try {
+        const res = await deskApi(token, '/api/desk/seats/', {
+          method: 'POST',
+          body: JSON.stringify({ name, role: roleValue, email: seatEmail.trim(), password: seatPass }),
+        });
+        if (!res.ok) throw new Error('seat');
+        const data: SeatApiRow = await res.json();
+        if (typeof data.id === 'number') row.id = data.id;
+        setSeats((rows) => rows.concat(row));
+        setSeatName('');
+        setSeatEmail('');
+        setSeatPass('');
+        toast(`${name} can sign in as ${seatRole} now.`);
+        return;
+      } catch {
+        toast('The desk API refused that. The seat was not created.');
+        return;
+      }
+    }
+    setSeats((rows) => rows.concat(row));
+    setSeatName('');
+    setSeatEmail('');
+    setSeatPass('');
+    toast(`${name} can sign in as ${seatRole} now.`);
+    if (auth === 'demo') setSeatsSrc('mock');
+  };
+
+  const removeSeat = async (row: SeatRow) => {
+    if (auth === 'in' && token && row.id > 0) {
+      try {
+        const res = await deskApi(token, `/api/desk/seats/${row.id}/`, { method: 'DELETE' });
+        if (!res.ok) throw new Error('seat');
+      } catch {
+        /* The prototype removed the row without a server; keep that behaviour. */
+      }
+    }
+    setSeats((rows) => rows.filter((r) => r.id !== row.id));
+  };
+
+  /* ----------------------------------------------------------------- ads */
+
+  const patchSlot = async (n: number, body: Record<string, unknown>) => {
+    if (auth !== 'in' || !token) return;
+    try {
+      const res = await deskApi(token, `/api/desk/ads/${n}/`, { method: 'PATCH', body: JSON.stringify(body) });
+      if (!res.ok) throw new Error('ads');
+    } catch {
+      /* The switch still demonstrates locally, as the prototype did. */
+    }
+  };
+
+  const switchSlot = (n: number, checked: boolean) => {
+    setAds((rows) => rows.map((s) => (s.n === n ? { ...s, live: checked } : s)));
+    toast(`Slot ${n} is ${checked ? 'live' : 'closed'} on every page.`);
+    void patchSlot(n, { state: checked ? 'live' : 'closed' });
+  };
+
+  const fillSlot = (n: number, fill: AdSlotState['fill']) => {
+    setAds((rows) => rows.map((s) => (s.n === n ? { ...s, fill } : s)));
+    void patchSlot(n, { fill });
+  };
+
+  const saveAds = async () => {
+    for (const s of ads) {
+      await patchSlot(s.n, { state: s.live ? 'live' : 'closed', fill: s.fill, code: s.code });
+    }
+    toast('Ad settings saved.');
+  };
+
+  /* -------------------------------------------------------------- alerts */
+
+  const queueAlert = async () => {
+    const kinds = pushWho === 'breaking' ? ['breaking'] : ['breaking', 'lead_opinion'];
+    if (!(auth === 'in' && token)) {
+      toast('The desk API is unreachable, so no alert was queued.');
+      return;
+    }
+    try {
+      const res = await deskApi(token, '/api/desk/alerts/', {
+        method: 'PATCH',
+        body: JSON.stringify({ max_per_day: alertsMax, kinds }),
+      });
+      if (!res.ok) throw new Error('alerts');
+      const queued = await deskApi(token, '/api/desk/alerts/queue/', {
+        method: 'POST',
+        body: JSON.stringify({ title: pushTitle, body: pushBody, url: pushLink, kind: pushWho }),
+      });
+      if (!queued.ok) throw new Error('queue');
+    } catch {
+      toast('The desk API refused that. No alert was queued.');
+      return;
+    }
+    setAlertTick((n) => n + 1);
+    toast('Queued on the desk. The transport that carries it to a device reads the same list.');
+  };
+
+  /* -------------------------------------------------------------- render */
+
+  const tabLabel = TABS.find(([name]) => name === tab)?.[1] || '';
+  const crumb = tab === 'new' ? (editing != null ? 'Edit a piece' : 'Create') : tabLabel;
+  /* The bar's query: it narrows the drawer to the screen the seat names. */
+  const q = jump.trim().toLowerCase();
+  const shown: NavNode[] = NAV.map((node) => {
+    if (node.tab) return q && node.label.toLowerCase().indexOf(q) === -1 ? null : node;
+    const items = (node.items || []).filter((l) => !q || l.label.toLowerCase().indexOf(q) !== -1);
+    return items.length ? { ...node, items } : null;
+  }).filter((n): n is NavNode => n !== null);
+  const MODES: [string, string, boolean, string][] = [
+    ['all', 'All', true, 'Every line the desk holds'],
+    ['news', 'News', okNews, okNews ? 'News items only' : LOCKED_TITLE],
+    ['article', 'Opinion', okArticle, okArticle ? 'Articles and columns only' : LOCKED_TITLE],
+  ];
+  const plainBody = c.body.replace(/<[^>]+>/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ').trim();
+  const words = plainBody ? plainBody.split(/\s+/).length : 0;
+  const readMin = Math.max(1, Math.round(words / 220));
+
+  if (auth === 'out')
+    return (
+      <div className="dlogin">
+        <div className="dlogin-brand">
+          <div className="dlogin-lockup">
+            <span className="dlogin-mark" aria-hidden="true">
+              N
+            </span>
+            <p className="dlogin-kicker">News247 · The desk</p>
+          </div>
+          <p className="dlogin-foot">
+            The console behind www.news-24.today. Everything the site carries is filed from here.
+          </p>
+        </div>
+        <div className="dlogin-side">
+          <form className="dlogin-card" onSubmit={signIn}>
+            <h1>Sign in to the desk</h1>
+            <p className="dlogin-sub">One seat, one voice. The desk keeps its own record of who filed what.</p>
+            <div className="field">
+              <label className="label" htmlFor="deskUser">
+                Seat name
+              </label>
+              <input
+                className="input"
+                id="deskUser"
+                value={user}
+                onChange={(e) => setUser(e.target.value)}
+                autoComplete="username"
+              />
+            </div>
+            <div className="field">
+              <label className="label" htmlFor="deskPass">
+                Password
+              </label>
+              <input
+                className="input"
+                id="deskPass"
+                type="password"
+                value={pass}
+                onChange={(e) => setPass(e.target.value)}
+                autoComplete="current-password"
+              />
+            </div>
+            {signErr && <p className="dlogin-err">{signErr}</p>}
+            <button className="btn" type="submit" disabled={signing}>
+              Sign in
+            </button>
+            {process.env.NODE_ENV !== 'production' && (
+              <p className="dlogin-hint">
+                Dev seats: <b>superadmin</b> / superadmin247 (every desk), <b>opinion</b> / opinion247 (Opinion editor),{' '}
+                <b>news</b> / news247 (News editor).
+              </p>
+            )}
+          </form>
+        </div>
+      </div>
+    );
+
+  return (
+    <div className="desk-shell">
+      <aside className="sdrawer">
+        <div className="sdrawer-brand">
+          <span className="sdrawer-glyph" aria-hidden="true">N</span>
+          <span className="sdrawer-names">
+            <b>News247</b>
+            <em>Desk console</em>
+          </span>
+        </div>
+        <nav className="sdrawer-nav">
+          {shown.map((node) => {
+            if (node.tab) {
+              const ok = allowed.indexOf(node.tab) !== -1;
+              return (
+                <button
+                  key={node.key}
+                  type="button"
+                  className={`dleaf${tab === node.tab ? ' is-on' : ''}${ok ? '' : ' is-locked'}`}
+                  disabled={!ok}
+                  title={ok ? undefined : LOCKED_TITLE}
+                  onClick={() => node.tab && setTab(node.tab)}
+                >
+                  <span className="dleaf-ic">{ICONS[node.tab]}</span>
+                  <span>{node.label}</span>
+                </button>
+              );
+            }
+            return (
+              <div className="dgroup" key={node.key}>
+                <span className="dgroup-label">{node.label}</span>
+                {(node.items || []).map((leaf) => {
+                  const ok = allowed.indexOf(leaf.tab) !== -1;
+                  return (
+                    <button
+                      key={leaf.tab}
+                      type="button"
+                      className={`dleaf${tab === leaf.tab ? ' is-on' : ''}${ok ? '' : ' is-locked'}`}
+                      disabled={!ok}
+                      title={ok ? undefined : LOCKED_TITLE}
+                      onClick={() => setTab(leaf.tab)}
+                    >
+                      <span className="dleaf-ic">{ICONS[leaf.tab]}</span>
+                      <span>{leaf.label}</span>
+                      {leaf.tab === 'scheduled' && !!badges.scheduled && <em>{badges.scheduled}</em>}
+                      {leaf.tab === 'inbox' && !!badges.inbox && <em>{badges.inbox}</em>}
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })}
+          {!shown.length && <p className="dnav-note">No screen is called “{jump.trim()}”.</p>}
+        </nav>
+        <div className="sdrawer-foot">
+          <a
+            className="sdrawer-visit"
+            href="/"
+            onClick={(e) => {
+              e.preventDefault();
+              location.href = location.origin.replace('//admin.', '//');
+            }}
+          >
+            <span className="dleaf-ic">{ICONS.go}</span>
+            <span>View the site</span>
+          </a>
+          <div className="sdrawer-seat">
+            <span className="sdrawer-avatar" aria-hidden="true">{(me ? me.name : 'G').charAt(0).toUpperCase()}</span>
+            <span className="sdrawer-who">
+              <b>{me ? me.name : 'Guest'}</b>
+              <em>{role === 'owner' ? 'Super admin' : role === 'opinion' ? 'Opinion editor' : 'News editor'}</em>
+            </span>
+          </div>
+          <button className="sdrawer-out" type="button" onClick={signOut}>
+            <span className="dleaf-ic">{ICONS.logout}</span>
+            <span>Log out</span>
+          </button>
+        </div>
+      </aside>
+
+      <div className="desk-canvas">
+        <header className="desk-top">
+          <label className="desk-jump">
+            {ICONS.search}
+            <input
+              value={jump}
+              onChange={(e) => setJump(e.target.value)}
+              placeholder="Jump to a screen"
+              aria-label="Jump to a screen"
+            />
+          </label>
+          <div className="desk-top-r">
+            <div className="desk-modes">
+              {MODES.map(([k, label, ok, note]) => (
+                <button
+                  key={k}
+                  type="button"
+                  className={mode === k ? 'is-on' : undefined}
+                  disabled={!ok}
+                  title={note}
+                  onClick={() => setMode(k as 'all' | 'news' | 'article')}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <select
+              className="select desk-rolesel"
+              aria-label="Preview this desk as"
+              value={role}
+              onChange={(e) => setRole(e.target.value as Role)}
+            >
+              <option value="owner">Super admin</option>
+              <option value="opinion">Opinion editor</option>
+              <option value="news">News editor</option>
+            </select>
+          </div>
+        </header>
+
+        <div className="desk-head">
+          <p className="desk-crumb">
+            <b>News247</b> <span>▸</span> {crumb}
+          </p>
+        </div>
+
+        <main className="desk-body" id="main">
+          {auth === 'checking' && null}
+
+      {auth !== 'checking' && (
+        <>
+          {auth === 'demo' && (
+            <div className="note" role="status">
+              The Django desk API is unreachable, so the desk is demonstrating with the prototype&apos;s demo data.
+              Nothing you do here is saved; sign-in and every write need the API.
+            </div>
+          )}
+
+          {/* dashboard */}
+          <section className="pane tabpane" id="pane-dashboard" hidden={tab !== 'dashboard'}>
+            <DashboardPane token={token} />
+          </section>
+
+          {/* today */}
+          <section className="pane tabpane" id="pane-today" hidden={tab !== 'today'}>
+            <TodayPane token={token} onOpen={(t) => setTab(t as TabName)} onEdit={editPiece} />
+          </section>
+
+          {/* compose */}
+          <section className="pane tabpane" id="pane-new" hidden={tab !== 'new'}>
+            {editing != null && (
+              <div className="desk-editing">
+                <span>
+                  The composer holds piece #{editing}. Saving writes over that piece; the river keeps its place until
+                  you do.
+                </span>
+                <button type="button" className="btn btn--ghost btn--sm" onClick={() => setEditing(null)}>
+                  File a new piece instead
+                </button>
+              </div>
+            )}
+            <div className="desk-compose">
+              {/* left card: the piece and its furniture */}
+              <div className="block desk-card">
+                <div className="field">
+                  <span className="label">Publication line</span>
+                  <div className="seg">
+                    <button
+                      type="button"
+                      className={c.kind === 'article' ? 'is-on' : undefined}
+                      disabled={!okArticle}
+                      title={okArticle ? undefined : LOCKED_TITLE}
+                      onClick={() => {
+                        up('kind', 'article');
+                        setMode('article');
+                      }}
+                    >
+                      Article
+                    </button>
+                    <button
+                      type="button"
+                      className={c.kind === 'news' ? 'is-on' : undefined}
+                      disabled={!okNews}
+                      title={okNews ? undefined : LOCKED_TITLE}
+                      onClick={() => {
+                        up('kind', 'news');
+                        setMode('news');
+                      }}
+                    >
+                      News
+                    </button>
+                  </div>
+                  <p className="hint">
+                    {c.kind === 'article'
+                      ? 'Editorial, opinion, commentary or a guest contribution. Carries a read count.'
+                      : 'A desk written news item. No read count is shown to readers.'}
+                  </p>
+                </div>
+
+                <div className="desk-flags">
+                  <label className="switch-row">
+                    <input
+                      className="switch"
+                      type="checkbox"
+                      checked={c.breaking}
+                      onChange={(e) => up('breaking', e.target.checked)}
+                    />
+                    <span>
+                      <strong>Hot news</strong>
+                      <br />
+                      <span className="hint">Leads the river, wears the Breaking chip, and is allowed an alert.</span>
+                    </span>
+                  </label>
+                  <label className="switch-row">
+                    <input
+                      className="switch"
+                      type="checkbox"
+                      checked={c.pin === 'Top of the river'}
+                      onChange={(e) =>
+                        up(
+                          'pin',
+                          e.target.checked
+                            ? 'Top of the river'
+                            : c.pin === 'Top of the river'
+                              ? 'In the river'
+                              : c.pin
+                        )
+                      }
+                    />
+                    <span>
+                      <strong>Show on the slider</strong>
+                      <br />
+                      <span className="hint">Sits at the very top of the home river while it is live.</span>
+                    </span>
+                  </label>
+                </div>
+
+                <div className="field">
+                  <label className="label" htmlFor="cTitle">
+                    Title
+                  </label>
+                  <input className="input" id="cTitle" value={c.title} onChange={(e) => up('title', e.target.value)} />
+                </div>
+
+                <div className="field">
+                  <label className="label" htmlFor="cDek">
+                    One line under the title
+                  </label>
+                  <input className="input" id="cDek" value={c.dek} onChange={(e) => up('dek', e.target.value)} />
+                </div>
+
+                <div className="field">
+                  <label className="label" htmlFor="cAuthor">
+                    Author
+                  </label>
+                  <input className="input" id="cAuthor" value={c.author} onChange={(e) => up('author', e.target.value)} />
+                </div>
+
+                <div className="field">
+                  <span className="label">News category</span>
+                  <div className="cat-row">
+                    {SUBJECTS.map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        className={`cat-chip${c.subject === s ? ' is-on' : ''}`}
+                        onClick={() => up('subject', s)}
+                      >
+                        {s}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="grid-2" style={{ marginTop: 10 }}>
+                    <div className="field">
+                      <label className="label" htmlFor="cLabel">
+                        Label
+                      </label>
+                      <select className="select" id="cLabel" value={c.label} onChange={(e) => up('label', e.target.value)}>
+                        <option>Opinion</option>
+                        <option>Editorial</option>
+                        <option>Commentary</option>
+                        <option>Guest contribution</option>
+                      </select>
+                    </div>
+                    <div className="field">
+                      <label className="label" htmlFor="cUrl">
+                        Address
+                      </label>
+                      <input
+                        className="input"
+                        id="cUrl"
+                        value={c.url}
+                        placeholder="Leave blank — the desk builds it from the headline"
+                        onChange={(e) => up('url', e.target.value)}
+                      />
+                    </div>
+                  </div>
+                  <p className="hint">
+                    The mark stays granular on the piece. The reader is offered one door called Current affairs, and
+                    the address carries no date, so a piece from last year does not announce its age.
+                  </p>
+                </div>
+
+                {c.kind === 'news' && (
+                <div className="field">
+                  <span className="label">Sub-section inside News</span>
+                  <p className="hint">
+                    News is one door for the reader. What sits under it is the news editor&apos;s own call: open a
+                    sub-section here and it appears on the News rail as soon as one piece is filed under it.
+                  </p>
+                  <div className="desk-subs" id="subChips">
+                    {subs.map((s) => (
+                      <span className="desk-sub" key={s}>
+                        {s}
+                        {BASE_SUBS.indexOf(s) === -1 && <i>opened by the desk</i>}
+                      </span>
+                    ))}
+                  </div>
+                  <div className="grid-2" style={{ marginTop: 10 }}>
+                    <div className="field">
+                      <label className="label" htmlFor="cSub">
+                        File this news item under
+                      </label>
+                      <select className="select" id="cSub" value={c.sub} onChange={(e) => up('sub', e.target.value)}>
+                        {subs.map((s) => (
+                          <option key={s}>{s}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="field">
+                      <label className="label" htmlFor="newSub">
+                        Open a new sub-section
+                      </label>
+                      <input
+                        className="input"
+                        id="newSub"
+                        value={c.newSub}
+                        onChange={(e) => up('newSub', e.target.value)}
+                        placeholder="One or two words, as printed on the rail"
+                      />
+                    </div>
+                  </div>
+                  <div className="actions" style={{ marginTop: 2 }}>
+                    <button className="btn btn--ghost btn--sm" id="addSubBtn" type="button" onClick={addSub}>
+                      Open the sub-section
+                    </button>
+                  </div>
+                </div>
+                )}
+
+                <div className="field">
+                  <label className="label" htmlFor="cTags">
+                    Custom tags
+                  </label>
+                  <input className="input" id="cTags" value={c.tags} onChange={(e) => up('tags', e.target.value)} />
+                  <p className="hint">
+                    Breaking is spent on a piece the desk would ring an alert for, and a news editor&apos;s own tags
+                    stay on news. The Opinion page is arranged by the opinion editor.
+                  </p>
+                </div>
+
+                <div className="field">
+                  <span className="label">Cover image</span>
+                  <div className="cover-prev">
+                    {imgSrc(c.img) && imgOk ? (
+                      <img src={imgSrc(c.img) || ''} alt={c.alt} onError={() => setImgOk(false)} />
+                    ) : (
+                      <span>No cover chosen.</span>
+                    )}
+                  </div>
+                  <input
+                    className="input"
+                    id="cImg"
+                    placeholder="Picture name, without the extension"
+                    value={c.img}
+                    onChange={(e) => up('img', e.target.value)}
+                  />
+                  <input
+                    className="input"
+                    id="cPhoto"
+                    type="file"
+                    accept="image/*"
+                    style={{ marginTop: 8 }}
+                    onChange={(e) => {
+                      const f = e.target.files && e.target.files[0];
+                      setPhotoName(f ? `${f.name} chosen.` : 'No picture chosen.');
+                      if (f) up('img', f.name.replace(/\.[a-z0-9]+$/i, ''));
+                    }}
+                  />
+                  <p className="hint" id="photoName">
+                    {photoName} A picture is served from the site&apos;s own image folder, so the file has to be placed
+                    there before the name prints on the page.
+                  </p>
+                  <input
+                    className="input"
+                    placeholder="Alt text, for a reader who cannot see the picture"
+                    style={{ marginTop: 8 }}
+                    value={c.alt}
+                    onChange={(e) => up('alt', e.target.value)}
+                  />
+                  <input
+                    className="input"
+                    placeholder="Image copyright, as printed under the picture"
+                    style={{ marginTop: 8 }}
+                    value={c.credit}
+                    onChange={(e) => up('credit', e.target.value)}
+                  />
+                </div>
+
+                <div className="switch-row">
+                  <input className="switch" type="checkbox" id="cPaid" checked={c.paid} onChange={(e) => up('paid', e.target.checked)} />
+                  <div>
+                    <strong>Paid placement</strong>
+                    <br />
+                    <span className="hint">Prints the Sponsored chip on the card, the article and in the letter.</span>
+                  </div>
+                </div>
+                <div className="switch-row">
+                  <input
+                    className="switch"
+                    type="checkbox"
+                    id="cLetter"
+                    checked={c.letter}
+                    onChange={(e) => up('letter', e.target.checked)}
+                  />
+                  <div>
+                    <strong>Include in the article letter</strong>
+                    <br />
+                    <span className="hint">Free to switch off per piece.</span>
+                  </div>
+                </div>
+
+                <div className="field">
+                  <label className="label" htmlFor="cPin">
+                    Place in the river
+                  </label>
+                  <select className="select" id="cPin" value={c.pin} onChange={(e) => up('pin', e.target.value)}>
+                    {Object.keys(PIN_RANK).map((p) => (
+                      <option key={p}>{p}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="field">
+                  <span className="label">Publication date &amp; time</span>
+                  <div className="seg">
+                    {(['draft', 'now', 'later'] as const).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        className={c.publish === m ? 'is-on' : undefined}
+                        onClick={() => up('publish', m)}
+                      >
+                        {m === 'draft' ? 'Draft' : m === 'now' ? 'Publish now' : 'Schedule'}
+                      </button>
+                    ))}
+                  </div>
+                  {c.publish === 'later' && (
+                    <div className="grid-2" style={{ marginTop: 8 }}>
+                      <div className="field">
+                        <label className="label" htmlFor="cWhen">
+                          Date and time
+                        </label>
+                        <input className="input" id="cWhen" type="datetime-local" value={c.when} onChange={(e) => up('when', e.target.value)} />
+                      </div>
+                      <div className="field">
+                        <label className="label" htmlFor="cZone">
+                          Zone
+                        </label>
+                        <input className="input" id="cZone" value="Nepal time, UTC+5:45" readOnly />
+                      </div>
+                    </div>
+                  )}
+                  <p className="hint">
+                    {c.publish === 'draft'
+                      ? 'Visible on the desk only.'
+                      : c.publish === 'now'
+                        ? 'Onto the All stories river as soon as it saves.'
+                        : 'The desk clock is Nepal time and the stored moment is absolute, so a scheduled piece lands on the same second in Kathmandu and abroad.'}
+                  </p>
+                </div>
+              </div>
+
+              {/* right card: the text */}
+              <div className="block desk-card desk-card--text">
+                <div className="textbar">
+                  <label className="label" htmlFor="cLang">
+                    Written in
+                  </label>
+                  <select className="select" id="cLang" value={c.lang} onChange={(e) => up('lang', e.target.value)}>
+                    <option value="en">English</option>
+                    <option value="ne">Nepali</option>
+                    <option value="hi">Hindi</option>
+                    <option value="ur">Urdu</option>
+                  </select>
+                  <span className="hint">
+                    {words} words · about {readMin} min read
+                  </span>
+                </div>
+                <p className="hint">
+                  The edition a reader picks at the top of the page turns the whole site into that language. A writer
+                  may file in more than one edition; until then a reader in another edition is offered the original,
+                  never a machine&apos;s guess at it.
+                </p>
+                {/* keyed by the piece so switching drafts reseeds the field; typing never re-renders it */}
+                <RichEditor key={`rt-${editing ?? 'new'}`} html={c.body} onHtml={(v) => up('body', v)} />
+
+                <div className="preview" id="preview">
+                  <p className="pv-kicker">
+                    {c.kind === 'news' ? 'News' : 'Opinion'} <span className="dot">.</span> {c.subject}
+                    {c.breaking && (
+                      <>
+                        <span className="dot">.</span> Breaking
+                      </>
+                    )}
+                  </p>
+                  <h4 className="pv-title">{c.title || 'Headline goes here'}</h4>
+                  <p className="pv-dek">{c.dek || 'The one line that makes a reader stay.'}</p>
+                  {imgSrc(c.img) && imgOk ? (
+                    <div className="shot pv-shot">
+                      <img src={imgSrc(c.img) || ''} alt={c.alt} onError={() => setImgOk(false)} />
+                    </div>
+                  ) : null}
+                  <div
+                    className="pv-body prose-lite"
+                    dangerouslySetInnerHTML={{ __html: c.body || '<p>First paragraph.</p>' }}
+                  />
+                </div>
+
+                {composerNote && <p className="hint">{composerNote}</p>}
+
+                <div className="actions desk-actions">
+                  <button className="btn btn--ghost" type="button" onClick={() => submitComposer('draft')}>
+                    Save draft
+                  </button>
+                  <button
+                    className="btn btn--ghost"
+                    type="button"
+                    disabled={editing == null}
+                    title={editing == null ? 'Save the piece first; a preview opens its address on the site.' : undefined}
+                    onClick={() => {
+                      if (editing == null) return;
+                      window.open(pieceHref({ kind: c.kind, slug: c.url }), '_blank', 'noopener');
+                    }}
+                  >
+                    Preview
+                  </button>
+                  <button className="btn btn--go" type="button" onClick={() => submitComposer(c.publish)}>
+                    {c.publish === 'draft' ? 'Save draft' : c.publish === 'later' ? 'Schedule it' : 'Publish'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* library */}
+          <section className="pane tabpane" id="pane-library" hidden={tab !== 'library'}>
+            <LibraryPane
+              token={token}
+              role={role}
+              onEdit={editPiece}
+              pool={mode}
+              onPoolChange={(v) => setMode(v as 'all' | 'news' | 'article')}
+            />
+          </section>
+
+          {/* schedule */}
+          <section className="pane tabpane" id="pane-scheduled" hidden={tab !== 'scheduled'}>
+            <h2>Scheduled</h2>
+            <div className="note">
+              Everything waiting on the clock, newest first. Nothing here is live yet, and an editor who created a row
+              can move it back to draft.
+            </div>
+            {queueSrc === 'mock' && <p className="hint">{DEMO_PANE_NOTE}</p>}
+            <table className="table table--stack">
+              <thead>
+                <tr>
+                  <th>Piece</th>
+                  <th>Line</th>
+                  <th>Publishes</th>
+                  <th>Set by</th>
+                  <th className="ta-r">Now</th>
+                </tr>
+              </thead>
+              <tbody>
+                {queueRows.map((row) => (
+                  <tr key={row.id}>
+                    <td data-label="Piece">
+                      <a href={row.href}>{row.title}</a>
+                      {row.sponsored && <span className="chip chip--sponsored">Sponsored</span>}
+                    </td>
+                    <td data-label="Line">
+                      {row.line1} <span className="dot">.</span> {row.line2}
+                    </td>
+                    <td data-label="Publishes">{row.when}</td>
+                    <td data-label="Set by">{row.setBy}</td>
+                    <td className="ta-r" data-label="Now">
+                      <button className="btn btn--ghost btn--sm" type="button" data-unschedule onClick={() => unschedule(row)}>
+                        Move to draft
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+
+            {draftRows.length > 0 && (
+              <div className="block">
+                <h3>Drafts on the desk</h3>
+                <table className="table table--stack">
+                  <thead>
+                    <tr>
+                      <th>Piece</th>
+                      <th>Line</th>
+                      <th>Set by</th>
+                      <th className="ta-r">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {draftRows.map((row) => (
+                      <tr key={row.id}>
+                        <td data-label="Piece">
+                          <a href={row.href}>{row.title}</a>
+                          {row.sponsored && <span className="chip chip--sponsored">Sponsored</span>}
+                        </td>
+                        <td data-label="Line">
+                          {row.line1} <span className="dot">.</span> {row.line2}
+                        </td>
+                        <td data-label="Set by">{row.setBy}</td>
+                        <td className="ta-r" data-label="Action">
+                          <button className="btn btn--ghost btn--sm" type="button" onClick={() => publishDraft(row)}>
+                            Publish now
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          {/* history */}
+          <section className="pane tabpane" id="pane-history" hidden={tab !== 'history'}>
+            <h2>History and undo</h2>
+            <div className="note">
+              The published version stays addressable. Restoring an earlier version does not delete the newer one, and
+              the reader sees a dated correction line rather than silence.
+            </div>
+            {history.src === 'mock' && <p className="hint">{DEMO_PANE_NOTE}</p>}
+
+            <div className="block">
+              <h3>{history.piece}</h3>
+              <table className="table table--stack">
+                <thead>
+                  <tr>
+                    <th>Version</th>
+                    <th>What changed</th>
+                    <th>When</th>
+                    <th>By</th>
+                    <th className="ta-r">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {history.rows.map((row) => (
+                    <tr key={row.id}>
+                      <td data-label="Version">
+                        {row.label} {row.live && <span className="chip chip--on">Live</span>}
+                      </td>
+                      <td data-label="Change">{row.change}</td>
+                      <td data-label="When">{row.when}</td>
+                      <td data-label="By">{row.by}</td>
+                      <td className="ta-r" data-label="Action">
+                        {row.live || restored.indexOf(row.id) !== -1 ? (
+                          <span className="hint">{row.live ? 'Current text' : 'Restored'}</span>
+                        ) : (
+                          <button className="btn btn--ghost btn--sm" type="button" data-restore={row.label} onClick={() => revert(row)}>
+                            Restore
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="block">
+              <h3>Pulled from the river, not deleted</h3>
+              <table className="table table--stack">
+                <thead>
+                  <tr>
+                    <th>Piece</th>
+                    <th>Reason printed</th>
+                    <th>Unpublished</th>
+                    <th>By</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td data-label="Piece">A budget that reads like a wish list</td>
+                    <td data-label="Reason">Legal review pending</td>
+                    <td data-label="Unpublished">09 Dec 2026</td>
+                    <td data-label="By">Super admin</td>
+                  </tr>
+                </tbody>
+              </table>
+              <p className="hint">
+                An unpublished piece leaves the river and the sitemap but keeps its address, so an old share still shows
+                what happened to it instead of a dead page.
+              </p>
+            </div>
+          </section>
+
+          {/* sections */}
+          <section className="pane tabpane" id="pane-sections" hidden={tab !== 'sections'}>
+            <SectionsPane token={token} />
+          </section>
+
+          {/* seats */}
+          <section className="pane tabpane" id="pane-editors" hidden={tab !== 'editors'}>
+            <h2>Seats</h2>
+            <div className={`note${reqClass('editors')}`} data-requires="editors">
+              Only the super admin creates or removes a seat. Three to five news editors is the plan, so no single
+              absence stops the news line.
+            </div>
+            {seatsSrc === 'mock' && <p className="hint">{DEMO_PANE_NOTE}</p>}
+
+            <div className={`block${reqClass('editors')}`} data-requires="editors">
+              <table className="table table--stack" id="seatTable">
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>Seat</th>
+                    <th>Status</th>
+                    <th className="ta-r">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="seatBody">
+                  {seats.map((row) => (
+                    <tr key={row.id}>
+                      <td data-label="Name">{row.name}</td>
+                      <td data-label="Seat">{row.seat}</td>
+                      <td data-label="Status">
+                        <span className={`chip${row.status === 'Active' ? ' chip--on' : ''}`}>{row.status}</span>
+                      </td>
+                      <td className="ta-r" data-label="Action">
+                        {row.removable ? (
+                          <button className="btn btn--ghost btn--sm" type="button" data-strip onClick={() => removeSeat(row)}>
+                            Remove
+                          </button>
+                        ) : (
+                          <span className="hint">Cannot be removed</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="hint" id="seatCount" style={{ marginTop: 6 }}>
+                {seats.length} seats on this publication
+              </p>
+
+              <h3 style={{ marginTop: 22 }}>Add a seat</h3>
+              <div className="grid-2">
+                <div className="field">
+                  <label className="label" htmlFor="seatName">
+                    Name
+                  </label>
+                  <input
+                    className="input"
+                    id="seatName"
+                    value={seatName}
+                    onChange={(e) => setSeatName(e.target.value)}
+                    placeholder="Name, then the address they sign in with"
+                  />
+                </div>
+                <div className="field">
+                  <label className="label" htmlFor="seatRole">
+                    Seat
+                  </label>
+                  <select className="select" id="seatRole" value={seatRole} onChange={(e) => setSeatRole(e.target.value)}>
+                    <option>Opinion editor</option>
+                    <option>News editor</option>
+                  </select>
+                </div>
+              </div>
+              <div className="grid-2">
+                <div className="field">
+                  <label className="label" htmlFor="seatEmail">
+                    Email they sign in with
+                  </label>
+                  <input
+                    className="input"
+                    id="seatEmail"
+                    type="email"
+                    value={seatEmail}
+                    onChange={(e) => setSeatEmail(e.target.value)}
+                    placeholder="The address the invite goes to"
+                  />
+                </div>
+                <div className="field">
+                  <label className="label" htmlFor="seatPass">
+                    Initial password
+                  </label>
+                  <input
+                    className="input"
+                    id="seatPass"
+                    type="password"
+                    value={seatPass}
+                    onChange={(e) => setSeatPass(e.target.value)}
+                    placeholder="Changed at the first sign-in"
+                  />
+                </div>
+              </div>
+              <p className="hint">
+                A new seat gets an email with a link that expires. No password is ever chosen by the desk or sent in
+                plain text.
+              </p>
+              <div className="actions">
+                <button className="btn" id="addSeat" type="button" onClick={addSeat}>
+                  Create the seat
+                </button>
+              </div>
+            </div>
+
+            <div className="block">
+              <h3>What each seat may do</h3>
+              <ul className="list">
+                <li>
+                  <a href="#">Super admin</a>
+                  <span>Both lines, every desk, seats, ad slots, alerts</span>
+                </li>
+                <li>
+                  <a href="#">Opinion editor</a>
+                  <span>Articles, the label of a piece, what is featured on the Opinion page, alerts</span>
+                </li>
+                <li>
+                  <a href="#">News editor</a>
+                  <span>News items, their tags and their schedule. Cannot publish an article</span>
+                </li>
+              </ul>
+              <p className="hint" style={{ marginTop: 10 }}>
+                Switch the preview at the top of this page to see the desks a news editor cannot open go grey.
+              </p>
+            </div>
+          </section>
+
+          {/* ads */}
+          <section className="pane tabpane" id="pane-ads" hidden={tab !== 'ads'}>
+            <h2>Ad slots</h2>
+            <div className="note">
+              Three positions, and the third one is only used by pages that have a column. A slot that is closed simply
+              disappears instead of leaving a grey box.
+            </div>
+            {adsSrc === 'mock' && <p className="hint">{DEMO_PANE_NOTE}</p>}
+
+            {ads.map((slot) => (
+              <div className="slot" key={slot.n}>
+                <div className="slot-head">
+                  <input
+                    className="switch"
+                    type="checkbox"
+                    data-adswitch={slot.n}
+                    checked={slot.live}
+                    onChange={(e) => switchSlot(slot.n, e.target.checked)}
+                  />
+                  <strong>
+                    Slot {slot.n}. {slot.n === 1 ? 'Under the lead' : slot.n === 2 ? 'Inside the piece' : 'The column'}
+                  </strong>
+                  <span className="hint">
+                    {slot.n === 1
+                      ? 'Home page and every article'
+                      : slot.n === 2
+                        ? 'After the argument has begun, never above the headline'
+                        : 'Desktop only. On a phone it drops below the river.'}
+                  </span>
+                </div>
+                <div className="field">
+                  <label className="label">Fill it with</label>
+                  <select
+                    className="select"
+                    data-slot
+                    style={{ maxWidth: 240 }}
+                    value={slot.fill}
+                    onChange={(e) => fillSlot(slot.n, e.target.value as AdSlotState['fill'])}
+                  >
+                    {slot.n === 1 && (
+                      <>
+                        <option value="banner">Our own banner</option>
+                        <option value="adsense">AdSense code</option>
+                        <option value="off">Closed on this section</option>
+                      </>
+                    )}
+                    {slot.n === 2 && (
+                      <>
+                        <option value="adsense">AdSense code</option>
+                        <option value="banner">Our own banner</option>
+                        <option value="off">Closed on this section</option>
+                      </>
+                    )}
+                    {slot.n === 3 && (
+                      <>
+                        <option value="off">Nothing booked</option>
+                        <option value="banner">Our own banner</option>
+                        <option value="adsense">AdSense code</option>
+                      </>
+                    )}
+                  </select>
+                  {slot.n === 3 && <p className="hint">An empty slot is closed, not shown. Nothing is booked here yet.</p>}
+                </div>
+                {slot.fill === 'adsense' && (
+                  <div className="field slot-adsense">
+                    <label className="label">AdSense unit code</label>
+                    <textarea
+                      className="textarea"
+                      placeholder="Paste the whole unit, script included"
+                      value={slot.code}
+                      onChange={(e) => setAds((rows) => rows.map((s) => (s.n === slot.n ? { ...s, code: e.target.value } : s)))}
+                    />
+                  </div>
+                )}
+                {slot.fill === 'banner' && (
+                  <div className="field slot-banner">
+                    <label className="label">Banner image</label>
+                    <input className="input" type="file" accept="image/*" />
+                    {slot.n === 1 && (
+                      <p className="hint">
+                        Replacing the file replaces it on every page at once. Alt text is asked for so the slot still
+                        reads sensibly without colour.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            ))}
+
+            <div className="block">
+              <h3>Sponsorship of a piece</h3>
+              <div className="switch-row">
+                <input className="switch" type="checkbox" defaultChecked />
+                <div>
+                  <strong>Mark paid pieces in the letter too</strong>
+                  <br />
+                  <span className="hint">The Sponsored chip rides into the email, not only onto the page.</span>
+                </div>
+              </div>
+              <div className="actions" style={{ marginTop: 14 }}>
+                <button className="btn" id="saveAds" type="button" onClick={saveAds}>
+                  Save ad settings
+                </button>
+              </div>
+            </div>
+          </section>
+
+          {/* alerts */}
+          <section className="pane tabpane" id="pane-alerts" hidden={tab !== 'alerts'}>
+            <h2>Alerts</h2>
+            <div className="desk-split">
+              <div className="block">
+                <div className="field">
+                  <span className="label">Who receives it</span>
+                  <label className="choice">
+                    <input
+                      type="radio"
+                      name="pushwho"
+                      value="breaking"
+                      checked={pushWho === 'breaking'}
+                      onChange={() => setPushWho('breaking')}
+                    />
+                    <span>
+                      <strong>Breaking only</strong>
+                      <br />
+                      <span className="hint">Readers who allowed alerts and asked for breaking news.</span>
+                    </span>
+                  </label>
+                  <label className="choice">
+                    <input
+                      type="radio"
+                      name="pushwho"
+                      value="opinion"
+                      checked={pushWho === 'opinion'}
+                      onChange={() => setPushWho('opinion')}
+                    />
+                    <span>
+                      <strong>Breaking and the day&apos;s lead opinion</strong>
+                      <br />
+                      <span className="hint">The full list. Use it once a day.</span>
+                    </span>
+                  </label>
+                  {alertsSrc === 'api' && (
+                    <p className="hint">
+                      The desk holds at most {alertsMax} alerts a day, and the send reads this list back from the
+                      server.
+                    </p>
+                  )}
+                </div>
+                <div className="field">
+                  <label className="label" htmlFor="pTitle">
+                    Alert headline
+                  </label>
+                  <input className="input" id="pTitle" value={pushTitle} onChange={(e) => setPushTitle(e.target.value)} />
+                </div>
+                <div className="field">
+                  <label className="label" htmlFor="pBody">
+                    One line
+                  </label>
+                  <input className="input" id="pBody" value={pushBody} onChange={(e) => setPushBody(e.target.value)} />
+                </div>
+                <div className="field">
+                  <label className="label" htmlFor="pLink">
+                    Opens
+                  </label>
+                  <input className="input" id="pLink" value={pushLink} onChange={(e) => setPushLink(e.target.value)} />
+                </div>
+                {alertsSrc === 'mock' && <p className="hint">{DEMO_PANE_NOTE}</p>}
+                <div className="actions">
+                  <button className="btn btn--accent" id="sendPush" type="button" onClick={queueAlert}>
+                    Queue the alert
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <AlertQueue token={auth === 'in' ? token : null} tick={alertTick} />
+                <div className="block" style={{ marginTop: 18 }}>
+                  <h3>Rules we keep</h3>
+                  <p className="hint">
+                    Three alerts a day at most, breaking or lead opinion only, and every alert has the piece it opens.
+                    Unsubscribe sits in the browser&apos;s own site settings, and the letter carries its own line.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="block">
+              <h3>How a published piece reaches a subscriber</h3>
+              <ul className="list">
+                <li>
+                  <a href="#">Publishing is the trigger</a>
+                  <span>
+                    The letter is queued the moment a piece moves from draft to published. There is no second list an
+                    editor signs a piece on to, and nothing waits for the next morning.
+                  </span>
+                </li>
+                <li>
+                  <a href="#">A scheduled piece fires at its own second</a>
+                  <span>
+                    Set for 18:20 Nepal time and the send queues at 18:20, whether or not anyone is at the desk.
+                  </span>
+                </li>
+                <li>
+                  <a href="#">The subject the piece is filed under is the key</a>
+                  <span>
+                    A reader&apos;s ticks are matched against the mark on the piece. A column filed under Economics
+                    reaches everyone who asked for Economics, and the single door called Current affairs is what the
+                    reader browses by, never what the send sorts by.
+                  </span>
+                </li>
+                <li>
+                  <a href="#">Switched off per piece</a>
+                  <span>
+                    Turn off &quot;Include in the article letter&quot; and the piece enters no letter, published now or
+                    scheduled later.
+                  </span>
+                </li>
+                <li>
+                  <a href="#">What the letter carries</a>
+                  <span>
+                    Headline, one line, the subject it was filed under, the picture, the time it went out, and the
+                    Sponsored chip when the piece is paid.
+                  </span>
+                </li>
+                <li>
+                  <a href="#">What it does not do</a>
+                  <span>A browser alert is its own thing. Only Breaking rings one, and three in a day is the ceiling.</span>
+                </li>
+              </ul>
+              <p className="hint" style={{ marginTop: 10 }}>
+                Nothing on this page has a server behind it, so no letter leaves the prototype. In the build the send is
+                a queued job: the piece publishes, the subscribers whose ticks match are looked up, and the batch goes
+                out within a few minutes so one large list cannot delay another.
+              </p>
+            </div>
+          </section>
+
+          {/* readers */}
+          <section className="pane tabpane" id="pane-readers" hidden={tab !== 'readers'}>
+            <ReadersPane token={token} />
+          </section>
+
+          {/* inbox */}
+          <section className="pane tabpane" id="pane-inbox" hidden={tab !== 'inbox'}>
+            <InboxPane token={token} />
+          </section>
+
+          {/* activity */}
+          <section className="pane tabpane" id="pane-activity" hidden={tab !== 'activity'}>
+            <ActivityPane token={token} />
+          </section>
+        </>
+      )}
+        </main>
+      </div>
+    </div>
+  );
+}

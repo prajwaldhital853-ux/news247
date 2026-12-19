@@ -1,0 +1,16 @@
+import type { Metadata } from 'next';
+import { Desk } from '@/components/desk';
+
+/* The desk is staff-only and lives on its own surface: no reader page links to it, the
+   proxy sends an admin. host here, and any /admin address on the reader's host is
+   redirected to that host. Not indexed. */
+export const metadata: Metadata = {
+  title: 'News247 · Publishing desk',
+  description:
+    'The News247 publishing desk: compose, schedule in Nepal time, keep history, seats, ad slots and alerts.',
+  robots: { index: false, follow: false },
+};
+
+export default function DeskPage() {
+  return <Desk />;
+}

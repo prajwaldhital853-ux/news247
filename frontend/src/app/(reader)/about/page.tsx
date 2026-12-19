@@ -1,0 +1,71 @@
+import type { Metadata } from 'next';
+import { AdDemoCta } from '@/components/pageforms';
+
+export const metadata: Metadata = {
+  title: 'About us. News247',
+  description:
+    'Who publishes News247, how the desk works, editorial independence, and the legal disclaimer.',
+};
+
+export default function AboutPage() {
+  return (
+    <main className="wrap" id="main">
+      <div className="head">
+        <p className="eyebrow">The publication</p>
+        <h1>About us</h1>
+        <p className="sub">News247 is an opinion publication with a daily news beside it. We publish a small number of pieces, each written by a person whose name is printed, with one photograph.</p>
+      </div>
+
+      <div className="layout layout--2">
+        <section className="prose-lite" id="mission">
+          <h2>What we publish</h2>
+          <p>Two kinds of thing. Articles, which are editorials, signed opinion columns, commentary and guest contributions; and news items, which the desk reports and which carry no opinion in the text. The label above every headline tells you which one you are reading, and the label is not a decoration: an editorial speaks for the publication, a signed column speaks for its writer, and a guest contribution speaks for neither of us.</p>
+          <p>The paper reads in four editions: English, Nepali, Hindi and Urdu. Pick one at the top of any page and the whole site follows it, including the dates and the numbers. A piece runs in the edition it was filed in, and until the desk files it in yours you read that original rather than a machine&apos;s guess at it. Nothing is published in an edition nobody at the desk can read.</p>
+
+          <h2>How the desk is arranged</h2>
+          <p id="staff">One super admin holds the publication, the settings and the staff seats. An opinion editor runs the articles and chooses what is featured on the Opinion page. News editors run the daily news line, and there are several of them on purpose, so that a single absence cannot stop the publication. Editors may schedule a piece in advance; the schedule is kept in Nepal time and the site says so out loud.</p>
+          <p>Every published piece keeps its history. An editor who changes a headline can put the earlier one back, and the earlier text is never thrown away. Nothing on this site is deleted to solve a problem.</p>
+
+          <h2 id="independence">Editorial independence</h2>
+          <p>The desk decides what runs. Owners, advertisers and sponsors do not see a piece before it is published and cannot pull it down afterwards. Where a subject involves the publication&apos;s own funding, we say so inside the piece.</p>
+          <p>Money from an advertiser buys a place, never a voice. A paid article is marked <em>Sponsored</em> in its label row and in the letter, and a paid article is never filed under Editorial or Commentary. Advertising slots are switchable from the desk, and the same is true of the editions and the alerts.</p>
+          <p>If we get a fact wrong, we correct it at the foot of the piece, name what was wrong, and keep the date of the first publication visible. We do not quietly rewrite history.</p>
+
+          <h2 id="disclaimer">Legal disclaimer</h2>
+          <p>Articles are the personal views of their writers and do not necessarily reflect the position of News247 or of NepTech Solutions. Nothing published here is legal, medical, investment or tax advice.</p>
+          <p>Photographs are either taken for the publication, supplied with written permission by the person or office named in the caption, or used under a licence that permits it. A credit is printed on the page. If a rightsholder believes an image or a text has been used wrongly, the contact page carries the address and a removal is made without waiting for a legal notice.</p>
+          <p>Where a piece is carried into an edition other than the one it was filed in, the work is done by a machine at the reader&apos;s request, and the edition picker says which language a piece was written in. Where the two disagree, the original governs.</p>
+          <p>External links are pointed at for context. We do not control them and we do not answer for what they say. Advertisements on this site are marked as such; a reader who clicks one is dealing with the advertiser, not with the publication.</p>
+          <p>This site keeps no reader account, asks no reader to log in, and does not comment on what readers say about each other, because there are no comments. What it stores in a browser is the list of pieces you saved.</p>
+
+          <p className="hint" style={{ marginTop: 22 }}>Published by <strong>NepTech Solutions</strong>, Kathmandu, Nepal. Contact, corrections and complaints: <a href="/contact">the contact page</a>.</p>
+        </section>
+
+        <aside className="aside">
+          <div className="panel">
+            <h4>Elsewhere</h4>
+            <ul className="list">
+              <li><a href="/write">Write for us</a><span>Guest contributions, 700 to 1200 words</span></li>
+              <li><a href="/advertise">Advertise with us</a><span>Three slots per page, and sponsored articles</span></li>
+              <li><a href="/contact">Contact and corrections</a><span>One address, answered in working days</span></li>
+              <li><a href="/archive">Archive</a><span>By month and by day. Nothing deleted</span></li>
+            </ul>
+          </div>
+          <div className="adslot">
+            <p className="adtag"><i>Ad</i> Slot 3.</p>
+            <div className="creative ad-tall">
+              <span className="ph"><img src="/img/market.jpg" alt="" /></span>
+              <span className="bd">
+                <span className="ad-brand"><b>B</b> Bazaar Nepal</span>
+                <span className="ad-head">A ward store&apos;s groceries at your door in ninety minutes.</span>
+                <span className="ad-sub">The shop keeps the margin. The delivery boy is paid by the trip, not the hour.</span>
+                <span className="fine">Direct listing. Advertising rates and the list of open slots sit on the advertise page.</span>
+                <AdDemoCta note="a shopping-shaped tall unit; on a live site AdSense or a retailer feed replaces this creative.">Start an order</AdDemoCta>
+              </span>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </main>
+  );
+}

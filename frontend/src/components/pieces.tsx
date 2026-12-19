@@ -1,0 +1,141 @@
+'use client';
+
+import React from 'react';
+import { useEdition } from './Edition';
+import { AdCreative, Piece, imgSrc, pieceHref } from '@/lib/config';
+
+export function Kicker({ item }: { item: Pick<Piece, 'kind' | 'label'> }) {
+  const { ui } = useEdition();
+  return <span className={`kicker${item.kind === 'news' ? ' kicker--news' : ''}`}>{ui(item.label)}</span>;
+}
+
+export function Meta({ item }: { item: Pick<Piece, 'author' | 'when' | 'mins'> }) {
+  const { ui, locDate, locNum } = useEdition();
+  const bits: React.ReactNode[] = [];
+  if (item.author) bits.push(item.author);
+  bits.push(locDate(item.when));
+  if (item.mins) bits.push(`${locNum(item.mins)} ${ui('min')}`);
+  return (
+    <span className="meta">
+      {bits.map((b, i) => (
+        <React.Fragment key={i}>
+          {i > 0 && <span className="dot">.</span>}
+          {b}
+        </React.Fragment>
+      ))}
+    </span>
+  );
+}
+
+export function Card({ item }: { item: Piece }) {
+  const { ui, txt, lang, fmtViews } = useEdition();
+  const s = txt(item);
+  const views = item.kind === 'article'
+    ? <span className="views">{fmtViews(item.views)} {ui('reads')}</span>
+    : null;
+  const sponsor = item.sponsored ? <span className="chip chip--sponsored">{ui('Sponsored')}</span> : null;
+  const tag = item.tags && item.tags.length
+    ? <span className={`chip chip--${item.tags[0]}`}>{ui(item.tags[0])}</span>
+    : null;
+  const href = pieceHref(item);
+  const src = imgSrc(item.img);
+  const langAttr = lang === 'en' ? undefined : lang;
+
+  return (
+    <article className={`card card--${item.kind}`} lang={langAttr}>
+      <a className={`shot shot--${item.kind}`} href={href} aria-label={s.title}>
+        {src && <img src={src} alt={item.alt || s.title} loading="lazy" onError={(e) => e.currentTarget.remove()} />}
+        <span>{ui(item.subject)}</span>
+      </a>
+      <div className="card-body">
+        <p className="kicker-row">
+          <Kicker item={item} />
+          <span className="cat">{ui(item.subject)}</span>
+          {tag}
+          {sponsor}
+        </p>
+        <h3 lang={langAttr}><a href={href}>{s.title}</a></h3>
+        <p className="dek" lang={langAttr}>{s.dek}</p>
+        <p className="foot-row">
+          <Meta item={item} />
+          {views}
+        </p>
+      </div>
+    </article>
+  );
+}
+
+export function PlainCard({ item }: { item: Piece }) {
+  const { ui, txt, lang, locDate } = useEdition();
+  const s = txt(item);
+  const langAttr = lang === 'en' ? undefined : lang;
+  return (
+    <li>
+      <a href={pieceHref(item)} lang={langAttr}>{s.title}</a>
+      <span lang={langAttr}>
+        {ui(item.subject)} <span className="dot">.</span> {locDate(item.when)}
+      </span>
+    </li>
+  );
+}
+
+export function Feature({ item }: { item: Piece }) {
+  const { ui, txt, lang, fmtViews } = useEdition();
+  const s = txt(item);
+  const views = item.kind === 'article'
+    ? <span className="views">{fmtViews(item.views)} {ui('reads')}</span>
+    : null;
+  const tag = item.tags && item.tags.length
+    ? <span className={`chip chip--${item.tags[0]}`}>{ui(item.tags[0])}</span>
+    : null;
+  const sponsor = item.sponsored ? <span className="chip chip--sponsored">{ui('Sponsored')}</span> : null;
+  const href = pieceHref(item);
+  const src = imgSrc(item.img);
+  const langAttr = lang === 'en' ? undefined : lang;
+
+  return (
+    <article className="feature">
+      <p className="kicker-row">
+        <Kicker item={item} />
+        <span className="cat">{ui(item.subject)}</span>
+        {tag}
+        {sponsor}
+      </p>
+      <h2 lang={langAttr}><a href={href}>{s.title}</a></h2>
+      <p className="dek" lang={langAttr}>{s.dek}</p>
+      <a className="shot" href={href}>
+        {src && <img src={src} alt={item.alt || s.title} onError={(e) => e.currentTarget.remove()} />}
+        <span lang={langAttr}>{ui(item.subject)}</span>
+      </a>
+      <p className="foot-row">
+        <Meta item={item} />
+        {views}
+      </p>
+    </article>
+  );
+}
+
+/* One native unit after the first pass, which is where a real demand tag drops it. */
+export function NativeAd({ ad }: { ad: AdCreative }) {
+  const { ui } = useEdition();
+  const src = imgSrc(ad.img);
+  return (
+    <div className="adslot">
+      <p className="adtag"><i>{ui('Ad')}</i> {ui('Sponsored')}</p>
+      <a className="ad-native" href="#" data-ad={ad.ad_note}>
+        <span className="ph">
+          {src && <img src={src} alt={ad.alt_text} loading="lazy" onError={(e) => e.currentTarget.remove()} />}
+        </span>
+        <span className="tx">
+          <span className="kicker-row">
+            <span className="chip chip--sponsored">{ui('Sponsored')}</span>
+            <span className="cat">{ad.brand}</span>
+          </span>
+          <h3>{ad.head}</h3>
+          <p>{ui('The desk takes no part in what an advertiser writes, and a paid card never carries an editorial label.')}</p>
+          <span className="src">{ad.cta}</span>
+        </span>
+      </a>
+    </div>
+  );
+}

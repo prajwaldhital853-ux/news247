@@ -1,0 +1,20 @@
+# env — the app folders carry their own ignores; this keeps any stray copy out
+.env
+.env.*
+!.env.example
+
+# python
+__pycache__/
+*.pyc
+.venv/
+
+# node
+node_modules/
+.next/
+out/
+
+# logs
+*.log
+
+# os
+.DS_Store
