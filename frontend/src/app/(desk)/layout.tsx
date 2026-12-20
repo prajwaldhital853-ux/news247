@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import "../globals.css";
 import "../../styles/news247.css";
 import { EditionProvider } from "@/components/Edition";
+import { SessionProvider } from "@/lib/session";
 
 export const metadata: Metadata = {
   title: "News247 · Publishing desk",
@@ -25,7 +26,9 @@ export default function DeskLayout({ children }: { children: React.ReactNode }) 
       <body className="admin-body">
         <script dangerouslySetInnerHTML={{ __html: prePaint }} />
         <EditionProvider>
-          {children}
+          <SessionProvider>
+            {children}
+          </SessionProvider>
         </EditionProvider>
       </body>
     </html>

@@ -1,16 +1,25 @@
+import { csrfToken } from './api';
+
 export const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 
 export function apiUrl(path: string): string {
   return `${API_BASE}${path}`;
 }
 
-/* Every desk write carries the seat's JWT, and every one of them is JSON. */
-export async function deskApi(token: string | null, path: string, init: RequestInit = {}): Promise<Response> {
+/*
+ * The desk's own door. Its path is relative on purpose: `next.config.ts` proxies
+ * `/api/*` to the API host, so the sign-in cookies stay first-party instead of
+ * becoming cross-site ones a browser refuses to send. A write echoes the csrf
+ * cookie back in a header, which is how the API tells this tab from a form on
+ * somebody else's page.
+ */
+export async function deskApi(path: string, init: RequestInit = {}): Promise<Response> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   const extra = init.headers as Record<string, string> | undefined;
   if (extra) Object.assign(headers, extra);
-  if (token) headers.Authorization = `Bearer ${token}`;
-  return fetch(apiUrl(path), { ...init, headers });
+  const method = (init.method || 'GET').toUpperCase();
+  if (method !== 'GET' && method !== 'HEAD') headers['X-CSRF-Token'] = csrfToken();
+  return fetch(path, { ...init, headers, credentials: 'include' });
 }
 
 /* Who may press publish, and so who may feature a piece at the head of a list (5).

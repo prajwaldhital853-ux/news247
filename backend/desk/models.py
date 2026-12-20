@@ -1,4 +1,4 @@
-from django.contrib.auth.models import User
+from django.conf import settings
 from django.db import models
 
 
@@ -16,7 +16,7 @@ class Seat(models.Model):
         ('opinion', 'Opinion editor'),
         ('news', 'News editor'),
     ]
-    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='seat')
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='seat')
     role = models.CharField(max_length=12, choices=ROLE_CHOICES)
 
     def __str__(self):
@@ -27,7 +27,7 @@ class AuditLog(models.Model):
     """Every publish, unpublish and seat change is logged with who did it and
     when (8.10)."""
 
-    actor = models.ForeignKey(User, on_delete=models.SET_NULL, null=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
     action = models.CharField(max_length=40)
     target = models.CharField(max_length=200)
     at = models.DateTimeField(auto_now_add=True)
@@ -53,7 +53,7 @@ class Notice(models.Model):
     text = models.CharField(max_length=200)
     route = models.CharField(max_length=20)
     at = models.DateTimeField()
-    read_by = models.ManyToManyField(User, blank=True, related_name='seen_notices')
+    read_by = models.ManyToManyField(settings.AUTH_USER_MODEL, blank=True, related_name='seen_notices')
 
     class Meta:
         ordering = ['-at']

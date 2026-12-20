@@ -87,9 +87,9 @@ interface AnalyticsData {
   recent: ActRow[];
 }
 
-async function get<T>(token: string, path: string): Promise<T | null> {
+async function get<T>(path: string): Promise<T | null> {
   try {
-    const res = await deskApi(token, path);
+    const res = await deskApi(path);
     return res.ok ? ((await res.json()) as T) : null;
   } catch {
     return null;
@@ -496,11 +496,11 @@ const REPORTS: [string, string][] = [
   ['beats', 'Beats'],
 ];
 
-/* A bearer token cannot ride on a link, so the file is fetched and handed to the
-   browser as a blob (14). */
-async function downloadCsv(token: string, kind: string): Promise<boolean> {
+/* A cookie cannot ride on a download link either, so the file is fetched through the
+   signed-in origin and handed to the browser as a blob (14). */
+async function downloadCsv(kind: string): Promise<boolean> {
   try {
-    const res = await deskApi(token, `/api/analytics/report/${kind}.csv`);
+    const res = await deskApi(`/api/analytics/report/${kind}.csv`);
     if (!res.ok) return false;
     const text = await res.text();
     const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
@@ -520,11 +520,11 @@ async function downloadCsv(token: string, kind: string): Promise<boolean> {
 /* ------------------------------------------------------------------ pane */
 
 export function DashboardPane({
-  token,
+  seated,
   onNew,
   onOpenPiece,
 }: {
-  token: string | null;
+  seated: boolean;
   onNew?: () => void;
   onOpenPiece?: (id: number) => void;
 }) {
@@ -535,10 +535,10 @@ export function DashboardPane({
   const [filing, setFiling] = useState('');
 
   useEffect(() => {
-    if (!token) return;
+    if (!seated) return;
     let alive = true;
     setMiss(false);
-    get<AnalyticsData>(token, '/api/desk/analytics/').then((d) => {
+    get<AnalyticsData>('/api/desk/analytics/').then((d) => {
       if (!alive) return;
       if (d) setData(d);
       else setMiss(true);
@@ -546,9 +546,9 @@ export function DashboardPane({
     return () => {
       alive = false;
     };
-  }, [token, tick]);
+  }, [seated, tick]);
 
-  if (!token || miss) {
+  if (!seated || miss) {
     return (
       <div className="note" role="status">
         The dashboard reads the live tables through the desk API, and the API could not be reached. Nothing on this
@@ -575,9 +575,9 @@ export function DashboardPane({
   ];
 
   const grab = async (kind: string) => {
-    if (!token) return;
+    if (!seated) return;
     setFiling(kind);
-    const ok = await downloadCsv(token, kind);
+    const ok = await downloadCsv(kind);
     setFiling('');
     toast(ok ? `news247-${kind}.csv is in your downloads.` : 'The desk API refused that report.');
   };

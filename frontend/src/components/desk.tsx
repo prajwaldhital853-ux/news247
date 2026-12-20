@@ -6,6 +6,9 @@ import { useEdition } from './Edition';
 import { ActivityPane, AlertQueue, InboxPane, LibraryPane, ReadersPane, SectionsPane, TodayPane } from './desk-admin';
 import { DashboardPane } from './desk-analytics';
 import { RichEditor } from './desk-editor';
+import DeskSignIn from './desk-signin';
+import { AccessPane } from './desk-access';
+import { useSession } from '@/lib/session';
 import type { DeskPiece } from './desk-admin';
 
 /* ------------------------------------------------------------------ roles */
@@ -87,8 +90,6 @@ const TABS: [TabName, string][] = [
   ['editors', 'Seats'],
   ['activity', 'Activity'],
 ];
-
-const TOKEN_KEY = 'news247.deskToken';
 
 /* The drawer reads like the SS console: flat doors for the rooms you open hourly,
    grouped doors for the rest, so the list never grows past one glance. */
@@ -435,12 +436,6 @@ interface AlertsApiData {
   max_per_day?: number;
   kinds?: string[];
 }
-interface TokenResponse {
-  access?: string;
-  refresh?: string;
-  role?: string;
-  name?: string;
-}
 interface MeResponse {
   name?: string;
   role?: string;
@@ -501,9 +496,12 @@ interface ComposerState {
 
 export function Desk() {
   const { toast } = useEdition();
+  const { status, session, newCodes, offline, signOut: leaveDesk, resume } = useSession();
 
-  const [auth, setAuth] = useState<'checking' | 'out' | 'in' | 'demo'>('checking');
-  const [token, setToken] = useState<string | null>(null);
+  /* 'unseated' is its own answer: the console door opened for this address, but no desk
+     seat is attached to it, so the desk has nothing to show and saying "sign in" would be
+     a lie the seat would chase in circles. */
+  const [auth, setAuth] = useState<'checking' | 'out' | 'unseated' | 'in' | 'demo'>('checking');
   const [me, setMe] = useState<{ name: string; role: Role } | null>(null);
   const [role, setRole] = useState<Role>('owner');
   const [tab, setTab] = useState<TabName>('today');
@@ -515,12 +513,6 @@ export function Desk() {
   const [bell, setBell] = useState<BellTray>(EMPTY_BELL);
   const [bellOpen, setBellOpen] = useState(false);
   const trayRef = useRef<HTMLDivElement | null>(null);
-
-  /* sign-in */
-  const [user, setUser] = useState('');
-  const [pass, setPass] = useState('');
-  const [signErr, setSignErr] = useState('');
-  const [signing, setSigning] = useState(false);
 
   /* composer + live preview */
   const [c, setC] = useState<ComposerState>({
@@ -569,9 +561,9 @@ export function Desk() {
   const [returnTab, setReturnTab] = useState<TabName>('library');
 
   const releasePiece = async () => {
-    if (editing != null && token) {
+    if (editing != null && auth === 'in') {
       try {
-        await deskApi(token, `/api/desk/pieces/${editing}/lock/`, { method: 'DELETE' });
+        await deskApi(`/api/desk/pieces/${editing}/lock/`, { method: 'DELETE' });
       } catch {
         /* the lock lapses on its own; the seat is still leaving */
       }
@@ -604,9 +596,9 @@ export function Desk() {
   const markRead = useCallback(async (body: { id?: number; route?: string; all?: boolean }) => {
     setBell((prev) => trayOf(prev.items.filter((it) =>
       body.all ? false : body.id != null ? it.id !== body.id : it.route !== body.route)));
-    if (auth !== 'in' || !token) return;
+    if (auth !== 'in') return;
     try {
-      const res = await deskApi(token, '/api/desk/bell/read/', { method: 'POST', body: JSON.stringify(body) });
+      const res = await deskApi('/api/desk/bell/read/', { method: 'POST', body: JSON.stringify(body) });
       if (res.ok) {
         const data: { items?: BellItem[] } = await res.json();
         setBell(trayOf(data.items || []));
@@ -614,7 +606,7 @@ export function Desk() {
     } catch {
       /* the notice is still on the screen it came from, which is the point of it */
     }
-  }, [auth, token]);
+  }, [auth]);
 
   /* Walking into a screen is the same answer as opening the bell about it: a seat
      already reading the queue has read what was waiting there (5). */
@@ -689,9 +681,9 @@ export function Desk() {
 
   /* ------------------------------------------------------------- loading */
 
-  const loadBell = useCallback(async (tok: string) => {
+  const loadBell = useCallback(async () => {
     try {
-      const res = await deskApi(tok, '/api/desk/bell/');
+      const res = await deskApi('/api/desk/bell/');
       if (!res.ok) throw new Error('bell');
       const data: { items?: BellItem[] } = await res.json();
       setBell(trayOf(data.items || []));
@@ -714,11 +706,11 @@ export function Desk() {
     setAlertsSrc('mock');
   }, []);
 
-  const loadDesk = useCallback(async (tok: string) => {
+  const loadDesk = useCallback(async () => {
     let firstPiece: { id: number | null; title: string } | null = null;
 
     try {
-      const res = await deskApi(tok, '/api/desk/queue/');
+      const res = await deskApi('/api/desk/queue/');
       if (!res.ok) throw new Error('queue');
       const data: QueueApiData = await res.json();
       const scheduled = (data.scheduled || []).map(mapQueueRow);
@@ -735,7 +727,7 @@ export function Desk() {
     }
 
     try {
-      const res = await deskApi(tok, '/api/desk/seats/');
+      const res = await deskApi('/api/desk/seats/');
       if (!res.ok) throw new Error('seats');
       const data = await res.json();
       const list: SeatApiRow[] = Array.isArray(data) ? data : data.seats || [];
@@ -747,7 +739,7 @@ export function Desk() {
     }
 
     try {
-      const res = await deskApi(tok, '/api/desk/ads/');
+      const res = await deskApi('/api/desk/ads/');
       if (!res.ok) throw new Error('ads');
       const data: AdsApiData = await res.json();
       setAds(mapAdsSlots(data.slots || {}));
@@ -758,7 +750,7 @@ export function Desk() {
     }
 
     try {
-      const res = await deskApi(tok, '/api/desk/alerts/');
+      const res = await deskApi('/api/desk/alerts/');
       if (!res.ok) throw new Error('alerts');
       const data: AlertsApiData = await res.json();
       setPushWho((data.kinds || []).indexOf('opinion') !== -1 ? 'opinion' : 'breaking');
@@ -770,13 +762,13 @@ export function Desk() {
 
     /* The bell carries the door badges too: its per-screen counts are what the drawer
        numbers read, so opening a notice moves both counters together (5). */
-    await loadBell(tok);
+    await loadBell();
 
     /* History hangs off a piece. The queue names the pieces the desk holds, so the
        first one carries the version table; without it the demo rows stand in. */
     if (firstPiece && firstPiece.id) {
       try {
-        const res = await deskApi(tok, `/api/desk/pieces/${firstPiece.id}/history/`);
+        const res = await deskApi(`/api/desk/pieces/${firstPiece.id}/history/`);
         if (!res.ok) throw new Error('history');
         const data: HistoryApiData = await res.json();
         const versions = data.versions || [];
@@ -798,30 +790,44 @@ export function Desk() {
 
   /* --------------------------------------------------------------- mount */
 
+  /* The seat's cookie is the whole session, so the desk asks the API who is standing
+     here instead of reading what this tab kept. The console door proved the person;
+     /api/desk/me/ answers which desk that person sits at, and it is a separate roster:
+     a signed-in console seat with no desk row is shut out of the publishing desk. */
   useEffect(() => {
+    if (status === 'loading') {
+      setAuth('checking');
+      return undefined;
+    }
+    if (status !== 'in') {
+      setMe(null);
+      setRole('owner');
+      if (offline) {
+        setAuth('demo');
+        loadDemoPanes();
+        return undefined;
+      }
+      setAuth('out');
+      return undefined;
+    }
+    /* A first enrolment keeps the card until the recovery codes are put away, and only
+       then does the desk open. */
+    if (newCodes) {
+      setAuth('checking');
+      return undefined;
+    }
     let alive = true;
     (async () => {
-      let stored: string | null = null;
       try {
-        stored = localStorage.getItem(TOKEN_KEY);
-      } catch {
-        stored = null;
-      }
-      await Promise.resolve();
-      if (!alive) return;
-      if (!stored) {
-        setAuth('out');
-        return;
-      }
-      setToken(stored);
-      try {
-        const res = await deskApi(stored, '/api/desk/me/');
+        const res = await deskApi('/api/desk/me/');
+        if (!alive) return;
         if (res.status === 401) {
-          try {
-            localStorage.removeItem(TOKEN_KEY);
-          } catch {}
-          setToken(null);
+          void resume();
           setAuth('out');
+          return;
+        }
+        if (res.status === 403) {
+          setAuth('unseated');
           return;
         }
         if (!res.ok) throw new Error('me');
@@ -830,8 +836,11 @@ export function Desk() {
         setMe({ name: data.name || 'Editor', role: r });
         setRole(r);
         setAuth('in');
-        void loadDesk(stored as string);
+        void loadDesk();
       } catch {
+        /* The desk API was not reachable at all: the prototype's rows stand in, which is
+           how this console is read on a machine with no backend of its own. */
+        if (!alive) return;
         setMe(null);
         setRole('owner');
         setAuth('demo');
@@ -841,60 +850,15 @@ export function Desk() {
     return () => {
       alive = false;
     };
-  }, [loadDesk, loadDemoPanes]);
-
-  /* ------------------------------------------------------------- sign-in */
-
-  async function signIn(e: React.FormEvent) {
-    e.preventDefault();
-    setSignErr('');
-    setSigning(true);
-    try {
-      const res = await deskApi(null, '/api/desk/token/', {
-        method: 'POST',
-        body: JSON.stringify({ username: user, password: pass }),
-      });
-      if (!res.ok) {
-        setSignErr('The desk did not recognise that sign-in. Check the seat and the password.');
-        setSigning(false);
-        return;
-      }
-      const data: TokenResponse = await res.json();
-      const access = data.access || '';
-      if (!access) {
-        setSignErr('The desk sent no token. Check the API and try again.');
-        setSigning(false);
-        return;
-      }
-      try {
-        localStorage.setItem(TOKEN_KEY, access);
-      } catch {}
-      const r: Role = data.role && PERMS[data.role as Role] ? (data.role as Role) : 'owner';
-      setToken(access);
-      setMe({ name: data.name || user, role: r });
-      setRole(r);
-      setTab(PERMS[r][0]);
-      setAuth('in');
-      setSigning(false);
-      void loadDesk(access);
-    } catch {
-      /* Network failure: the desk still demonstrates with the prototype's demo data. */
-      setMe(null);
-      setRole('owner');
-      setTab(PERMS.owner[0]);
-      setAuth('demo');
-      loadDemoPanes();
-      setSigning(false);
-    }
-  }
+  }, [status, newCodes, offline, loadDesk, loadDemoPanes, resume]);
 
   /* ---------------------------------------------------------- role locks */
 
-  const signOut = () => {
-    try {
-      localStorage.removeItem(TOKEN_KEY);
-    } catch {}
-    setToken(null);
+  const signOut = async () => {
+    /* The lock goes back before the cookie does: after the door closes there is no
+       seat left to hand the bench over to. */
+    await releasePiece();
+    await leaveDesk();
     setMe(null);
     setRole('owner');
     setTab('today');
@@ -996,9 +960,9 @@ export function Desk() {
       setPairHits([]);
       return;
     }
-    if (auth === 'in' && token) {
+    if (auth === 'in') {
       try {
-        const res = await deskApi(token, `/api/desk/library/?q=${encodeURIComponent(q.trim())}&state=all`);
+        const res = await deskApi(`/api/desk/library/?q=${encodeURIComponent(q.trim())}&state=all`);
         const d = await res.json();
         if (res.ok) {
           setPairHits(
@@ -1078,12 +1042,12 @@ export function Desk() {
   /* The dashboard's review list carries an id, not a row, so the piece is fetched the
      way the library fetches it before handing it to the composer (1). */
   const openById = async (id: number) => {
-    if (auth !== 'in' || !token) {
+    if (auth !== 'in') {
       toast('Sign in to the desk to open that piece.');
       return;
     }
     try {
-      const res = await deskApi(token, `/api/desk/pieces/${id}/`);
+      const res = await deskApi(`/api/desk/pieces/${id}/`);
       if (!res.ok) throw new Error('open');
       editPiece((await res.json()) as DeskPiece);
     } catch {
@@ -1136,12 +1100,12 @@ export function Desk() {
     const payload = editing == null ? Object.assign({ slug: c.url }, filed) : filed;
     const schedule = mode === 'later' ? { scheduled_at: c.when } : {};
     const line = mode === 'draft' ? DRAFT_TOAST : mode === 'now' ? PUBLISH_TOAST : SCHEDULE_TOAST;
-    if (auth === 'in' && token) {
+    if (auth === 'in') {
       try {
         const res =
           editing == null
-            ? await deskApi(token, '/api/desk/pieces/', { method: 'POST', body: JSON.stringify(payload) })
-            : await deskApi(token, `/api/desk/pieces/${editing}/`, {
+            ? await deskApi('/api/desk/pieces/', { method: 'POST', body: JSON.stringify(payload) })
+            : await deskApi(`/api/desk/pieces/${editing}/`, {
                 method: 'PATCH',
                 body: JSON.stringify(Object.assign({}, payload, schedule)),
               });
@@ -1163,7 +1127,7 @@ export function Desk() {
            publish-now moves the piece onto the river through the publish endpoint. */
         const id = editing == null ? piece.id : editing;
         if (mode === 'now' && id != null) {
-          const pub = await deskApi(token, `/api/desk/pieces/${id}/publish/`, {
+          const pub = await deskApi(`/api/desk/pieces/${id}/publish/`, {
             method: 'POST',
             body: JSON.stringify({ action: 'publish' }),
           });
@@ -1189,9 +1153,9 @@ export function Desk() {
   /* The bench lock (5): whoever opens a piece claims it, and a 409 names the seat
      already inside. Force walks in anyway. */
   const holdLock = async (id: number, force = false) => {
-    if (auth !== 'in' || !token) return;
+    if (auth !== 'in') return;
     try {
-      const res = await deskApi(token, `/api/desk/pieces/${id}/lock/`, {
+      const res = await deskApi(`/api/desk/pieces/${id}/lock/`, {
         method: 'POST',
         body: JSON.stringify(force ? { force: true } : {}),
       });
@@ -1217,9 +1181,9 @@ export function Desk() {
 
   const loadNotes = async (id: number) => {
     setNotes([]);
-    if (auth !== 'in' || !token) return;
+    if (auth !== 'in') return;
     try {
-      const res = await deskApi(token, `/api/desk/pieces/${id}/notes/`);
+      const res = await deskApi(`/api/desk/pieces/${id}/notes/`);
       const d: { notes?: NoteRow[] } = await res.json().catch(() => ({}));
       if (res.ok) setNotes(d.notes || []);
     } catch {
@@ -1230,9 +1194,9 @@ export function Desk() {
   const addNote = async () => {
     const body = noteDraft.trim();
     if (!body || editing == null) return;
-    if (auth === 'in' && token) {
+    if (auth === 'in') {
       try {
-        const res = await deskApi(token, `/api/desk/pieces/${editing}/notes/`, {
+        const res = await deskApi(`/api/desk/pieces/${editing}/notes/`, {
           method: 'POST',
           body: JSON.stringify({ body }),
         });
@@ -1251,9 +1215,9 @@ export function Desk() {
 
   const dropNote = async (row: NoteRow) => {
     if (editing == null) return;
-    if (auth === 'in' && token) {
+    if (auth === 'in') {
       try {
-        const res = await deskApi(token, `/api/desk/pieces/${editing}/notes/${row.id}/`, { method: 'DELETE' });
+        const res = await deskApi(`/api/desk/pieces/${editing}/notes/${row.id}/`, { method: 'DELETE' });
         if (!res.ok) throw new Error('note');
       } catch {
         toast('The desk API refused that. The note is still there.');
@@ -1269,9 +1233,9 @@ export function Desk() {
       toast('Save the piece first; a filing needs an address.');
       return;
     }
-    if (auth === 'in' && token) {
+    if (auth === 'in') {
       try {
-        const res = await deskApi(token, `/api/desk/pieces/${editing}/submit/`, {
+        const res = await deskApi(`/api/desk/pieces/${editing}/submit/`, {
           method: 'POST',
           body: JSON.stringify({}),
         });
@@ -1287,9 +1251,9 @@ export function Desk() {
 
   const approvePiece = async (publish: boolean) => {
     if (editing == null) return;
-    if (auth === 'in' && token) {
+    if (auth === 'in') {
       try {
-        const res = await deskApi(token, `/api/desk/pieces/${editing}/approve/`, {
+        const res = await deskApi(`/api/desk/pieces/${editing}/approve/`, {
           method: 'POST',
           body: JSON.stringify(publish ? { action: 'publish' } : {}),
         });
@@ -1306,9 +1270,9 @@ export function Desk() {
   /* --------------------------------------------------------------- queue */
 
   const unschedule = async (row: QueueRow) => {
-    if (auth === 'in' && token && row.id > 0) {
+    if (auth === 'in' && row.id > 0) {
       try {
-        const res = await deskApi(token, `/api/desk/pieces/${row.id}/`, {
+        const res = await deskApi(`/api/desk/pieces/${row.id}/`, {
           method: 'PATCH',
           body: JSON.stringify({ status: 'draft' }),
         });
@@ -1325,9 +1289,9 @@ export function Desk() {
   };
 
   const publishDraft = async (row: QueueRow) => {
-    if (auth === 'in' && token && row.id > 0) {
+    if (auth === 'in' && row.id > 0) {
       try {
-        const res = await deskApi(token, `/api/desk/pieces/${row.id}/publish/`, {
+        const res = await deskApi(`/api/desk/pieces/${row.id}/publish/`, {
           method: 'POST',
           body: JSON.stringify({ action: 'publish' }),
         });
@@ -1347,9 +1311,9 @@ export function Desk() {
 
   const revert = async (row: VersionRow) => {
     const n = row.label.replace(/[^0-9]/g, '') || row.label;
-    if (auth === 'in' && token && history.id != null && history.id > 0) {
+    if (auth === 'in' && history.id != null && history.id > 0) {
       try {
-        const res = await deskApi(token, `/api/desk/pieces/${history.id}/revert/`, {
+        const res = await deskApi(`/api/desk/pieces/${history.id}/revert/`, {
           method: 'POST',
           body: JSON.stringify({ version_id: row.id }),
         });
@@ -1380,9 +1344,9 @@ export function Desk() {
       status: 'Active',
       removable: true,
     };
-    if (auth === 'in' && token) {
+    if (auth === 'in') {
       try {
-        const res = await deskApi(token, '/api/desk/seats/', {
+        const res = await deskApi('/api/desk/seats/', {
           method: 'POST',
           body: JSON.stringify({ name, role: roleValue, email: seatEmail.trim(), password: seatPass }),
         });
@@ -1409,9 +1373,9 @@ export function Desk() {
   };
 
   const removeSeat = async (row: SeatRow) => {
-    if (auth === 'in' && token && row.id > 0) {
+    if (auth === 'in' && row.id > 0) {
       try {
-        const res = await deskApi(token, `/api/desk/seats/${row.id}/`, { method: 'DELETE' });
+        const res = await deskApi(`/api/desk/seats/${row.id}/`, { method: 'DELETE' });
         if (!res.ok) throw new Error('seat');
       } catch {
         /* The prototype removed the row without a server; keep that behaviour. */
@@ -1423,9 +1387,9 @@ export function Desk() {
   /* ----------------------------------------------------------------- ads */
 
   const patchSlot = async (n: number, body: Record<string, unknown>) => {
-    if (auth !== 'in' || !token) return;
+    if (auth !== 'in') return;
     try {
-      const res = await deskApi(token, `/api/desk/ads/${n}/`, { method: 'PATCH', body: JSON.stringify(body) });
+      const res = await deskApi(`/api/desk/ads/${n}/`, { method: 'PATCH', body: JSON.stringify(body) });
       if (!res.ok) throw new Error('ads');
     } catch {
       /* The switch still demonstrates locally, as the prototype did. */
@@ -1454,17 +1418,17 @@ export function Desk() {
 
   const queueAlert = async () => {
     const kinds = pushWho === 'breaking' ? ['breaking'] : ['breaking', 'lead_opinion'];
-    if (!(auth === 'in' && token)) {
+    if (!(auth === 'in')) {
       toast('The desk API is unreachable, so no alert was queued.');
       return;
     }
     try {
-      const res = await deskApi(token, '/api/desk/alerts/', {
+      const res = await deskApi('/api/desk/alerts/', {
         method: 'PATCH',
         body: JSON.stringify({ max_per_day: alertsMax, kinds }),
       });
       if (!res.ok) throw new Error('alerts');
-      const queued = await deskApi(token, '/api/desk/alerts/queue/', {
+      const queued = await deskApi('/api/desk/alerts/queue/', {
         method: 'POST',
         body: JSON.stringify({ title: pushTitle, body: pushBody, url: pushLink, kind: pushWho }),
       });
@@ -1497,7 +1461,12 @@ export function Desk() {
   const words = plainBody ? plainBody.split(/\s+/).length : 0;
   const readMin = Math.max(1, Math.round(words / 220));
 
-  if (auth === 'out')
+  /* Every step of the door lives in the card: the address and password, the temporary
+     password swap, the QR, the code or a recovery sheet, and the mailed reset. The desk
+     itself is only ever drawn for a seat that has proved both halves. */
+  if (auth === 'out' || auth === 'checking') return <DeskSignIn />;
+
+  if (auth === 'unseated')
     return (
       <div className="dlogin">
         <div className="dlogin-brand">
@@ -1512,45 +1481,20 @@ export function Desk() {
           </p>
         </div>
         <div className="dlogin-side">
-          <form className="dlogin-card" onSubmit={signIn}>
-            <h1>Sign in to the desk</h1>
-            <p className="dlogin-sub">One seat, one voice. The desk keeps its own record of who filed what.</p>
-            <div className="field">
-              <label className="label" htmlFor="deskUser">
-                Seat name
-              </label>
-              <input
-                className="input"
-                id="deskUser"
-                value={user}
-                onChange={(e) => setUser(e.target.value)}
-                autoComplete="username"
-              />
-            </div>
-            <div className="field">
-              <label className="label" htmlFor="deskPass">
-                Password
-              </label>
-              <input
-                className="input"
-                id="deskPass"
-                type="password"
-                value={pass}
-                onChange={(e) => setPass(e.target.value)}
-                autoComplete="current-password"
-              />
-            </div>
-            {signErr && <p className="dlogin-err">{signErr}</p>}
-            <button className="btn" type="submit" disabled={signing}>
-              Sign in
+          <div className="dlogin-card">
+            <h1>Signed in, no desk</h1>
+            <p className="dlogin-sub">
+              {session?.user.email || 'That address'} holds a staff seat and its second factor
+              passed, but no publishing desk is attached to it yet.
+            </p>
+            <p className="dlogin-note">
+              Console access is a set of permission keys, and this desk is a seat of its own. An
+              owner lays one from the Seats screen; signing in again will not change it.
+            </p>
+            <button className="btn" type="button" onClick={() => void signOut()}>
+              Sign out
             </button>
-            {process.env.NODE_ENV !== 'production' && (
-              <p className="dlogin-hint">
-                Dev seats: <b>superadmin</b> / superadmin247 (every desk), <b>opinion</b> / opinion247 (Opinion editor),{' '}
-                <b>news</b> / news247 (News editor).
-              </p>
-            )}
-          </form>
+          </div>
         </div>
       </div>
     );
@@ -1689,7 +1633,7 @@ export function Desk() {
                 onClick={() => {
                   const next = !bellOpen;
                   setBellOpen(next);
-                  if (next && auth === 'in' && token) void loadBell(token);
+                  if (next && auth === 'in') void loadBell();
                 }}
               >
                 {ICONS.bell}
@@ -1735,11 +1679,8 @@ export function Desk() {
         </div>
 
         <main className="desk-body" id="main">
-          {auth === 'checking' && null}
-
-      {auth !== 'checking' && (
-        <>
-          {auth === 'demo' && (
+          <>
+            {auth === 'demo' && (
             <div className="note" role="status">
               The Django desk API is unreachable, so the desk is demonstrating with the prototype&apos;s demo data.
               Nothing you do here is saved; sign-in and every write need the API.
@@ -1748,12 +1689,12 @@ export function Desk() {
 
           {/* dashboard */}
           <section className="pane tabpane" id="pane-dashboard" hidden={tab !== 'dashboard'}>
-            <DashboardPane token={token} onNew={() => goTab('new')} onOpenPiece={(id) => void openById(id)} />
+            <DashboardPane seated={auth === 'in'} onNew={() => goTab('new')} onOpenPiece={(id) => void openById(id)} />
           </section>
 
           {/* today */}
           <section className="pane tabpane" id="pane-today" hidden={tab !== 'today'}>
-            <TodayPane token={token} onOpen={(t) => goTab(t as TabName)} onEdit={editPiece} />
+            <TodayPane seated={auth === 'in'} onOpen={(t) => goTab(t as TabName)} onEdit={editPiece} />
           </section>
 
           {/* compose */}
@@ -2452,7 +2393,7 @@ export function Desk() {
           {/* library */}
           <section className="pane tabpane" id="pane-library" hidden={tab !== 'library'}>
             <LibraryPane
-              token={token}
+              seated={auth === 'in'}
               role={role}
               onEdit={editPiece}
               pool={mode}
@@ -2610,7 +2551,7 @@ export function Desk() {
 
           {/* sections */}
           <section className="pane tabpane" id="pane-sections" hidden={tab !== 'sections'}>
-            <SectionsPane token={token} />
+            <SectionsPane seated={auth === 'in'} />
           </section>
 
           {/* seats */}
@@ -2622,6 +2563,11 @@ export function Desk() {
             </div>
             {seatsSrc === 'mock' && <p className="hint">{DEMO_PANE_NOTE}</p>}
 
+            {/* The roster is the ported access desk; the mock table below it stays
+                for the offline showcase, where there is no roster to read. */}
+            {auth === 'in' ? (
+              <AccessPane seated />
+            ) : (
             <div className={`block${reqClass('editors')}`} data-requires="editors">
               <table className="table table--stack" id="seatTable">
                 <thead>
@@ -2735,6 +2681,7 @@ export function Desk() {
                 </button>
               </div>
             </div>
+            )}
 
             <div className="block">
               <h3>What each seat may do</h3>
@@ -2934,7 +2881,7 @@ export function Desk() {
               </div>
 
               <div>
-                <AlertQueue token={auth === 'in' ? token : null} tick={alertTick} />
+                <AlertQueue seated={auth === 'in'} tick={alertTick} />
                 <div className="block" style={{ marginTop: 18 }}>
                   <h3>Rules we keep</h3>
                   <p className="hint">
@@ -2998,20 +2945,19 @@ export function Desk() {
 
           {/* readers */}
           <section className="pane tabpane" id="pane-readers" hidden={tab !== 'readers'}>
-            <ReadersPane token={token} />
+            <ReadersPane seated={auth === 'in'} />
           </section>
 
           {/* inbox */}
           <section className="pane tabpane" id="pane-inbox" hidden={tab !== 'inbox'}>
-            <InboxPane token={token} />
+            <InboxPane seated={auth === 'in'} />
           </section>
 
           {/* activity */}
           <section className="pane tabpane" id="pane-activity" hidden={tab !== 'activity'}>
-            <ActivityPane token={token} />
+            <ActivityPane seated={auth === 'in'} />
           </section>
-        </>
-      )}
+          </>
         </main>
       </div>
     </div>

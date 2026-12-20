@@ -91,18 +91,18 @@ interface Reader {
 
 /* ------------------------------------------------------------------ plumbing */
 
-async function get<T>(token: string, path: string): Promise<T | null> {
+async function get<T>(path: string): Promise<T | null> {
   try {
-    const res = await deskApi(token, path);
+    const res = await deskApi(path);
     return res.ok ? ((await res.json()) as T) : null;
   } catch {
     return null;
   }
 }
 
-async function send(token: string, path: string, method: string, body?: unknown): Promise<boolean> {
+async function send(path: string, method: string, body?: unknown): Promise<boolean> {
   try {
-    const res = await deskApi(token, path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
+    const res = await deskApi(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
     return res.ok;
   } catch {
     return false;
@@ -132,11 +132,11 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 /* ------------------------------------------------------------------ today */
 
 export function TodayPane({
-  token,
+  seated,
   onOpen,
   onEdit,
 }: {
-  token: string | null;
+  seated: boolean;
   onOpen: (tab: string) => void;
   onEdit: (p: DeskPiece) => void;
 }) {
@@ -147,14 +147,14 @@ export function TodayPane({
   const [log, setLog] = useState<Act[]>([]);
 
   useEffect(() => {
-    if (!token) return;
+    if (!seated) return;
     let alive = true;
     (async () => {
       const [l, r, m, a] = await Promise.all([
-        get<{ counts: Record<string, number>; items: DeskPiece[] }>(token, '/api/desk/library/?state=all&sort=fresh'),
-        get<{ total: number; confirmed: number }>(token, '/api/desk/readers/'),
-        get<{ open: number }>(token, '/api/desk/inbox/'),
-        get<{ items: Act[] }>(token, '/api/desk/activity/'),
+        get<{ counts: Record<string, number>; items: DeskPiece[] }>('/api/desk/library/?state=all&sort=fresh'),
+        get<{ total: number; confirmed: number }>('/api/desk/readers/'),
+        get<{ open: number }>('/api/desk/inbox/'),
+        get<{ items: Act[] }>('/api/desk/activity/'),
       ]);
       if (!alive) return;
       setLib(l);
@@ -165,13 +165,13 @@ export function TodayPane({
     return () => {
       alive = false;
     };
-  }, [token]);
+  }, [seated]);
 
-  if (!token) return <Offline />;
+  if (!seated) return <Offline />;
 
   /* The list rows carry no text, so opening one asks the desk for the whole piece. */
   const open = async (p: DeskPiece) => {
-    const full = await get<DeskPiece>(token, `/api/desk/pieces/${p.id}/`);
+    const full = await get<DeskPiece>(`/api/desk/pieces/${p.id}/`);
     if (full) onEdit(full);
     else toast('The desk API would not hand that piece over.');
   };
@@ -303,13 +303,13 @@ function spanRange(span: Span, anchor: Date): { from: string; to: string } | nul
 const SPANS: [Span, string][] = [['all', 'All'], ['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['year', 'Year']];
 
 export function LibraryPane({
-  token,
+  seated,
   role,
   onEdit,
   pool,
   onPoolChange,
 }: {
-  token: string | null;
+  seated: boolean;
   role: string;
   onEdit: (p: DeskPiece) => void;
   pool: string;
@@ -331,7 +331,7 @@ export function LibraryPane({
   const range = spanRange(span, anchor);
 
   useEffect(() => {
-    if (!token) return;
+    if (!seated) return;
     let alive = true;
     const params = new URLSearchParams({
       state,
@@ -345,7 +345,6 @@ export function LibraryPane({
       params.set('to', range.to);
     }
     get<{ items: DeskPiece[]; counts: Record<string, number>; total: number; hasMore: boolean }>(
-      token,
       `/api/desk/library/?${params.toString()}`
     ).then((d) => {
       if (alive) setData(d);
@@ -353,12 +352,12 @@ export function LibraryPane({
     return () => {
       alive = false;
     };
-  }, [token, state, sort, pool, q, page, span, anchor, tick]);
+  }, [seated, state, sort, pool, q, page, span, anchor, tick]);
 
-  if (!token) return <Offline />;
+  if (!seated) return <Offline />;
 
   const open = async (p: DeskPiece) => {
-    const full = await get<DeskPiece>(token, `/api/desk/pieces/${p.id}/`);
+    const full = await get<DeskPiece>(`/api/desk/pieces/${p.id}/`);
     if (!full) {
       toast('The desk API would not hand that piece over.');
       return;
@@ -367,7 +366,7 @@ export function LibraryPane({
   };
 
   const flip = async (p: DeskPiece) => {
-    const ok = await send(token, `/api/desk/pieces/${p.id}/publish/`, 'POST', {
+    const ok = await send(`/api/desk/pieces/${p.id}/publish/`, 'POST', {
       action: p.published ? 'unpublish' : 'publish',
     });
     toast(ok ? (p.published ? 'Pulled back. The river no longer carries it.' : 'Published. It is on the river now.') : 'The desk API refused that.');
@@ -377,13 +376,13 @@ export function LibraryPane({
   const ring = async (p: DeskPiece) => {
     const marks = p.tags || [];
     const next = marks.indexOf('breaking') === -1 ? marks.concat('breaking') : marks.filter((t) => t !== 'breaking');
-    const ok = await send(token, `/api/desk/pieces/${p.id}/`, 'PATCH', { tags: next });
+    const ok = await send(`/api/desk/pieces/${p.id}/`, 'PATCH', { tags: next });
     toast(ok ? (next.length > marks.length ? 'Rung as breaking. It leads the river and the wire.' : 'The breaking mark is off it.') : 'The desk API refused that.');
     if (ok) setData((d) => (d ? { ...d, items: d.items.map((r) => (r.id === p.id ? { ...r, tags: next } : r)) } : d));
   };
 
   const feature = async (p: DeskPiece) => {
-    const ok = await send(token, `/api/desk/pieces/${p.id}/`, 'PATCH', { featured: !p.featured });
+    const ok = await send(`/api/desk/pieces/${p.id}/`, 'PATCH', { featured: !p.featured });
     toast(
       ok
         ? p.featured
@@ -398,19 +397,19 @@ export function LibraryPane({
   };
 
   const drop = async (p: DeskPiece) => {
-    const ok = await send(token, `/api/desk/pieces/${p.id}/`, 'DELETE');
+    const ok = await send(`/api/desk/pieces/${p.id}/`, 'DELETE');
     toast(ok ? 'In the trash. It keeps its address and its history until it is purged.' : 'Only an owner may pull a piece off the floor.');
     if (ok) setTick((t) => t + 1);
   };
 
   const restore = async (p: DeskPiece) => {
-    const ok = await send(token, `/api/desk/pieces/${p.id}/restore/`, 'POST');
+    const ok = await send(`/api/desk/pieces/${p.id}/restore/`, 'POST');
     toast(ok ? 'Back on the desk, unpublished exactly as it went in.' : 'The desk API refused that.');
     if (ok) setTick((t) => t + 1);
   };
 
   const purge = async (p: DeskPiece) => {
-    const ok = await send(token, `/api/desk/pieces/${p.id}/?purge=1`, 'DELETE');
+    const ok = await send(`/api/desk/pieces/${p.id}/?purge=1`, 'DELETE');
     toast(ok ? 'Erased for good. The address is free again.' : 'The desk API refused that.');
     if (ok) setTick((t) => t + 1);
   };
@@ -419,7 +418,7 @@ export function LibraryPane({
     setPicked((list) => (list.indexOf(id) === -1 ? list.concat(id) : list.filter((x) => x !== id)));
 
   const bulk = async (action: string) => {
-    const ok = await send(token, '/api/desk/pieces/bulk/', 'POST', { action, ids: picked });
+    const ok = await send('/api/desk/pieces/bulk/', 'POST', { action, ids: picked });
     toast(ok ? `${picked.length} pieces handled.` : 'The desk API refused that batch.');
     if (ok) {
       setPicked([]);
@@ -731,24 +730,24 @@ export function LibraryPane({
 
 /* ------------------------------------------------------------------ sections */
 
-export function SectionsPane({ token }: { token: string | null }) {
+export function SectionsPane({ seated }: { seated: boolean }) {
   const { toast } = useEdition();
   const [rows, setRows] = useState<Door[]>([]);
   const [draft, setDraft] = useState({ key: '', label: '', label_ne: '', group: 'beat' });
 
   const load = async () => {
-    const d = await get<{ sections: Door[] }>(token || '', '/api/desk/sections/');
+    const d = await get<{ sections: Door[] }>('/api/desk/sections/');
     if (d) setRows(d.sections);
   };
 
   useEffect(() => {
-    if (token) void load();
-  }, [token]);
+    if (seated) void load();
+  }, [seated]);
 
-  if (!token) return <Offline />;
+  if (!seated) return <Offline />;
 
   const patch = async (row: Door, body: Record<string, unknown>) => {
-    const ok = await send(token, `/api/desk/sections/${row.id}/`, 'PATCH', body);
+    const ok = await send(`/api/desk/sections/${row.id}/`, 'PATCH', body);
     if (!ok) toast('The desk API refused that. The index is unchanged.');
     else void load();
   };
@@ -758,7 +757,7 @@ export function SectionsPane({ token }: { token: string | null }) {
       toast('A door needs a label and a key before it can open.');
       return;
     }
-    const ok = await send(token, '/api/desk/sections/', 'POST', draft);
+    const ok = await send('/api/desk/sections/', 'POST', draft);
     toast(ok ? `${draft.label} is on the index.` : 'That key is already on the index.');
     if (ok) {
       setDraft({ key: '', label: '', label_ne: '', group: draft.group });
@@ -767,7 +766,7 @@ export function SectionsPane({ token }: { token: string | null }) {
   };
 
   const drop = async (row: Door) => {
-    const ok = await send(token, `/api/desk/sections/${row.id}/`, 'DELETE');
+    const ok = await send(`/api/desk/sections/${row.id}/`, 'DELETE');
     toast(ok ? `${row.label} is off the index.` : 'The desk API refused that.');
     if (ok) void load();
   };
@@ -882,16 +881,16 @@ export function SectionsPane({ token }: { token: string | null }) {
 
 /* ------------------------------------------------------------------ readers */
 
-export function ReadersPane({ token }: { token: string | null }) {
+export function ReadersPane({ seated }: { seated: boolean }) {
   const { toast } = useEdition();
   const [data, setData] = useState<{ total: number; confirmed: number; bySubject: Record<string, number>; recent: Reader[] } | null>(
     null
   );
 
   useEffect(() => {
-    if (!token) return;
+    if (!seated) return;
     let alive = true;
-    get<{ total: number; confirmed: number; bySubject: Record<string, number>; recent: Reader[] }>(token, '/api/desk/readers/').then(
+    get<{ total: number; confirmed: number; bySubject: Record<string, number>; recent: Reader[] }>('/api/desk/readers/').then(
       (d) => {
         if (alive) setData(d);
       }
@@ -899,18 +898,18 @@ export function ReadersPane({ token }: { token: string | null }) {
     return () => {
       alive = false;
     };
-  }, [token]);
+  }, [seated]);
 
-  if (!token) return <Offline />;
+  if (!seated) return <Offline />;
 
   const drop = async (r: Reader) => {
-    const ok = await send(token, `/api/desk/readers/${r.id}/`, 'DELETE');
+    const ok = await send(`/api/desk/readers/${r.id}/`, 'DELETE');
     toast(ok ? `${r.email} is off the list.` : 'The desk API refused that.');
     if (ok) setData((d) => (d ? { ...d, recent: d.recent.filter((x) => x.id !== r.id), total: d.total - 1 } : d));
   };
 
   const confirm = async (r: Reader) => {
-    const ok = await send(token, `/api/desk/readers/${r.id}/`, 'PATCH', { confirmed: !r.confirmed });
+    const ok = await send(`/api/desk/readers/${r.id}/`, 'PATCH', { confirmed: !r.confirmed });
     if (ok) setData((d) => (d ? { ...d, recent: d.recent.map((x) => (x.id === r.id ? { ...x, confirmed: !r.confirmed } : x)) } : d));
   };
 
@@ -994,24 +993,24 @@ export function ReadersPane({ token }: { token: string | null }) {
 
 /* ------------------------------------------------------------------ inbox */
 
-export function InboxPane({ token }: { token: string | null }) {
+export function InboxPane({ seated }: { seated: boolean }) {
   const { toast } = useEdition();
   const [data, setData] = useState<{ open: number; total: number; items: Mail[] } | null>(null);
   const [onlyOpen, setOnlyOpen] = useState(false);
 
   const load = async () => {
-    const d = await get<{ open: number; total: number; items: Mail[] }>(token || '', `/api/desk/inbox/${onlyOpen ? '?state=open' : ''}`);
+    const d = await get<{ open: number; total: number; items: Mail[] }>(`/api/desk/inbox/${onlyOpen ? '?state=open' : ''}`);
     if (d) setData(d);
   };
 
   useEffect(() => {
-    if (token) void load();
-  }, [token, onlyOpen]);
+    if (seated) void load();
+  }, [seated, onlyOpen]);
 
-  if (!token) return <Offline />;
+  if (!seated) return <Offline />;
 
   const close = async (m: Mail) => {
-    const ok = await send(token, `/api/desk/inbox/${m.id}/`, 'PATCH', { handled: !m.handled });
+    const ok = await send(`/api/desk/inbox/${m.id}/`, 'PATCH', { handled: !m.handled });
     toast(ok ? (m.handled ? 'Reopened.' : 'Closed. The letter stays on file.') : 'The desk API refused that.');
     if (ok) void load();
   };
@@ -1070,23 +1069,23 @@ interface Queued {
   at: string;
 }
 
-export function AlertQueue({ token, tick }: { token: string | null; tick: number }) {
+export function AlertQueue({ seated, tick }: { seated: boolean; tick: number }) {
   const { toast } = useEdition();
   const [rows, setRows] = useState<Queued[]>([]);
 
   useEffect(() => {
-    if (!token) return;
+    if (!seated) return;
     let alive = true;
-    get<{ queued: Queued[] }>(token, '/api/desk/alerts/').then((d) => {
+    get<{ queued: Queued[] }>('/api/desk/alerts/').then((d) => {
       if (alive) setRows(d?.queued || []);
     });
     return () => {
       alive = false;
     };
-  }, [token, tick]);
+  }, [seated, tick]);
 
   const drop = async (row: Queued) => {
-    const ok = await send(token || '', `/api/desk/alerts/queue/${row.id}/`, 'DELETE');
+    const ok = await send(`/api/desk/alerts/queue/${row.id}/`, 'DELETE');
     toast(ok ? 'Taken off the queue.' : 'The desk API refused that.');
     if (ok) setRows((list) => list.filter((r) => r.id !== row.id));
   };
@@ -1120,17 +1119,17 @@ export function AlertQueue({ token, tick }: { token: string | null; tick: number
 
 /* ------------------------------------------------------------------ activity */
 
-export function ActivityPane({ token }: { token: string | null }) {
+export function ActivityPane({ seated }: { seated: boolean }) {
   const [rows, setRows] = useState<Act[]>([]);
   const seen = useRef(false);
 
   useEffect(() => {
-    if (!token || seen.current) return;
+    if (!seated || seen.current) return;
     seen.current = true;
-    get<{ items: Act[] }>(token, '/api/desk/activity/').then((d) => setRows(d?.items || []));
-  }, [token]);
+    get<{ items: Act[] }>('/api/desk/activity/').then((d) => setRows(d?.items || []));
+  }, [seated]);
 
-  if (!token) return <Offline />;
+  if (!seated) return <Offline />;
 
   return (
     <>

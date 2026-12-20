@@ -3,7 +3,7 @@ import os
 from datetime import datetime
 from pathlib import Path
 
-from django.contrib.auth.models import User
+from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 from django.utils.text import slugify
@@ -12,6 +12,8 @@ from advertising.models import AdSlot
 from alerts.models import AlertSetting
 from desk.models import Seat
 from stories.models import Piece
+
+User = get_user_model()
 
 
 def parse_when(when):
@@ -50,13 +52,19 @@ class Command(BaseCommand):
             ('news', 'news', os.getenv('DESK_NEWS_PASSWORD', 'news247')),
         ]
         for role, username, password in seats:
-            user, created = User.objects.get_or_create(username=username)
-            if created:
+            user = User.objects.filter(username=username).first()
+            # The console door signs staff in with the address on the seat, so an
+            # account laid by an earlier build gets one now rather than staying shut.
+            if user is None:
+                user = User(username=username)
                 user.set_password(password)
-                if role == 'owner':
-                    user.is_staff = True
-                    user.is_superuser = True
-                user.save()
+            if not user.email:
+                user.email = f'{username}@news-24.today'
+            user.email_verified = True
+            user.is_staff = True
+            if role == 'owner':
+                user.is_superuser = True
+            user.save()
             Seat.objects.update_or_create(user=user, defaults={'role': role})
         AlertSetting.objects.get_or_create()
 

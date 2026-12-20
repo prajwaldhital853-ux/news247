@@ -1,7 +1,6 @@
 from datetime import datetime, timedelta
 import re
 
-from django.contrib.auth.models import User
 from django.db.models import Count, Q, Sum
 from django.utils import timezone
 from django.utils.dateparse import parse_date
@@ -10,11 +9,11 @@ from rest_framework import serializers
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
-from rest_framework_simplejwt.views import TokenObtainPairView
 
 from advertising.models import AdSlot
 from alerts.models import AlertSetting, QueuedAlert
 from analytics.models import Hit
+from apps.adminpanel.models import StaffAccount
 from letter.models import Subscriber
 from pages.models import ContactMessage
 from publishing.models import EditLock, Note, Version
@@ -25,7 +24,7 @@ from .clean import clean_body
 from .models import AuditLog, Seat
 from .notices import mark as mark_notices
 from .notices import tray as bell_tray
-from .serializers import DeskTokenSerializer, SeatSerializer
+from .serializers import SeatSerializer
 
 # An average news read, the number the counted minute is built on (1.1).
 WORDS_PER_MIN = 225
@@ -63,10 +62,6 @@ def role_of(user):
 
 def audit(actor, action, target):
     AuditLog.objects.create(actor=actor, action=action, target=target)
-
-
-class DeskTokenView(TokenObtainPairView):
-    serializer_class = DeskTokenSerializer
 
 
 @api_view(['GET'])
@@ -1007,9 +1002,11 @@ def seat_edit(request, seat_id):
     if 'role' in request.data and request.data['role'] in dict(Seat.ROLE_CHOICES):
         seat.role = request.data['role']
         seat.save()
+        StaffAccount.objects.filter(user=seat.user).update(role=seat.role)
     if 'active' in request.data:
         seat.user.is_active = bool(request.data['active'])
         seat.user.save(update_fields=['is_active'])
+        StaffAccount.objects.filter(user=seat.user).update(is_enabled=seat.user.is_active)
     if request.data.get('password'):
         seat.user.set_password(request.data['password'])
         seat.user.save()

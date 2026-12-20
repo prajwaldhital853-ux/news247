@@ -1,10 +1,20 @@
 import type { NextConfig } from "next";
 
+/* The desk signs in with cookies, and a cookie only travels to the origin that set
+   it, so the console's calls are proxied through this origin instead of pointing
+   straight at the API host. Reader traffic is public and keeps using the absolute
+   NEXT_PUBLIC_API_URL. */
+const API_ORIGIN =
+  process.env.NEWS247_API_ORIGIN || process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+
 const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
   devIndicators: false,
+  // Next strips the trailing slash off a proxied /api path before the rewrite runs,
+  // and the API puts it back with a redirect that arrives as a GET with no body.
+  skipTrailingSlashRedirect: true,
   turbopack: {
     rules: {
       "*.css": {
@@ -12,6 +22,12 @@ const nextConfig: NextConfig = {
         as: "*.css",
       },
     },
+  },
+  async rewrites() {
+    return [
+      { source: "/api/:path*", destination: `${API_ORIGIN}/api/:path*` },
+      { source: "/media/:path*", destination: `${API_ORIGIN}/media/:path*` },
+    ];
   },
 };
 

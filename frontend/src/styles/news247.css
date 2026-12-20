@@ -1649,8 +1649,153 @@ svg.donut { width: 132px; height: 132px; flex: none; }
 .dlogin-hint { margin: 12px 0 0; color: #6b7280; font-size: 11.6px; line-height: 1.45; }
 .dlogin-hint b { color: #101114; }
 
+/* The steps around the card: the sentences the door says back, the waits it counts,
+   the QR it draws and the ten codes it hands out once. */
+.dlogin-ok, .dlogin-warn {
+  margin: 10px 0; padding: 9px 11px; border-radius: 9px; font-size: 12.5px;
+}
+.dlogin-ok { background: rgba(21, 122, 74, .09); color: #14653f; }
+.dlogin-warn { background: rgba(182, 55, 64, .07); color: #8a2a31; }
+.dlogin-note { margin: 12px 0 0; color: #6b7280; font-size: 11.6px; line-height: 1.5; }
+.dlogin-links {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 6px 12px; margin-top: 10px;
+}
+.dlogin-card .link {
+  padding: 0; border: 0; background: none;
+  color: #b63740; font-family: inherit; font-size: 12.4px; font-weight: 600;
+  text-decoration: underline; text-underline-offset: 2px; cursor: pointer;
+}
+.dlogin-card .link:hover { color: #972b33; }
+.dlogin-card .link[disabled] { color: #9aa1ac; cursor: not-allowed; text-decoration: none; }
+.dlogin-dim { color: #9aa1ac; font-size: 11.4px; }
+.dlogin-turnstile { display: grid; justify-content: start; margin: 12px 0 2px; }
+.dlogin-wait { display: grid; gap: 10px; padding: 6px 0; }
+.dlogin-wait span {
+  height: 14px; border-radius: 6px;
+  background: linear-gradient(90deg, #eef0f3 0%, #e1e5ea 40%, #eef0f3 80%);
+  background-size: 220% 100%;
+  animation: dlogin-shine 1.2s linear infinite;
+}
+.dlogin-wait span:nth-child(2) { width: 72%; }
+.dlogin-wait span:nth-child(3) { width: 44%; }
+@keyframes dlogin-shine { from { background-position: 130% 0; } to { background-position: -130% 0; } }
+.dlogin-qr { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start; margin: 14px 0 4px; }
+.qr-img { width: 150px; height: 150px; border: 1px solid #dde1e6; border-radius: 10px; background: #fff; }
+.qr-empty {
+  display: grid; place-items: center; padding: 10px;
+  color: #6b7280; font-size: 11.6px; text-align: center;
+}
+.qr-manual { display: grid; gap: 6px; color: #6b7280; font-size: 11.8px; }
+.qr-manual code {
+  padding: 6px 8px; border-radius: 6px; background: #f2f4f7; color: #101114;
+  font-size: 12px; letter-spacing: .06em; word-break: break-all;
+}
+.qr-manual dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; margin: 4px 0 0; }
+.qr-manual dt { color: #9aa1ac; }
+.qr-manual dd { margin: 0; color: #3a4154; }
+.dlogin-codes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin: 14px 0; }
+.dlogin-codes code {
+  padding: 7px 9px; border: 1px solid #dde1e6; border-radius: 7px; background: #f8f9fb;
+  color: #101114; font-size: 12.4px; letter-spacing: .04em;
+}
+.dlogin-codes-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.dlogin-codes-actions .btn { width: auto; margin-top: 0; }
+
 @media (max-width: 820px) {
   .dlogin { grid-template-columns: minmax(0, 1fr); }
   .dlogin-brand { min-height: 170px; padding: 26px 24px; }
   .dlogin-foot { max-width: 46ch; }
 }
+
+/* ---- the roster: seats, screens and the ask that signs them (6, 7) ---- */
+
+.daccess-head {
+  display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between;
+  gap: 12px;
+}
+.daccess-head .hint { max-width: 74ch; margin: 0; }
+.daccess-head .btn { width: auto; margin: 0; }
+.daccess td.dim { color: var(--muted); }
+.daccess-id {
+  background: none; border: 0; padding: 0; font: inherit; color: var(--ink);
+  font-weight: 600; cursor: pointer; text-align: start;
+}
+.daccess-id:hover { color: var(--accent); text-decoration: underline; }
+.daccess-flags { display: flex; flex-wrap: wrap; gap: 5px; }
+.daccess-band {
+  margin: 0; padding: 10px 12px; border: 1px solid var(--line);
+  border-left: 3px solid var(--muted); font-size: 13px; background: var(--surface);
+}
+.daccess-ok { border-left-color: #147a4a; color: #14653f; }
+.daccess-bad { border-left-color: var(--accent); color: var(--accent); }
+.daccess-danger { color: var(--accent); border-color: var(--accent); }
+.daccess-danger:hover { background: var(--accent); color: #fff; border-color: var(--accent); }
+.daccess-screens { margin-top: 16px; }
+.daccess-screens-head { display: grid; gap: 4px; margin-bottom: 10px; }
+.daccess-screens-head p { max-width: 78ch; }
+
+/* The sentence a verb shows before it acts. Nothing writes from the row above it. */
+.dask {
+  grid-column: 1 / -1; display: grid; gap: 8px; width: 100%; max-width: 62ch;
+  border: 1px solid var(--line); border-left: 3px solid var(--accent);
+  background: var(--surface); padding: 12px;
+}
+.dask-title { margin: 0; font-weight: 700; font-size: 14px; }
+.dask-body { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
+.dask-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.dask-acts .btn { width: auto; margin: 0; }
+
+.dseat { display: grid; gap: 18px; }
+.dseat-side, .dseat-keys { display: grid; gap: 12px; align-content: start; }
+.dseat-side .btn { width: auto; justify-self: start; }
+.dseat-side .field { margin-bottom: 6px; }
+.dseat-erase {
+  display: grid; gap: 10px; margin-top: 8px; padding-top: 14px;
+  border-top: 1px dashed var(--line);
+}
+.dseat-erase h3 { margin: 0; }
+.dseat-erase .btn { width: auto; justify-self: start; }
+@media (min-width: 900px) {
+  .dseat-side .btn { justify-self: stretch; }
+}
+
+.dpicker { display: grid; gap: 12px; }
+.dpicker-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.dpicker-count { margin: 0; font-size: 13px; color: var(--muted); }
+.dpicker-body { display: grid; gap: 14px; }
+.dpicker-group { border: 1px solid var(--line); padding: 12px; }
+.dpicker-head {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px;
+  padding-bottom: 8px; border-bottom: 1px solid var(--line);
+}
+.dpicker-head b { font-size: 13px; letter-spacing: .04em; text-transform: uppercase; }
+.dpicker-head .hint { flex: 1 1 32ch; }
+.dpicker-num { font-size: 12px; color: var(--muted); margin-inline-start: auto; }
+.dpicker-num:empty { display: none; }
+.dscreen {
+  display: flex; align-items: center; gap: 10px; padding: 9px 0;
+  border-bottom: 1px solid var(--line); cursor: pointer;
+}
+.dscreen:last-child { border-bottom: 0; }
+.dscreen span { font-size: 14px; }
+.dscreen-box { margin: 0; }
+.dscreen-tag { font-size: 11.5px; color: var(--muted); font-style: normal; }
+
+.dkey-groups { display: grid; gap: 14px; }
+.dkey-group { display: grid; gap: 7px; }
+.dkey-label { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+.dkey-list { display: flex; flex-wrap: wrap; gap: 7px; }
+.dkey {
+  display: inline-flex; align-items: center; gap: 7px; padding: 7px 11px;
+  border: 1px solid var(--line); background: var(--paper); color: var(--ink);
+  font: inherit; font-size: 13px; cursor: pointer;
+}
+.dkey em { font-style: normal; font-size: 11px; color: var(--muted); }
+.dkey:hover { border-color: var(--ink); }
+.dkey.is-allow { border-color: #147a4a; color: #14653f; background: rgba(20, 122, 74, .07); }
+.dkey.is-allow em { color: #14653f; }
+.dkey.is-deny { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.dkey.is-deny em { color: var(--accent); }
+.dkey-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.dkey-actions .btn { width: auto; margin: 0; }
