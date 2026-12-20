@@ -38,5 +38,7 @@ urlpatterns = [
     path('readers/<int:reader_id>/', views.reader_edit),
     path('inbox/', views.inbox),
     path('inbox/<int:msg_id>/', views.inbox_edit),
+    path('bell/', views.bell),
+    path('bell/read/', views.bell_read),
     path('activity/', views.activity),
 ]

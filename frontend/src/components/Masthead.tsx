@@ -5,19 +5,19 @@ import { usePathname } from 'next/navigation';
 import { useEdition } from './Edition';
 import { LANGS } from '@/lib/i18n';
 
-const LINKS: [string, string][] = [
+/* Kept off the tab row on purpose: these are desk doors, not sections a reader browses. */
+export const EXTRA: [string, string][] = [
+  ['/write', 'Write for us'],
+  ['/advertise', 'Advertise'],
+];
+
+export const LINKS: [string, string][] = [
   ['/', 'Home'],
   ['/stories', 'All stories'],
   ['/opinions', 'Opinion'],
   ['/archive', 'Archive'],
   ['/saved', 'Saved'],
   ['/about', 'About'],
-];
-
-/* Kept off the tab row on purpose: these are desk doors, not sections a reader browses. */
-const EXTRA: [string, string][] = [
-  ['/write', 'Write for us'],
-  ['/advertise', 'Advertise'],
 ];
 
 /* Only these three pages run a river, so only they have an index to open. */
@@ -63,16 +63,6 @@ function Logo() {
 function NavList({ ui, pathname }: { ui: Ui; pathname: string | null }) {
   return (
     <>
-      {RIVER_PATHS.has(pathname || '') && (
-        <button
-          className="menu-door"
-          type="button"
-          aria-controls="riverDrawer"
-          onClick={() => window.dispatchEvent(new CustomEvent('news247:drawer'))}
-        >
-          <span data-ne="खण्डहरू">{ui('Sections')}</span>
-        </button>
-      )}
       {LINKS.map(([href, label]) => {
         const on = pathname === href;
         return (
@@ -101,6 +91,24 @@ function PlainLinks() {
   return <NavList ui={ui} pathname={null} />;
 }
 
+/* The index door stands left of the mark in the top bar. It still opens only on the
+   three pages that run a river, so it stays behind the Suspense line with the links. */
+function SectionsDoor() {
+  const { ui } = useEdition();
+  const pathname = usePathname();
+  if (!RIVER_PATHS.has(pathname || '')) return null;
+  return (
+    <button
+      className="menu-door"
+      type="button"
+      aria-controls="riverDrawer"
+      onClick={() => window.dispatchEvent(new CustomEvent('news247:drawer'))}
+    >
+      <span data-ne="खण्डहरू">{ui('Sections')}</span>
+    </button>
+  );
+}
+
 export function Masthead() {
   const { lang, ui, setLang, theme, setTheme, toast, pairLinks } = useEdition();
   const [open, setOpen] = useState(false);
@@ -108,6 +116,9 @@ export function Masthead() {
   return (
     <div className="masthead">
       <div className="wrap masthead-in">
+        <Suspense fallback={null}>
+          <SectionsDoor />
+        </Suspense>
         <a className="mark" href="/" aria-label="News247 home"><Logo /></a>
         <form className="quicksearch" action="/search" role="search">
           <input type="search" name="q" aria-label={ui('Search')} placeholder={ui('Search articles, authors, subjects')} />

@@ -147,7 +147,7 @@ export function Aside({ archiveHref = '/archive' }: { archiveHref?: string }) {
   };
 
   return (
-    <aside className="aside aside--tail">
+    <aside className="aside">
       <div className="panel">
         <h4>{ui('Opinion this week')}</h4>
         <ul className="list">

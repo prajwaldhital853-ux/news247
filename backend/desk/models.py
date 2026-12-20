@@ -34,3 +34,29 @@ class AuditLog(models.Model):
 
     def __str__(self):
         return f'{self.action} {self.target}'
+
+
+class Notice(models.Model):
+    """One line on the desk's notification bell (5). The key ties the line to the row it
+    watches, so a piece opened on its own screen clears here too and the same wait is
+    never filed twice. Read is per seat: an editor looking at a letter is not the same
+    as the owner having read it."""
+
+    KIND_CHOICES = [
+        ('review', 'Waiting on an editor'),
+        ('scheduled', 'On the clock'),
+        ('inbox', 'A reader letter'),
+        ('alerts', 'Alert on the bench'),
+    ]
+    kind = models.CharField(max_length=12, choices=KIND_CHOICES)
+    key = models.CharField(max_length=40, unique=True)
+    text = models.CharField(max_length=200)
+    route = models.CharField(max_length=20)
+    at = models.DateTimeField()
+    read_by = models.ManyToManyField(User, blank=True, related_name='seen_notices')
+
+    class Meta:
+        ordering = ['-at']
+
+    def __str__(self):
+        return f'{self.kind}: {self.text}'

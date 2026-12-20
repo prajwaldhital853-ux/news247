@@ -23,6 +23,8 @@ from stories.serializers import pair_rows, piece_status
 from stories.views import clock_in
 from .clean import clean_body
 from .models import AuditLog, Seat
+from .notices import mark as mark_notices
+from .notices import tray as bell_tray
 from .serializers import DeskTokenSerializer, SeatSerializer
 
 # An average news read, the number the counted minute is built on (1.1).
@@ -859,6 +861,22 @@ def inbox_edit(request, msg_id):
     msg.save()
     audit(request.user, 'message_close' if msg.handled else 'message_open', msg.email)
     return Response({'ok': True, 'handled': msg.handled})
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def bell(request):
+    """What the top-right bell carries: every wait on the desk, newest first (5)."""
+    return Response(bell_tray(request.user))
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def bell_read(request):
+    """Opening a notice clears it for this seat alone, whether it was opened from the
+    bell or on the screen that answers it (5)."""
+    mark_notices(request.user, request.data)
+    return Response(bell_tray(request.user))
 
 
 @api_view(['GET'])

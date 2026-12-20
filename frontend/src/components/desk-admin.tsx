@@ -119,7 +119,7 @@ function Offline() {
 }
 
 function when(iso: string): string {
-  if (!iso) return '—';
+  if (!iso) return 'Not set';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
   return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}, ${String(d.getHours()).padStart(2, '0')}:${String(
@@ -232,7 +232,7 @@ export function TodayPane({
               {log.slice(0, 6).map((r) => (
                 <li key={r.id}>
                   <span>
-                    {r.action.replace(/_/g, ' ')} — {r.target}
+                    {r.action.replace(/_/g, ' ')}: {r.target}
                   </span>
                   <span className="hint">
                     {r.actor} · {when(r.at)}
@@ -429,7 +429,7 @@ export function LibraryPane({
 
   const rows = data?.items || [];
   const standing = (p: DeskPiece) => p.status || (p.published ? 'published' : p.scheduled_at ? 'scheduled' : 'draft');
-  /* The standing calls — publish, feature — are an editor's (5). */
+  /* The standing calls, publish and feature, are an editor's (5). */
   const canFeature = PUBLISHING_ROLES.indexOf(role) !== -1;
 
   return (
@@ -798,7 +798,7 @@ export function SectionsPane({ token }: { token: string | null }) {
           {rows.map((r) => (
             <tr key={r.id}>
               <td>{r.label}</td>
-              <td>{r.label_ne || '—'}</td>
+              <td>{r.label_ne || 'Not set'}</td>
               <td>
                 <code>{r.key}</code>
               </td>
@@ -1102,7 +1102,7 @@ export function AlertQueue({ token, tick }: { token: string | null; tick: number
             <li key={a.id}>
               <span>
                 <strong>{a.title}</strong>
-                {a.body ? ` — ${a.body}` : ''}
+                {a.body ? `: ${a.body}` : ''}
               </span>
               <span className="hint">
                 {a.kind} · {when(a.at)} · opens {a.url || 'the home page'}

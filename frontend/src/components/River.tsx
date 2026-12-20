@@ -5,6 +5,7 @@ import { useEdition } from './Edition';
 import { AdCreative, Piece, RiverResponse, apiUrl } from '@/lib/config';
 import { HOME_TAGS } from '@/lib/i18n';
 import { Card, Feature, NativeAd } from './pieces';
+import { EXTRA, LINKS } from './Masthead';
 
 const RIVER_PAGE_SIZE = 4;
 const RIVER_LIMIT = 24;
@@ -292,12 +293,19 @@ export function River({
         {showSubs && subs.map((s) => (
           <button
             key={s}
-            className={`door door--sub${active === `sub:${s}` ? ' is-on' : ''}`}
+            className={`door${active === `sub:${s}` ? ' is-on' : ''}`}
             type="button"
             onClick={() => { switchTag(`sub:${s}`); setDrawerOpen(false); }}
           >
             <span>{ui(s)}</span>
           </button>
+        ))}
+        {/* The rest of the paper, same size as the sections, so the index reads as one
+            list instead of a short one with a tail of smaller words (11). */}
+        {[...LINKS, ...EXTRA].map(([href, label]) => (
+          <a key={href} className="door" href={href} onClick={() => setDrawerOpen(false)}>
+            <span>{ui(label)}</span>
+          </a>
         ))}
       </div>
     </>

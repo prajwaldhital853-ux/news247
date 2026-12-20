@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 
 /* The desk's text surface (round H). A contentEditable field under a toolbar of the
-   marks a story actually uses — headings, emphasis, colour, lists, links, images,
+   marks a story actually uses: headings, emphasis, colour, lists, links, images,
    quotes, code. Every button runs a real command against the live selection; the HTML
    it writes is cleaned again on the way into the database (desk/clean.py). */
 
@@ -141,7 +141,7 @@ export function RichEditor({ html, onHtml }: Props) {
     const sel = window.getSelection();
     if (!el) return;
     const text = sel ? sel.toString() : '';
-    const url = window.prompt('Link address — https://… or /article/…');
+    const url = window.prompt('Link address: https://… or /article/…');
     if (!url) return;
     el.focus();
     try {
@@ -154,7 +154,7 @@ export function RichEditor({ html, onHtml }: Props) {
   const addImage = () => {
     const el = field.current;
     if (!el) return;
-    const url = window.prompt('Image address — https://… or /img/…');
+    const url = window.prompt('Image address: https://… or /img/…');
     if (!url) return;
     const alt = window.prompt('Say what the photograph shows (readers who cannot see it hear this)') || '';
     el.focus();

@@ -5,7 +5,7 @@ import { deskApi } from '@/lib/config';
 import { useEdition } from './Edition';
 
 /* The owner's dashboard (round G). Every chart reads the /api/desk/analytics/ report,
-   which is computed off the live tables at request time — nothing here is sampled,
+   which is computed off the live tables at request time. Nothing here is sampled,
    cached or invented, so a chart is only as true as the database behind it. */
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -173,7 +173,7 @@ function Flow({ days }: { days: DayRow[] }) {
       <p className="flow-readout" role="status">
         {hv ? (
           <>
-            <b>{dayLabel(hv.day)}</b> — {hv.reads.toLocaleString()} reads · {hv.published} published ·{' '}
+            <b>{dayLabel(hv.day)}</b>: {hv.reads.toLocaleString()} reads · {hv.published} published ·{' '}
             {hv.readers} new readers · {hv.mail} letters in
           </>
         ) : (
@@ -342,7 +342,7 @@ function Delta({ a, b }: { a: number; b: number }) {
   const pct = b === 0 ? null : Math.round((Math.abs(a - b) / b) * 100);
   return (
     <span className={`delta ${up ? 'delta--up' : 'delta--down'}`}>
-      {up ? '▲' : '▼'} {pct === null ? (up ? 'new' : '—') : `${pct}%`}
+      {up ? '▲' : '▼'} {pct === null ? 'new' : `${pct}%`}
     </span>
   );
 }
@@ -588,7 +588,7 @@ export function DashboardPane({
         <div>
           <h2>The dashboard</h2>
           <p className="sub">
-            Every number is read off the live tables the moment this page opens — the river&apos;s output, the reads,
+            Every number is read off the live tables the moment this page opens: the river&apos;s output, the reads,
             the letter and the mail, against each other.
           </p>
         </div>

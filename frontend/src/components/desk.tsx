@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { deskApi, imgSrc, pieceHref, PUBLISHING_ROLES } from '@/lib/config';
 import { useEdition } from './Edition';
 import { ActivityPane, AlertQueue, InboxPane, LibraryPane, ReadersPane, SectionsPane, TodayPane } from './desk-admin';
@@ -178,7 +178,43 @@ const ICONS: Record<string, React.ReactNode> = {
   search: ico(<><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></>),
   go: ico(<><path d="M5 12h12" /><path d="M12 6l6 6-6 6" /></>),
   logout: ico(<><path d="M15 4h3a2 2 0 012 2v12a2 2 0 01-2 2h-3" /><path d="M10 8l-4 4 4 4" /><path d="M6 12h9" /></>),
+  bell: ico(<><path d="M6 9a6 6 0 0112 0c0 4 1.4 5.4 2 6H4c.6-.6 2-2 2-6z" /><path d="M10 19a2 2 0 004 0" /></>),
 };
+
+/* The bell (5): every wait on the desk folds into one tray, and the per-screen counts
+   off the same list paint the drawer badges, so both counters move together. */
+type BellItem = { id: number; kind: string; text: string; route: string; at: string };
+type BellTray = { items: BellItem[]; unread: number; routes: Record<string, number> };
+const EMPTY_BELL: BellTray = { items: [], unread: 0, routes: {} };
+
+function trayOf(items: BellItem[]): BellTray {
+  const routes: Record<string, number> = {};
+  for (const it of items) routes[it.route] = (routes[it.route] || 0) + 1;
+  return { items, unread: items.length, routes };
+}
+
+function ago(at: string): string {
+  const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(at)) / 60000));
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return `${Math.floor(hours / 24)}d ago`;
+}
+
+const KIND_LABEL: Record<string, string> = {
+  review: 'Review',
+  scheduled: 'Scheduled',
+  inbox: 'Letter',
+  alerts: 'Alert',
+};
+
+const MOCK_NOTICES: BellItem[] = [
+  { id: -1, kind: 'review', text: 'Kathmandu keeps paying for water it never receives is filed for review.', route: 'dashboard', at: new Date(Date.now() - 4 * 60000).toISOString() },
+  { id: -2, kind: 'scheduled', text: 'Parliament passes the local finance calendar is on the clock for 20 Dec 07:30.', route: 'scheduled', at: new Date(Date.now() - 52 * 60000).toISOString() },
+  { id: -3, kind: 'inbox', text: 'R. Karki: photo credit on the flood gallery', route: 'inbox', at: new Date(Date.now() - 3 * 3600000).toISOString() },
+  { id: -4, kind: 'alerts', text: 'Alert on the bench: Monsoon relief appeal', route: 'alerts', at: new Date(Date.now() - 26 * 3600000).toISOString() },
+];
 
 const SUBJECTS = ['Politics', 'Economics', 'International', 'Society', 'Sports'];
 /* The quick marks a desk puts above a headline, and the datelines it files from (1.1). */
@@ -475,7 +511,10 @@ export function Desk() {
   const [mode, setMode] = useState<'all' | 'news' | 'article'>('all');
   /* The bar's query: it narrows the drawer to the screen the seat names. */
   const [jump, setJump] = useState('');
-  const [badges, setBadges] = useState<{ scheduled?: number; inbox?: number }>({});
+  /* The bell (5): one tray of every wait on the desk. */
+  const [bell, setBell] = useState<BellTray>(EMPTY_BELL);
+  const [bellOpen, setBellOpen] = useState(false);
+  const trayRef = useRef<HTMLDivElement | null>(null);
 
   /* sign-in */
   const [user, setUser] = useState('');
@@ -526,6 +565,90 @@ export function Desk() {
   useEffect(() => {
     setImgOk(true);
   }, [c.img]);
+  /* The screen the composer was opened from, so its back button has somewhere real to go. */
+  const [returnTab, setReturnTab] = useState<TabName>('library');
+
+  const releasePiece = async () => {
+    if (editing != null && token) {
+      try {
+        await deskApi(token, `/api/desk/pieces/${editing}/lock/`, { method: 'DELETE' });
+      } catch {
+        /* the lock lapses on its own; the seat is still leaving */
+      }
+    }
+    setEditing(null);
+    setReviewing(false);
+    setLockedBy('');
+    setNotes([]);
+    setNoteDraft('');
+    setComposerNote('');
+  };
+
+  /* The composer holds the bench open, so leaving it is a decision: the seat goes back
+     to the screen that opened it and the lock goes with them (1.1). */
+  const closeComposer = async () => {
+    await releasePiece();
+    setTab(returnTab);
+  };
+
+  /* The composer remembers the screen that opened it, so its back button has somewhere
+     real to go. */
+  const goTab = (t: TabName) => {
+    if (t === 'new' && tab !== 'new') setReturnTab(tab);
+    setTab(t);
+  };
+
+  /* Opening a notice clears it here and on the drawer badge in the same breath: both
+     read one list, so a row opened from the tray or walked into on its screen moves
+     both counters together (5). */
+  const markRead = useCallback(async (body: { id?: number; route?: string; all?: boolean }) => {
+    setBell((prev) => trayOf(prev.items.filter((it) =>
+      body.all ? false : body.id != null ? it.id !== body.id : it.route !== body.route)));
+    if (auth !== 'in' || !token) return;
+    try {
+      const res = await deskApi(token, '/api/desk/bell/read/', { method: 'POST', body: JSON.stringify(body) });
+      if (res.ok) {
+        const data: { items?: BellItem[] } = await res.json();
+        setBell(trayOf(data.items || []));
+      }
+    } catch {
+      /* the notice is still on the screen it came from, which is the point of it */
+    }
+  }, [auth, token]);
+
+  /* Walking into a screen is the same answer as opening the bell about it: a seat
+     already reading the queue has read what was waiting there (5). */
+  useEffect(() => {
+    if (auth !== 'in' && auth !== 'demo') return;
+    if (!(bell.routes[tab] > 0)) return;
+    void markRead({ route: tab });
+  }, [auth, tab, bell.routes, markRead]);
+
+  useEffect(() => {
+    if (!bellOpen) return undefined;
+    const away = (event: MouseEvent) => {
+      if (trayRef.current && !trayRef.current.contains(event.target as Node)) setBellOpen(false);
+    };
+    const key = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setBellOpen(false);
+    };
+    document.addEventListener('mousedown', away);
+    document.addEventListener('keydown', key);
+    return () => {
+      document.removeEventListener('mousedown', away);
+      document.removeEventListener('keydown', key);
+    };
+  }, [bellOpen]);
+
+  /* A row clicked in the tray is read the moment it is clicked, and it walks the seat
+     to the screen that answers it, where this seat holds the door (5). */
+  const openNotice = (item: BellItem) => {
+    void markRead({ id: item.id });
+    setBellOpen(false);
+    const route = item.route as TabName;
+    if (PERMS[role].indexOf(route) !== -1) goTab(route);
+  };
+
   /* The library hands a live piece back to the composer with its id, so a save writes
      over that piece instead of filing a second one beside it. */
   const [editing, setEditing] = useState<number | null>(null);
@@ -566,7 +689,19 @@ export function Desk() {
 
   /* ------------------------------------------------------------- loading */
 
+  const loadBell = useCallback(async (tok: string) => {
+    try {
+      const res = await deskApi(tok, '/api/desk/bell/');
+      if (!res.ok) throw new Error('bell');
+      const data: { items?: BellItem[] } = await res.json();
+      setBell(trayOf(data.items || []));
+    } catch {
+      /* a seat whose window just ended has bigger things to read than a bell error */
+    }
+  }, []);
+
   const loadDemoPanes = useCallback(() => {
+    setBell(trayOf(MOCK_NOTICES.map((n) => ({ ...n }))));
     setQueueRows(MOCK_QUEUE.map((r) => ({ ...r })));
     setDraftRows([]);
     setQueueSrc('mock');
@@ -591,14 +726,12 @@ export function Desk() {
       setQueueRows(scheduled);
       setDraftRows(drafts);
       setQueueSrc('api');
-      setBadges((b) => ({ ...b, scheduled: scheduled.length || undefined }));
       const head = scheduled[0] || drafts[0];
       if (head && head.id > 0) firstPiece = { id: head.id, title: head.title };
     } catch {
       setQueueRows(MOCK_QUEUE.map((r) => ({ ...r })));
       setDraftRows([]);
       setQueueSrc('mock');
-      setBadges((b) => ({ ...b, scheduled: undefined }));
     }
 
     try {
@@ -635,16 +768,9 @@ export function Desk() {
       setAlertsSrc('mock');
     }
 
-    /* The inbox count is a door badge: a rightsholder expects a quick answer, so the
-       open count is on the drawer before anyone clicks in. */
-    try {
-      const res = await deskApi(tok, '/api/desk/inbox/?state=open');
-      if (!res.ok) throw new Error('inbox');
-      const data: { open?: number } = await res.json();
-      setBadges((b) => ({ ...b, inbox: data.open || undefined }));
-    } catch {
-      setBadges((b) => ({ ...b, inbox: undefined }));
-    }
+    /* The bell carries the door badges too: its per-screen counts are what the drawer
+       numbers read, so opening a notice moves both counters together (5). */
+    await loadBell(tok);
 
     /* History hangs off a piece. The queue names the pieces the desk holds, so the
        first one carries the version table; without it the demo rows stand in. */
@@ -668,7 +794,7 @@ export function Desk() {
     }
     setHistory({ piece: MOCK_HISTORY_PIECE, id: null, rows: MOCK_VERSIONS.map((v) => ({ ...v })), src: 'mock' });
     setRestored([]);
-  }, []);
+  }, [loadBell]);
 
   /* --------------------------------------------------------------- mount */
 
@@ -772,7 +898,8 @@ export function Desk() {
     setMe(null);
     setRole('owner');
     setTab('today');
-    setBadges({});
+    setBell(EMPTY_BELL);
+    setBellOpen(false);
     setAuth('out');
     toast('Signed out of the desk.');
   };
@@ -943,6 +1070,7 @@ export function Desk() {
     } else {
       setNotes([]);
     }
+    setReturnTab(tab === 'new' ? 'library' : tab);
     setTab('new');
     toast('Opened in the composer. Saving writes over this piece instead of filing a new one.');
   };
@@ -1448,7 +1576,7 @@ export function Desk() {
                   className={`dleaf${tab === node.tab ? ' is-on' : ''}${ok ? '' : ' is-locked'}`}
                   disabled={!ok}
                   title={ok ? undefined : LOCKED_TITLE}
-                  onClick={() => node.tab && setTab(node.tab)}
+                  onClick={() => node.tab && goTab(node.tab)}
                 >
                   <span className="dleaf-ic">{ICONS[node.tab]}</span>
                   <span>{node.label}</span>
@@ -1467,12 +1595,11 @@ export function Desk() {
                       className={`dleaf${tab === leaf.tab ? ' is-on' : ''}${ok ? '' : ' is-locked'}`}
                       disabled={!ok}
                       title={ok ? undefined : LOCKED_TITLE}
-                      onClick={() => setTab(leaf.tab)}
+                      onClick={() => goTab(leaf.tab)}
                     >
                       <span className="dleaf-ic">{ICONS[leaf.tab]}</span>
                       <span>{leaf.label}</span>
-                      {leaf.tab === 'scheduled' && !!badges.scheduled && <em>{badges.scheduled}</em>}
-                      {leaf.tab === 'inbox' && !!badges.inbox && <em>{badges.inbox}</em>}
+                      {bell.routes[leaf.tab] > 0 && <em>{bell.routes[leaf.tab] > 99 ? '99+' : bell.routes[leaf.tab]}</em>}
                     </button>
                   );
                 })}
@@ -1516,6 +1643,9 @@ export function Desk() {
               onChange={(e) => setJump(e.target.value)}
               placeholder="Jump to a screen"
               aria-label="Jump to a screen"
+              type="search"
+              name="deskJump"
+              autoComplete="off"
             />
           </label>
           <div className="desk-top-r">
@@ -1533,10 +1663,14 @@ export function Desk() {
                 </button>
               ))}
             </div>
+            {/* Role switching is off: the seat signed into decides the desk, for every
+                seat including the owner. The row stays as the seat's own mark. */}
             <select
               className="select desk-rolesel"
-              aria-label="Preview this desk as"
+              aria-label="Seat role"
               value={role}
+              disabled
+              title="Role switching is off. The seat you signed in with decides what you see."
               onChange={(e) => setRole(e.target.value as Role)}
             >
               <option value="owner">{SEAT_LABEL.owner}</option>
@@ -1546,6 +1680,51 @@ export function Desk() {
                 </option>
               ))}
             </select>
+            <div className="bell" ref={trayRef}>
+              <button
+                type="button"
+                className={`icon-btn${bell.unread > 0 ? ' armed' : ''}`}
+                aria-label={bell.unread > 0 ? `${bell.unread} unread notices` : 'No unread notices'}
+                aria-expanded={bellOpen}
+                onClick={() => {
+                  const next = !bellOpen;
+                  setBellOpen(next);
+                  if (next && auth === 'in' && token) void loadBell(token);
+                }}
+              >
+                {ICONS.bell}
+                {bell.unread > 0 && <span className="bell-count">{bell.unread > 99 ? '99+' : bell.unread}</span>}
+              </button>
+              {bellOpen && (
+                <div className="bell-tray" role="dialog" aria-label="Notices for this seat">
+                  <div className="bell-tray-head">
+                    <b>What arrived</b>
+                    {bell.unread > 0 && (
+                      <button type="button" className="bell-link" onClick={() => void markRead({ all: true })}>
+                        Mark all read
+                      </button>
+                    )}
+                  </div>
+                  {bell.items.length === 0 ? (
+                    <p className="bell-empty">
+                      Nothing is waiting. A piece filed for review, a piece on the clock, a reader&apos;s letter or an alert on the bench lands here.
+                    </p>
+                  ) : (
+                    <ul className="bell-list">
+                      {bell.items.map((item) => (
+                        <li key={item.id}>
+                          <button type="button" className={`bell-item kind-${item.kind}`} onClick={() => openNotice(item)}>
+                            <span className="bell-item-kind">{KIND_LABEL[item.kind] || item.kind}</span>
+                            <span className="bell-item-text">{item.text}</span>
+                            <span className="bell-item-ago">{ago(item.at)}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </header>
 
@@ -1569,37 +1748,37 @@ export function Desk() {
 
           {/* dashboard */}
           <section className="pane tabpane" id="pane-dashboard" hidden={tab !== 'dashboard'}>
-            <DashboardPane token={token} onNew={() => setTab('new')} onOpenPiece={(id) => void openById(id)} />
+            <DashboardPane token={token} onNew={() => goTab('new')} onOpenPiece={(id) => void openById(id)} />
           </section>
 
           {/* today */}
           <section className="pane tabpane" id="pane-today" hidden={tab !== 'today'}>
-            <TodayPane token={token} onOpen={(t) => setTab(t as TabName)} onEdit={editPiece} />
+            <TodayPane token={token} onOpen={(t) => goTab(t as TabName)} onEdit={editPiece} />
           </section>
 
           {/* compose */}
           <section className="pane tabpane" id="pane-new" hidden={tab !== 'new'}>
-            {editing != null && (
-              <div className="desk-editing">
-                <span>
-                  The composer holds piece #{editing}. Saving writes over that piece; the river keeps its place until
-                  you do.
-                </span>
+            <div className="desk-editing">
+              <button type="button" className="btn btn--ghost btn--sm" onClick={closeComposer}>
+                ← Back
+              </button>
+              <span>
+                {editing != null
+                  ? `The composer holds piece #${editing}. Saving writes over that piece; the river keeps its place until you do.`
+                  : 'Filing a new piece. Nothing leaves the desk until you say so.'}
+              </span>
+              {editing != null && (
                 <button
                   type="button"
                   className="btn btn--ghost btn--sm"
                   onClick={() => {
-                    setEditing(null);
-                    setReviewing(false);
-                    setLockedBy('');
-                    setNotes([]);
-                    setNoteDraft('');
+                    void releasePiece();
                   }}
                 >
                   File a new piece instead
                 </button>
-              </div>
-            )}
+              )}
+            </div>
             {editing != null && lockedBy && lockedBy !== (me?.name || '') && (
               <div className="desk-editing">
                 <span>{lockedBy} is editing this piece.</span>
@@ -1699,7 +1878,7 @@ export function Desk() {
                       <strong>Feature at the top</strong>
                       <br />
                       <span className="hint">
-                        Leads its list — the Opinion page, its beat, the river — until the desk takes it off (2).
+                        Leads its list: the Opinion page, its beat, the river, until the desk takes it off (2).
                       </span>
                     </span>
                   </label>
@@ -1853,7 +2032,7 @@ export function Desk() {
                         className="input"
                         id="cUrl"
                         value={c.url}
-                        placeholder="Leave blank — the desk builds it from the headline"
+                        placeholder="Leave blank; the desk builds it from the headline"
                         onChange={(e) => up('url', e.target.value)}
                       />
                     </div>
@@ -2010,7 +2189,7 @@ export function Desk() {
                     <span>
                       <strong>No ads on this piece</strong>
                       <br />
-                      <span className="hint">Every paid placement stays off its page — for an obituary, a correction, anything the desk would not sell beside.</span>
+                      <span className="hint">Every paid placement stays off its page, for an obituary, a correction, anything the desk would not sell beside.</span>
                     </span>
                   </label>
                 </div>
@@ -2510,27 +2689,40 @@ export function Desk() {
                   <label className="label" htmlFor="seatEmail">
                     Email they sign in with
                   </label>
-                  <input
-                    className="input"
-                    id="seatEmail"
-                    type="email"
-                    value={seatEmail}
-                    onChange={(e) => setSeatEmail(e.target.value)}
-                    placeholder="The address the invite goes to"
-                  />
+                  {/* The seats screen renders its own fields: a password input alive on
+                      every screen is what makes the browser read the desk as a sign-in
+                      form and offer to save words the seat never typed (2). */}
+                  {tab === 'editors' && (
+                    <input
+                      className="input"
+                      id="seatEmail"
+                      type="email"
+                      name="seatEmail"
+                      autoComplete="off"
+                      value={seatEmail}
+                      onChange={(e) => setSeatEmail(e.target.value)}
+                      placeholder="The address the invite goes to"
+                    />
+                  )}
                 </div>
                 <div className="field">
                   <label className="label" htmlFor="seatPass">
                     Initial password
                   </label>
-                  <input
-                    className="input"
-                    id="seatPass"
-                    type="password"
-                    value={seatPass}
-                    onChange={(e) => setSeatPass(e.target.value)}
-                    placeholder="Changed at the first sign-in"
-                  />
+                  {tab === 'editors' && (
+                    <input
+                      className="input"
+                      id="seatPass"
+                      type="password"
+                      name="seatPass"
+                      /* new-password, not off: the browser keeps its own saved words out of
+                         this field and stops reading the page as a sign-in form (2). */
+                      autoComplete="new-password"
+                      value={seatPass}
+                      onChange={(e) => setSeatPass(e.target.value)}
+                      placeholder="Changed at the first sign-in"
+                    />
+                  )}
                 </div>
               </div>
               <p className="hint">
