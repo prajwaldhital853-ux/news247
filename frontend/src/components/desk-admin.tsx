@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { deskApi, PairRow } from '@/lib/config';
+import { deskApi, PairRow, PUBLISHING_ROLES } from '@/lib/config';
 import { useEdition } from './Edition';
 
 /* Every pane the desk owns beyond the prototype's six. Each one reads and writes the
@@ -382,6 +382,21 @@ export function LibraryPane({
     if (ok) setData((d) => (d ? { ...d, items: d.items.map((r) => (r.id === p.id ? { ...r, tags: next } : r)) } : d));
   };
 
+  const feature = async (p: DeskPiece) => {
+    const ok = await send(token, `/api/desk/pieces/${p.id}/`, 'PATCH', { featured: !p.featured });
+    toast(
+      ok
+        ? p.featured
+          ? 'Taken off the top. The list keeps its own order.'
+          : 'Featured. It leads its list until the desk says otherwise.'
+        : 'The desk API refused that.'
+    );
+    if (ok)
+      setData((d) =>
+        d ? { ...d, items: d.items.map((r) => (r.id === p.id ? { ...r, featured: !p.featured } : r)) } : d
+      );
+  };
+
   const drop = async (p: DeskPiece) => {
     const ok = await send(token, `/api/desk/pieces/${p.id}/`, 'DELETE');
     toast(ok ? 'In the trash. It keeps its address and its history until it is purged.' : 'Only an owner may pull a piece off the floor.');
@@ -414,6 +429,8 @@ export function LibraryPane({
 
   const rows = data?.items || [];
   const standing = (p: DeskPiece) => p.status || (p.published ? 'published' : p.scheduled_at ? 'scheduled' : 'draft');
+  /* The standing calls — publish, feature — are an editor's (5). */
+  const canFeature = PUBLISHING_ROLES.indexOf(role) !== -1;
 
   return (
     <>
@@ -649,7 +666,22 @@ export function LibraryPane({
                       <button className="btn btn--ghost btn--sm" type="button" onClick={() => ring(p)}>
                         {(p.tags || []).indexOf('breaking') === -1 ? 'Ring' : 'Unring'}
                       </button>
-                      <button className="btn btn--ghost btn--sm" type="button" onClick={() => flip(p)}>
+                      <button
+                        className="btn btn--ghost btn--sm"
+                        type="button"
+                        disabled={!canFeature}
+                        title={canFeature ? undefined : 'An editor decides what leads the list.'}
+                        onClick={() => feature(p)}
+                      >
+                        {p.featured ? 'Unfeature' : 'Feature'}
+                      </button>
+                      <button
+                        className="btn btn--ghost btn--sm"
+                        type="button"
+                        disabled={!canFeature}
+                        title={canFeature ? undefined : 'Reporters file; an editor publishes.'}
+                        onClick={() => flip(p)}
+                      >
                         {p.published ? 'Pull' : 'Publish'}
                       </button>
                       <button

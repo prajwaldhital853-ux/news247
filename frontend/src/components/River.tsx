@@ -182,7 +182,10 @@ export function River({
     return () => io.disconnect();
   }, [fill]);
 
-  const showLiveLead = active !== 'all' && lead !== null;
+  /* A filter always paints the desk's pick over the page's own front story. On the
+     default view only a page with a front-story slot takes it: an opinion editor who
+     features an article means the top of the Opinion page, not the top of a chip. */
+  const showLiveLead = lead !== null && (active !== 'all' || authoredLead !== undefined);
   const adAt = 4;
   const endVisible = exhausted || (shown.length > 0 && !hasMore) || shown.length >= RIVER_LIMIT;
   const moreVisible = !auto && !endVisible && shown.length > 0;

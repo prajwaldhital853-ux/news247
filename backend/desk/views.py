@@ -14,10 +14,11 @@ from rest_framework_simplejwt.views import TokenObtainPairView
 
 from advertising.models import AdSlot
 from alerts.models import AlertSetting, QueuedAlert
+from analytics.models import Hit
 from letter.models import Subscriber
 from pages.models import ContactMessage
 from publishing.models import EditLock, Note, Version
-from stories.models import Piece, Section
+from stories.models import Piece, Section, with_tag
 from stories.serializers import pair_rows, piece_status
 from stories.views import clock_in
 from .clean import clean_body
@@ -143,7 +144,7 @@ def library(request):
     elif state == 'archive':
         qs = qs.filter(rank__gte=90)
     elif state == 'breaking':
-        qs = qs.filter(tags__contains='breaking')
+        qs = with_tag(qs, 'breaking')
     elif state == 'sponsored':
         qs = qs.filter(sponsored=True)
     elif state == 'featured':
@@ -179,7 +180,7 @@ def library(request):
                               submitted_at__isnull=False).count(),
         'archived': live.filter(archived=True).count(),
         'archive': live.filter(rank__gte=90).count(),
-        'breaking': live.filter(tags__contains='breaking').count(),
+        'breaking': with_tag(live, 'breaking').count(),
         'sponsored': live.filter(sponsored=True).count(),
         'featured': live.filter(featured=True).count(),
         'trash': Piece.objects.filter(deleted_at__isnull=False).count(),
@@ -244,7 +245,10 @@ def piece_create(request):
                'title', 'dek', 'title_card', 'title_ne', 'dek_ne', 'kicker', 'author',
                'place', 'lang', 'mins', 'mins_locked', 'img', 'alt', 'credit', 'body',
                'rank', 'featured', 'trending', 'in_letter', 'ads_every', 'no_ads']
-    fields = {k: request.data[k] for k in allowed if k in request.data}
+    # What leads the list is an editor's call: a filing seat cannot hand itself the mark (5).
+    def holds(k):
+        return may_publish(role) or k not in ('featured', 'trending')
+    fields = {k: request.data[k] for k in allowed if k in request.data and holds(k)}
     if 'body' in fields:
         fields['body'] = clean_body(fields['body'])
     fields.setdefault('author', request.user.get_username())
@@ -318,6 +322,9 @@ def piece_edit(request, piece_id):
                'title_card', 'title_ne', 'dek_ne', 'kicker', 'author', 'place', 'lang',
                'mins', 'mins_locked', 'img', 'alt', 'credit', 'body', 'in_letter',
                'rank', 'featured', 'trending', 'ads_every', 'no_ads']
+    # The same line as at filing: only a publishing seat moves the top-of-list marks (5).
+    if not may_publish(role):
+        allowed = [k for k in allowed if k not in ('featured', 'trending')]
     for k in allowed:
         if k in request.data:
             value = clean_body(request.data[k]) if k == 'body' else request.data[k]
@@ -437,6 +444,11 @@ def piece_bulk(request):
     ids = request.data.get('ids') or []
     owner_only = {'trash', 'restore', 'purge'}
     if action in owner_only and role != 'owner':
+        return Response({'detail': 'Your role cannot do that to these pieces.'}, status=403)
+    # The standing calls — what publishes, what the clock carries, what leads the list —
+    # belong to an editor. A filing seat files (5).
+    editors_only = {'publish', 'unpublish', 'schedule', 'feature', 'unfeature', 'trend', 'untrend'}
+    if action in editors_only and not may_publish(role):
         return Response({'detail': 'Your role cannot do that to these pieces.'}, status=403)
     done = 0
     for piece in Piece.objects.filter(pk__in=ids):
@@ -864,16 +876,18 @@ def activity(request):
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def analytics(request):
-    """The owner's dashboard. Every number is read off the live tables at the moment
+    """The desk's dashboard. Every number is read off the live tables at the moment
     it is asked for, so the dashboard is a report on the site, never a mock-up."""
-    if role_of(request.user) != 'owner':
+    role = role_of(request.user)
+    # A filing seat writes for the desk; it does not read the house's numbers (5).
+    if not role or role in ('reporter', 'contributor'):
         return Response({'detail': 'Your role cannot open this desk.'}, status=403)
 
     today = timezone.localdate()
     since30 = today - timedelta(days=29)
     week_start = today - timedelta(days=6)
     last_start = today - timedelta(days=13)
-    pieces = Piece.objects.all()
+    pieces = Piece.objects.filter(deleted_at__isnull=True)
 
     def day_counts(qs, field, start):
         counts = {}
@@ -884,11 +898,14 @@ def analytics(request):
     pub_days = day_counts(Piece.objects.filter(published=True), 'published_at', since30)
     reader_days = day_counts(Subscriber.objects.all(), 'created_at', since30)
     mail_days = day_counts(ContactMessage.objects.all(), 'created_at', since30)
+    # The reads a day drew, off the hit log rather than off the running counter (14).
+    hit_days = day_counts(Hit.objects.all(), 'at', since30)
     by_day = [
         {'day': (since30 + timedelta(days=i)).isoformat(),
          'published': pub_days.get(since30 + timedelta(days=i), 0),
          'readers': reader_days.get(since30 + timedelta(days=i), 0),
-         'mail': mail_days.get(since30 + timedelta(days=i), 0)}
+         'mail': mail_days.get(since30 + timedelta(days=i), 0),
+         'reads': hit_days.get(since30 + timedelta(days=i), 0)}
         for i in range(30)
     ]
 
@@ -911,22 +928,44 @@ def analytics(request):
            for p in pieces.filter(views__gt=0).order_by('-views')[:10]]
     live = pieces.filter(published=True)
 
+    # Where the reads came from and what they were read on (14), off the hit log.
+    hits30 = Hit.objects.filter(at__date__gte=since30)
+    by_source = [{'label': r['source'], 'n': r['n']}
+                 for r in hits30.values('source').annotate(n=Count('id')).order_by('-n')[:8]]
+    by_device = [{'label': r['device'], 'n': r['n']}
+                 for r in hits30.values('device').annotate(n=Count('id')).order_by('-n')]
+    by_author = [{'label': r['author'] or 'Unfiled', 'n': r['n'], 'reads': r['reads'] or 0}
+                 for r in pieces.values('author').annotate(n=Count('id'),
+                                                           reads=Sum('views')).order_by('-reads')[:8]]
+    # The work an editor still owes (1): filed for review, not yet given a word.
+    waiting = pieces.filter(published=False, submitted_at__isnull=False).order_by('-submitted_at')
+    reviews = [{'id': p.pk, 'title': p.title, 'author': p.author, 'kind': p.kind,
+                'at': p.submitted_at.isoformat()} for p in waiting[:6]]
+
     return Response({
         'totals': {
             'live': live.count(),
             'drafts': pieces.filter(published=False, published_at__isnull=True).count(),
             'scheduled': pieces.filter(published=False, published_at__isnull=False).count(),
+            'pending': waiting.count(),
             'reads': pieces.aggregate(s=Sum('views'))['s'] or 0,
+            'todayReads': Hit.objects.filter(at__date=today).count(),
+            'monthReads': hits30.count(),
+            'trash': Piece.objects.filter(deleted_at__isnull=False).count(),
             'readers': Subscriber.objects.count(),
             'confirmed': Subscriber.objects.filter(confirmed=True).count(),
             'mailOpen': ContactMessage.objects.filter(handled=False).count(),
-            'breaking': live.filter(tags__contains='breaking').count(),
+            'breaking': with_tag(live, 'breaking').count(),
             'alerts': QueuedAlert.objects.filter(sent=False).count(),
         },
         'byDay': by_day,
         'week': {'this': week(week_start, today), 'last': week(last_start, week_start - timedelta(days=1))},
         'byKind': by_kind,
         'bySubject': by_subject,
+        'bySource': by_source,
+        'byDevice': by_device,
+        'byAuthor': by_author,
+        'reviews': reviews,
         'topPieces': top,
         'recent': [{'actor': r.actor.get_username() if r.actor else 'system',
                     'action': r.action, 'target': r.target, 'at': r.at.isoformat()}

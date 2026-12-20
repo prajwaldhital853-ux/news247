@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { deskApi, imgSrc, pieceHref } from '@/lib/config';
+import { deskApi, imgSrc, pieceHref, PUBLISHING_ROLES } from '@/lib/config';
 import { useEdition } from './Edition';
 import { ActivityPane, AlertQueue, InboxPane, LibraryPane, ReadersPane, SectionsPane, TodayPane } from './desk-admin';
 import { DashboardPane } from './desk-analytics';
@@ -49,9 +49,6 @@ const ROLE_NOTES: Record<Role, string> = {
   opinion: 'Opinion editor: publishes articles and features them on the Opinion page. News is not this seat.',
   news: 'News editor: publishes news items and schedules them. Articles are not this seat.',
 };
-
-/* Who may press publish: the editors' call, never a reporter's (5). */
-const PUBLISHING_ROLES: Role[] = ['owner', 'editor', 'opinion', 'news'];
 
 /* The seats the owner can hand out, by the value the API stores. */
 const SEAT_ROLES: [string, string][] = [
@@ -790,6 +787,9 @@ export function Desk() {
   /* The go button that reaches readers is an editor's call; a filing seat keeps to
      drafts and the review queue (5). */
   const goLive = c.publish !== 'draft' && PUBLISHING_ROLES.indexOf(role) === -1;
+  /* Featuring is the same editorial call: an opinion editor puts their pick at the head
+     of the list, a filing seat does not (5, client note). */
+  const canFeature = PUBLISHING_ROLES.indexOf(role) !== -1;
 
   /* applyRole() also snapped the open desk and the publication line to what the seat
      allows. That adjustment is made against the previous role during render, the way
@@ -945,6 +945,22 @@ export function Desk() {
     }
     setTab('new');
     toast('Opened in the composer. Saving writes over this piece instead of filing a new one.');
+  };
+
+  /* The dashboard's review list carries an id, not a row, so the piece is fetched the
+     way the library fetches it before handing it to the composer (1). */
+  const openById = async (id: number) => {
+    if (auth !== 'in' || !token) {
+      toast('Sign in to the desk to open that piece.');
+      return;
+    }
+    try {
+      const res = await deskApi(token, `/api/desk/pieces/${id}/`);
+      if (!res.ok) throw new Error('open');
+      editPiece((await res.json()) as DeskPiece);
+    } catch {
+      toast('The desk API would not hand that piece over.');
+    }
   };
 
   const submitComposer = async (mode: 'draft' | 'now' | 'later') => {
@@ -1553,7 +1569,7 @@ export function Desk() {
 
           {/* dashboard */}
           <section className="pane tabpane" id="pane-dashboard" hidden={tab !== 'dashboard'}>
-            <DashboardPane token={token} />
+            <DashboardPane token={token} onNew={() => setTab('new')} onOpenPiece={(id) => void openById(id)} />
           </section>
 
           {/* today */}
@@ -1671,24 +1687,28 @@ export function Desk() {
                       <span className="hint">Sits at the very top of the home river while it is live.</span>
                     </span>
                   </label>
-                  <label className="switch-row">
+                  <label className="switch-row" title={canFeature ? undefined : 'An editor features a piece; a filing seat files it.'}>
                     <input
                       className="switch"
                       type="checkbox"
                       checked={c.featured}
+                      disabled={!canFeature}
                       onChange={(e) => up('featured', e.target.checked)}
                     />
                     <span>
-                      <strong>Featured</strong>
+                      <strong>Feature at the top</strong>
                       <br />
-                      <span className="hint">Offered among the reads the desk has chosen (2).</span>
+                      <span className="hint">
+                        Leads its list — the Opinion page, its beat, the river — until the desk takes it off (2).
+                      </span>
                     </span>
                   </label>
-                  <label className="switch-row">
+                  <label className="switch-row" title={canFeature ? undefined : 'An editor marks what trends.'}>
                     <input
                       className="switch"
                       type="checkbox"
                       checked={c.trending}
+                      disabled={!canFeature}
                       onChange={(e) => up('trending', e.target.checked)}
                     />
                     <span>

@@ -13,6 +13,10 @@ export async function deskApi(token: string | null, path: string, init: RequestI
   return fetch(apiUrl(path), { ...init, headers });
 }
 
+/* Who may press publish, and so who may feature a piece at the head of a list (5).
+   Both halves of the desk read this one list: the composer and the library row. */
+export const PUBLISHING_ROLES = ['owner', 'editor', 'opinion', 'news'];
+
 export interface Piece {
   kind: 'article' | 'news';
   slug: string;

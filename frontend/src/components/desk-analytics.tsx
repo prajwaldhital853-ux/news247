@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { deskApi } from '@/lib/config';
+import { useEdition } from './Edition';
 
 /* The owner's dashboard (round G). Every chart reads the /api/desk/analytics/ report,
    which is computed off the live tables at request time — nothing here is sampled,
@@ -14,6 +15,7 @@ interface DayRow {
   published: number;
   readers: number;
   mail: number;
+  reads: number;
 }
 interface KindRow {
   kind: string;
@@ -45,12 +47,28 @@ interface ActRow {
   target: string;
   at: string;
 }
+interface LabelRow {
+  label: string;
+  n: number;
+  reads?: number;
+}
+interface ReviewRow {
+  id: number;
+  title: string;
+  author: string;
+  kind: string;
+  at: string;
+}
 interface AnalyticsData {
   totals: {
     live: number;
     drafts: number;
     scheduled: number;
+    pending: number;
     reads: number;
+    todayReads: number;
+    monthReads: number;
+    trash: number;
     readers: number;
     confirmed: number;
     mailOpen: number;
@@ -61,6 +79,10 @@ interface AnalyticsData {
   week: { this: WeekRow; last: WeekRow };
   byKind: KindRow[];
   bySubject: SubjectRow[];
+  bySource: LabelRow[];
+  byDevice: LabelRow[];
+  byAuthor: LabelRow[];
+  reviews: ReviewRow[];
   topPieces: TopRow[];
   recent: ActRow[];
 }
@@ -133,11 +155,11 @@ function Flow({ days }: { days: DayRow[] }) {
   const B = 26;
   const iw = W - L - R;
   const ih = H - T - B;
-  const max = Math.max(1, ...days.map((d) => Math.max(d.published, d.readers)));
+  const max = Math.max(1, ...days.map((d) => Math.max(d.published, d.readers, d.reads)));
   const step = iw / (days.length - 1);
   const x = (i: number) => L + i * step;
   const y = (v: number) => T + ih * (1 - v / max);
-  const pts = (key: 'published' | 'readers') =>
+  const pts = (key: 'published' | 'readers' | 'reads') =>
     days.map((d, i) => `${x(i).toFixed(1)},${y(d[key]).toFixed(1)}`).join(' L ');
   const areaPath = `M ${x(0)},${(T + ih).toFixed(1)} L ${pts('published')} L ${x(days.length - 1)},${(T + ih).toFixed(1)} Z`;
   const hv = hover != null ? days[hover] : null;
@@ -151,7 +173,8 @@ function Flow({ days }: { days: DayRow[] }) {
       <p className="flow-readout" role="status">
         {hv ? (
           <>
-            <b>{dayLabel(hv.day)}</b> — {hv.published} published · {hv.readers} new readers · {hv.mail} letters in
+            <b>{dayLabel(hv.day)}</b> — {hv.reads.toLocaleString()} reads · {hv.published} published ·{' '}
+            {hv.readers} new readers · {hv.mail} letters in
           </>
         ) : (
           'Run the pointer across the chart for any day.'
@@ -163,7 +186,7 @@ function Flow({ days }: { days: DayRow[] }) {
         onMouseMove={move}
         onMouseLeave={() => setHover(null)}
         role="img"
-        aria-label="Pieces published and new letter readers over the last 30 days"
+        aria-label="Reads, pieces published and new letter readers over the last 30 days"
       >
         {[0, Math.round(max / 2), max].map((t) => (
           <g key={t}>
@@ -189,17 +212,26 @@ function Flow({ days }: { days: DayRow[] }) {
         <path d={areaPath} className="flow-area" />
         <path d={`M ${pts('published')}`} className="flow-line flow-line--pub" pathLength={1} />
         <path d={`M ${pts('readers')}`} className="flow-line flow-line--readers" pathLength={1} />
+        <path d={`M ${pts('reads')}`} className="flow-line flow-line--reads" pathLength={1} />
         {hv && hover != null && (
           <g>
             <line x1={x(hover)} x2={x(hover)} y1={T} y2={T + ih} className="flow-guide" />
             <circle cx={x(hover)} cy={y(hv.published)} r="3.5" className="flow-dot flow-dot--pub" />
             <circle cx={x(hover)} cy={y(hv.readers)} r="3.5" className="flow-dot flow-dot--readers" />
+            <circle cx={x(hover)} cy={y(hv.reads)} r="3.5" className="flow-dot flow-dot--reads" />
           </g>
         )}
       </svg>
       <p className="flow-legend">
-        <span className="lg lg--pub">Pieces published</span>
-        <span className="lg lg--readers">New letter readers</span>
+        <span className="lg lg--pub">
+          <i /> Pieces published
+        </span>
+        <span className="lg lg--reads">
+          <i /> Reads
+        </span>
+        <span className="lg lg--readers">
+          <i /> New letter readers
+        </span>
       </p>
     </div>
   );
@@ -380,12 +412,127 @@ function Recent({ rows }: { rows: ActRow[] }) {
   );
 }
 
+/* ------------------------------------------------------------------ reports */
+
+/* Where the reads came from, named (14). The same bar rail the top pieces use, so a
+   source and a piece read as one kind of number. */
+function Rank({ items, empty }: { items: LabelRow[]; empty: string }) {
+  const on = useRise();
+  const max = Math.max(1, ...items.map((i) => i.n));
+  if (items.length === 0) return <p className="hint">{empty}</p>;
+  return (
+    <ol className="dash-bars">
+      {items.map((r, i) => (
+        <li key={r.label}>
+          <span className="dash-rank">{i + 1}</span>
+          <span className="dash-bar-body">
+            <span className="dash-bar-title">{r.label}</span>
+            <span className="dash-bar-track">
+              <span
+                className="dash-bar-fill"
+                style={{ width: on ? `${Math.max(2, (r.n / max) * 100)}%` : '0%', transitionDelay: `${i * 70}ms` }}
+              />
+            </span>
+          </span>
+          <span className="dash-bar-val">{r.n.toLocaleString()}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/* Whose byline carries reads (14): pieces filed, reads gathered, the average between. */
+function Authors({ items }: { items: LabelRow[] }) {
+  if (items.length === 0) return <p className="hint">No bylines on the file yet.</p>;
+  return (
+    <table className="table">
+      <thead>
+        <tr>
+          <th>Byline</th>
+          <th className="ta-r">Pieces</th>
+          <th className="ta-r">Reads</th>
+          <th className="ta-r">Per piece</th>
+        </tr>
+      </thead>
+      <tbody>
+        {items.map((a) => (
+          <tr key={a.label}>
+            <td>{a.label}</td>
+            <td className="ta-r">{a.n}</td>
+            <td className="ta-r">{(a.reads || 0).toLocaleString()}</td>
+            <td className="ta-r">{a.n ? Math.round((a.reads || 0) / a.n).toLocaleString() : 0}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+/* The work an editor owes (1): filed for review, oldest word first. */
+function Reviews({ rows, onOpen }: { rows: ReviewRow[]; onOpen: (id: number) => void }) {
+  if (rows.length === 0) return <p className="hint">Nothing is waiting on an editor&apos;s word.</p>;
+  return (
+    <ul className="dash-reviews">
+      {rows.map((r) => (
+        <li key={r.id}>
+          <button type="button" className="li-btn" onClick={() => onOpen(r.id)}>
+            <span className="dash-bar-title">{r.title}</span>
+            <span className="hint">
+              {r.author} · {r.kind === 'news' ? 'News' : 'Opinion'} · filed {fmtWhen(r.at)}
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const REPORTS: [string, string][] = [
+  ['pieces', 'Pieces'],
+  ['traffic', 'Reads by day'],
+  ['sources', 'Sources'],
+  ['devices', 'Devices'],
+  ['authors', 'Authors'],
+  ['beats', 'Beats'],
+];
+
+/* A bearer token cannot ride on a link, so the file is fetched and handed to the
+   browser as a blob (14). */
+async function downloadCsv(token: string, kind: string): Promise<boolean> {
+  try {
+    const res = await deskApi(token, `/api/analytics/report/${kind}.csv`);
+    if (!res.ok) return false;
+    const text = await res.text();
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `news247-${kind}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /* ------------------------------------------------------------------ pane */
 
-export function DashboardPane({ token }: { token: string | null }) {
+export function DashboardPane({
+  token,
+  onNew,
+  onOpenPiece,
+}: {
+  token: string | null;
+  onNew?: () => void;
+  onOpenPiece?: (id: number) => void;
+}) {
+  const { toast } = useEdition();
   const [data, setData] = useState<AnalyticsData | null>(null);
   const [miss, setMiss] = useState(false);
   const [tick, setTick] = useState(0);
+  const [filing, setFiling] = useState('');
 
   useEffect(() => {
     if (!token) return;
@@ -417,13 +564,23 @@ export function DashboardPane({ token }: { token: string | null }) {
   const news = data.byKind.find((k) => k.kind === 'news');
   const article = data.byKind.find((k) => k.kind !== 'news');
   const kpis: [string, number, string][] = [
+    ['Reads today', t.todayReads, `${t.monthReads.toLocaleString()} in 30 days`],
     ['Live pieces', t.live, 'on the river now'],
+    ['In review', t.pending, 'filed, waiting on an editor'],
     ['Total reads', t.reads, 'every piece, live or not'],
+    ['On the clock', t.scheduled, `${t.drafts} drafts beside them`],
     ['Letter readers', t.readers, `${t.confirmed} confirmed`],
     ['Open mail', t.mailOpen, 'waiting on the desk'],
-    ['On the clock', t.scheduled, `${t.drafts} drafts beside them`],
-    ['Breaking live', t.breaking, `${t.alerts} alerts queued`],
+    ['Breaking live', t.breaking, `${t.alerts} alerts queued · ${t.trash} in the trash`],
   ];
+
+  const grab = async (kind: string) => {
+    if (!token) return;
+    setFiling(kind);
+    const ok = await downloadCsv(token, kind);
+    setFiling('');
+    toast(ok ? `news247-${kind}.csv is in your downloads.` : 'The desk API refused that report.');
+  };
 
   return (
     <>
@@ -435,9 +592,16 @@ export function DashboardPane({ token }: { token: string | null }) {
             the letter and the mail, against each other.
           </p>
         </div>
-        <button className="btn btn--ghost btn--sm" type="button" onClick={() => setTick((n) => n + 1)}>
-          Read again
-        </button>
+        <div className="actions">
+          <button className="btn btn--ghost btn--sm" type="button" onClick={() => setTick((n) => n + 1)}>
+            Read again
+          </button>
+          {onNew && (
+            <button className="btn btn--go btn--sm" type="button" onClick={onNew}>
+              New article
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="dash-grid">
@@ -487,6 +651,47 @@ export function DashboardPane({ token }: { token: string | null }) {
         <div className="block dash-block span-4">
           <h3>On the desk just now</h3>
           <Recent rows={data.recent} />
+        </div>
+
+        <div className="block dash-block span-2">
+          <h3>Traffic sources</h3>
+          <Rank
+            items={data.bySource}
+            empty="No reads logged since the hit table went up. Sources fill as readers arrive."
+          />
+        </div>
+
+        <div className="block dash-block span-2">
+          <h3>Read on</h3>
+          <Rank items={data.byDevice} empty="No device split logged yet." />
+        </div>
+
+        <div className="block dash-block span-2">
+          <h3>Waiting on an editor</h3>
+          <Reviews rows={data.reviews} onOpen={(id) => onOpenPiece && onOpenPiece(id)} />
+        </div>
+
+        <div className="block dash-block span-4">
+          <h3>Author performance</h3>
+          <Authors items={data.byAuthor} />
+        </div>
+
+        <div className="block dash-block span-2">
+          <h3>Reports</h3>
+          <p className="hint">The same tables as files. Traffic covers the last 30 days unless the desk asks otherwise.</p>
+          <div className="dash-reports">
+            {REPORTS.map(([kind, label]) => (
+              <button
+                className="btn btn--ghost btn--sm"
+                type="button"
+                key={kind}
+                disabled={filing !== ''}
+                onClick={() => void grab(kind)}
+              >
+                {filing === kind ? 'Writing…' : label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
     </>

@@ -1,4 +1,4 @@
-from django.db import models
+from django.db import connection, models
 
 
 class Piece(models.Model):
@@ -92,6 +92,14 @@ class Piece(models.Model):
 
     def __str__(self):
         return f'{self.kind}:{self.slug}'
+
+
+def with_tag(qs, name):
+    """A piece wears a tag when its JSON list holds it. Postgres answers that with a
+    containment operator; sqlite has none, so the mark is read off the stored text."""
+    if connection.vendor == 'postgresql':
+        return qs.filter(tags__contains=[name])
+    return qs.filter(tags__icontains=f'"{name}"')
 
 
 class Section(models.Model):

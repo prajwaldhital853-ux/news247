@@ -1323,17 +1323,20 @@ figcaption cite { font-style: normal; color: #85878d; }
   stroke-dasharray: 1; stroke-dashoffset: 1; animation: chart-draw 1.2s .25s cubic-bezier(.3, .6, .3, 1) forwards; }
 .flow-line--pub { stroke: #f0713c; }
 .flow-line--readers { stroke: #4062df; animation-delay: .45s; }
+.flow-line--reads { stroke: #101114; animation-delay: .65s; stroke-width: 1.75; }
 @keyframes chart-draw { to { stroke-dashoffset: 0; } }
 .flow-guide { stroke: rgba(28, 33, 48, .3); stroke-width: 1; stroke-dasharray: 3 3; }
 .flow-dot { stroke: #fff; stroke-width: 1.5; }
 .flow-dot--pub { fill: #f0713c; }
 .flow-dot--readers { fill: #4062df; }
+.flow-dot--reads { fill: #101114; }
 .flow-readout { margin: 8px 0 0; font-size: 12.5px; color: var(--dk-muted); min-height: 16px; }
 .flow-readout b { color: var(--dk-ink); font-weight: 600; }
 .flow-legend { display: flex; gap: 16px; margin: 6px 0 0; font-size: 12px; color: var(--dk-muted); }
 .flow-legend .lg { display: inline-flex; align-items: center; gap: 6px; }
 .flow-legend .lg i { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
 .flow-legend .lg--pub i { background: #f0713c; }
+.flow-legend .lg--reads i { background: #101114; }
 .flow-legend .lg--readers i { background: #4062df; }
 
 /* Top pieces: bars that grow into their share of reads. */
@@ -1348,6 +1351,14 @@ figcaption cite { font-style: normal; color: #85878d; }
   transition: width 1s cubic-bezier(.25, .7, .3, 1); }
 .dash-bar-fill--navy { background: var(--dk-accent); }
 .dash-bar-val { font-size: 12.5px; color: var(--dk-muted); font-variant-numeric: tabular-nums; }
+
+/* The review rail (1) and the export doors (14): both sit in the same column width as
+   the bar rails, so the grid stays honest at every breakpoint. */
+.dash-reviews { list-style: none; margin: 0; padding: 0; display: grid; }
+.dash-reviews li { border-top: 1px solid var(--dk-line); padding: 9px 0; display: grid; gap: 2px; }
+.dash-reviews li:first-child { border-top: 0; padding-top: 0; }
+.dash-reviews .hint { font-size: 11.5px; }
+.dash-reports { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 
 /* Kind split donut: segments sweep around the ring once. */
 .dash-donut { display: flex; align-items: center; gap: 16px; }

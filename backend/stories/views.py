@@ -3,7 +3,9 @@ from django.utils import timezone
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
-from .models import Piece, Section
+from analytics.services import log_hit
+
+from .models import Piece, Section, with_tag
 from .serializers import PieceDetailSerializer, PieceSerializer
 
 AFFAIRS_SUBJECTS = ['Politics', 'Economics', 'International', 'Society']
@@ -46,11 +48,12 @@ def clock_in():
 
 
 def ranked(filter_name, pool='all', scope='river'):
-    """The one ranking the rail reads from: breaking leads inside a filter (3.7),
-    otherwise the desk's rank order. Published pieces only. Rank 90 and above is
-    the archive shelf (3.11) — the prototype's river pools are ARTICLES.concat(NEWS),
-    never ARCHIVE, so shelf pieces stay out of every reader river; the archive page
-    asks with scope=all when it wants the whole floor."""
+    """The one ranking the rail reads from: the desk's featured pick leads inside a
+    filter (the opinion editor's discretion), breaking stands next, then the desk's
+    rank order. Published pieces only. Rank 90 and above is the archive shelf (3.11) —
+    the prototype's river pools are ARTICLES.concat(NEWS), never ARCHIVE, so shelf
+    pieces stay out of every reader river; the archive page asks with scope=all when it
+    wants the whole floor."""
     qs = Piece.objects.filter(published=True, deleted_at__isnull=True)
     if scope != 'all':
         qs = qs.exclude(rank__gte=90)
@@ -59,7 +62,7 @@ def ranked(filter_name, pool='all', scope='river'):
     elif pool == 'news':
         qs = qs.filter(kind=Piece.KIND_NEWS)
     if filter_name == 'breaking':
-        qs = qs.filter(tags__contains='breaking')
+        qs = with_tag(qs, 'breaking')
     elif filter_name == 'affairs':
         qs = qs.filter(subject__in=AFFAIRS_SUBJECTS)
     elif filter_name == 'news':
@@ -70,7 +73,7 @@ def ranked(filter_name, pool='all', scope='river'):
         qs = qs.filter(kind=Piece.KIND_NEWS, section=filter_name[4:])
     elif filter_name.startswith('cat:'):
         qs = qs.filter(subject=filter_name[4:])
-    return list(qs.order_by('rank', '-published_at'))
+    return list(qs.order_by('-featured', 'rank', '-published_at'))
 
 
 @api_view(['GET'])
@@ -82,15 +85,16 @@ def piece_list(request):
     page = max(1, int(request.GET.get('page', '1')))
     pieces = ranked(filter_name, pool, scope)
     # The prototype's paintLead picks the filter's first breaking piece before falling
-    # back to list[0], so a topic's main breaking news stands at the head of the page
-    # while the river below keeps the desk's rank order.
+    # back to list[0]. The desk's featured pick stands above that: an opinion editor who
+    # features an article means it, not a tag.
     lead = None
     if pieces:
         if filter_name == 'all':
             lead = pieces[0]
         else:
+            featured = [p for p in pieces if p.featured]
             breaking = [p for p in pieces if 'breaking' in (p.tags or [])]
-            lead = breaking[0] if breaking else pieces[0]
+            lead = featured[0] if featured else (breaking[0] if breaking else pieces[0])
     rest = [p for p in pieces if p is not lead]
     start = (page - 1) * RIVER_PAGE_SIZE
     items = rest[start:start + RIVER_PAGE_SIZE]
@@ -113,6 +117,9 @@ def piece_detail(request, slug):
     # rather than on a job nobody runs.
     Piece.objects.filter(pk=piece.pk).update(views=F('views') + 1)
     piece.views += 1
+    # The counter says how many; a report needs from where and on what (14), so the
+    # read leaves a row beside it.
+    log_hit(piece, request)
     return Response(PieceDetailSerializer(piece).data)
 
 

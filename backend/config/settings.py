@@ -34,6 +34,7 @@ INSTALLED_APPS = [
     'seo.apps.SeoConfig',
     'pages.apps.PagesConfig',
     'media.apps.MediaConfig',
+    'analytics.apps.AnalyticsConfig',
 ]
 
 MIDDLEWARE = [
