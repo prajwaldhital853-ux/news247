@@ -87,3 +87,49 @@ export interface Catalogue {
   groups: { id: string; label: string }[];
   permissions: PermissionEntry[];
 }
+
+/** One row of the log of every staff action (8.10). `actor` is null when the platform
+    wrote the row itself, and `by` is the same fact already put into words. */
+export interface AuditLine {
+  id: number;
+  actor: string | null;
+  by: string;
+  action: string;
+  family: string;
+  target: string;
+  detail: string;
+  created_at: string;
+}
+
+/** A family of actions with its count. `contract` marks the families this desk promises
+    to keep, so the screen can print their zeroes instead of leaving them out. */
+export interface AuditFacet {
+  id: string;
+  label: string;
+  n: number;
+  contract: boolean;
+}
+
+export interface AuditTotals {
+  entries: number;
+  people: number;
+  system: number;
+  newest: string | null;
+}
+
+/** One keyset page of the log, with the facets the screen filters itself by. */
+export interface AuditPage {
+  results: AuditLine[];
+  next_cursor: string | null;
+  has_more: boolean;
+  generated_at: string;
+  facets: {
+    families: AuditFacet[];
+    actors: { actor: string; n: number }[];
+    actions: { action: string; n: number }[];
+  };
+  summary: AuditTotals;
+  whole: AuditTotals;
+  filters: { actor: string; family: string; action: string; q: string; since: string; until: string };
+  contract: string[];
+}

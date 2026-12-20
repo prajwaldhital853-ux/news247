@@ -3,8 +3,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { deskApi, imgSrc, pieceHref, PUBLISHING_ROLES } from '@/lib/config';
 import { useEdition } from './Edition';
-import { ActivityPane, AlertQueue, InboxPane, LibraryPane, ReadersPane, SectionsPane, TodayPane } from './desk-admin';
+import { AlertQueue, InboxPane, LibraryPane, ReadersPane, SectionsPane, TodayPane } from './desk-admin';
 import { DashboardPane } from './desk-analytics';
+import { AuditPane } from './desk-audit';
 import { RichEditor } from './desk-editor';
 import DeskSignIn from './desk-signin';
 import { AccessPane } from './desk-access';
@@ -2955,7 +2956,7 @@ export function Desk() {
 
           {/* activity */}
           <section className="pane tabpane" id="pane-activity" hidden={tab !== 'activity'}>
-            <ActivityPane seated={auth === 'in'} />
+            <AuditPane seated={auth === 'in'} />
           </section>
           </>
         </main>

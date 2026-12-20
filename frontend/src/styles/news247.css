@@ -1162,11 +1162,18 @@ figcaption cite { font-style: normal; color: #85878d; }
 /* compose: the SS two-column create view */
 
 .desk-compose { display: grid; gap: 22px; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); align-items: start; }
-/* The writing card travels with the fields column like any other block and holds only
-   once its own end has come into view; the fields then scroll on alone. No inner
-   scroll, no idle pin. */
+/* The writing card is pinned where it stands from the first pixel of the scroll, and it
+   reads its own column when the body is taller than the screen: the fields on the left
+   are the only part that moves. The pin clears the 53px query bar that sticks above it, so
+   the first line of the card is never slid under that bar. Nothing of its own scrollbar is
+   painted. */
 @media (min-width: 1081px) {
-  .desk-compose > .desk-card--text { position: sticky; align-self: start; bottom: 22px; }
+  .desk-compose > .desk-card--text {
+    position: sticky; align-self: start; top: 62px;
+    max-height: calc(100vh - 78px);
+    overflow-y: auto; scrollbar-width: none; overscroll-behavior: contain;
+  }
+  .desk-compose > .desk-card--text::-webkit-scrollbar { display: none; }
 }
 .desk-card { display: grid; gap: 14px; padding: 18px 20px; border-radius: 6px; }
 .desk-flags { display: grid; gap: 2px; border: 1px solid var(--dk-line); border-radius: 6px; padding: 4px 14px; background: #fafbfc; }
@@ -1277,6 +1284,73 @@ figcaption cite { font-style: normal; color: #85878d; }
 }
 .desk-shell .btn--sm { padding: 4px 8px; font-size: 11.5px; }
 .desk-shell .btn[disabled] { opacity: .5; }
+
+/* audit log: the desk's one ledger, read only */
+
+.desk-shell .audit-head { display: flex; align-items: center; gap: 10px; }
+.desk-shell .audit-head h2 { margin: 0; font-family: inherit; font-size: 19px; font-weight: 650; letter-spacing: -.01em; }
+.desk-shell .audit-head .btn { margin-left: auto; }
+/* A read still on the wire keeps moving, so waiting reads differently from a stuck desk. */
+.desk-shell .audit-head .btn.is-spin { animation: audit-pulse 1.1s ease-in-out infinite; }
+@keyframes audit-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .5; } }
+
+.desk-shell .audit-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: -6px; }
+.desk-shell .audit-chips .tag {
+  padding: 4px 11px; font-size: 12px; color: #4b5563;
+  background: var(--dk-card); border-color: var(--dk-line);
+}
+.desk-shell .audit-chips .tag:hover { border-color: var(--dk-ink); color: var(--dk-ink); }
+.desk-shell .audit-chips .tag.is-on { background: var(--dk-navy); border-color: var(--dk-navy); color: #fff; }
+.desk-shell .audit-chips .tag b { margin-inline-start: 5px; font-weight: 600; opacity: .75; font-variant-numeric: tabular-nums; }
+
+/* The four filters live in one boxed bar, so the window reads as a single question
+   rather than four controls that happen to stand near each other. */
+.desk-shell .audit-bar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 8px 10px; border: 1px solid var(--dk-line); border-radius: 6px; background: var(--dk-card);
+}
+.desk-shell .audit-bar .input { flex: 1 1 220px; min-width: 200px; font-size: 12.2px; }
+.desk-shell .audit-bar .select { font-size: 12.2px; padding: 5px 8px; width: auto; }
+.desk-shell .audit-dates { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--dk-muted); }
+.desk-shell .audit-dates label { display: inline-flex; align-items: center; gap: 7px; }
+.desk-shell .audit-dates .input { flex: none; width: 116px; min-width: 0; padding: 5px 8px; }
+.desk-shell .audit-count { margin-left: auto; font-size: 12px; color: var(--dk-muted); }
+.desk-shell .audit-count b { color: var(--dk-ink); font-variant-numeric: tabular-nums; }
+
+.desk-shell .audit-bad { background: #fdf3f3; border-color: rgba(228, 1, 4, .3); border-left-width: 3px; color: #7d1a1c; }
+
+/* The one line above the rows: what this filter holds, and what the log holds in all. */
+.desk-shell .audit-totals {
+  display: flex; align-items: center; gap: 9px; flex-wrap: wrap; margin: 0;
+  font-size: 12.5px; color: var(--dk-muted);
+}
+.desk-shell .audit-totals b { color: var(--dk-ink); font-variant-numeric: tabular-nums; }
+.desk-shell .audit-totals .sep { flex: none; width: 3px; height: 3px; border-radius: 50%; background: #c3c9d1; }
+
+.desk-shell .audit-verb {
+  display: inline-block; padding: 2px 8px; border: 1px solid var(--dk-line); border-radius: 999px;
+  background: #f7f8fa; color: #4b5563;
+  font-size: 11.2px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase;
+}
+.desk-shell .audit-verb--harm { border-color: rgba(228, 1, 4, .3); background: rgba(228, 1, 4, .08); color: #a30103; }
+.desk-shell .audit-verb--well { border-color: rgba(0, 163, 108, .3); background: rgba(0, 163, 108, .12); color: #046b47; }
+.desk-shell .audit-family {
+  display: block; margin-top: 2px; font-style: normal; font-size: 10.8px;
+  letter-spacing: .04em; text-transform: uppercase; color: var(--dk-muted);
+}
+.desk-shell .audit-who { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.desk-shell .audit-who b { font-size: 12.8px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.desk-shell .audit-who em {
+  font-style: normal; font-size: 11.4px; color: var(--dk-muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.desk-shell .audit-note { display: block; max-width: 68ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.desk-shell .audit-more { display: flex; justify-content: flex-end; margin: 0; }
+@media (max-width: 780px) {
+  .desk-shell .audit-note { max-width: none; white-space: normal; overflow: visible; }
+  .desk-shell .audit-bar .input { flex: 1 1 100%; }
+  .desk-shell .audit-count { margin-left: 0; }
+}
 
 /* library date strip */
 

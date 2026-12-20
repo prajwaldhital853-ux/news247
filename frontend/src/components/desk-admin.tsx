@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { deskApi, PairRow, PUBLISHING_ROLES } from '@/lib/config';
 import { useEdition } from './Edition';
 
@@ -109,7 +109,7 @@ async function send(path: string, method: string, body?: unknown): Promise<boole
   }
 }
 
-function Offline() {
+export function Offline() {
   return (
     <div className="note" role="status">
       The desk API is unreachable, so this desk has no rows to show. Every control here writes to the site, so none of
@@ -1119,49 +1119,5 @@ export function AlertQueue({ seated, tick }: { seated: boolean; tick: number }) 
 
 /* ------------------------------------------------------------------ activity */
 
-export function ActivityPane({ seated }: { seated: boolean }) {
-  const [rows, setRows] = useState<Act[]>([]);
-  const seen = useRef(false);
-
-  useEffect(() => {
-    if (!seated || seen.current) return;
-    seen.current = true;
-    get<{ items: Act[] }>('/api/desk/activity/').then((d) => setRows(d?.items || []));
-  }, [seated]);
-
-  if (!seated) return <Offline />;
-
-  return (
-    <>
-      <h2>Who did what</h2>
-      <p className="sub">Every publish, pull, seat change and index edit, with the hand that did it (8.10).</p>
-      <table className="table">
-        <thead>
-          <tr>
-            <th>When</th>
-            <th>Seat</th>
-            <th>Act</th>
-            <th>Target</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.id}>
-              <td>{when(r.at)}</td>
-              <td>{r.actor}</td>
-              <td>{r.action.replace(/_/g, ' ')}</td>
-              <td>{r.target}</td>
-            </tr>
-          ))}
-          {rows.length === 0 && (
-            <tr>
-              <td colSpan={4}>
-                <p className="hint">The log is empty: nothing has been published from the desk yet.</p>
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </table>
-    </>
-  );
-}
+/* The log itself is the console's table, read by the audit screen in `desk-audit.tsx`:
+   one ledger, one screen, so a seat change and a pulled headline sit in the same list. */

@@ -13,7 +13,8 @@ from rest_framework.response import Response
 from advertising.models import AdSlot
 from alerts.models import AlertSetting, QueuedAlert
 from analytics.models import Hit
-from apps.adminpanel.models import StaffAccount
+from apps.adminpanel.journal import record
+from apps.adminpanel.models import AuditLog as Ledger, StaffAccount
 from letter.models import Subscriber
 from pages.models import ContactMessage
 from publishing.models import EditLock, Note, Version
@@ -21,7 +22,7 @@ from stories.models import Piece, Section, with_tag
 from stories.serializers import pair_rows, piece_status
 from stories.views import clock_in
 from .clean import clean_body
-from .models import AuditLog, Seat
+from .models import Seat
 from .notices import mark as mark_notices
 from .notices import tray as bell_tray
 from .serializers import SeatSerializer
@@ -60,8 +61,16 @@ def role_of(user):
     return seat.role if seat else None
 
 
-def audit(actor, action, target):
-    AuditLog.objects.create(actor=actor, action=action, target=target)
+def audit(actor, action, target, detail=''):
+    """The desk writes into the console's one ledger.
+
+    A seat change and a pulled headline belong in the same append-only list: two
+    tables means two screens, and the seat asking "who took this off the floor" has
+    to guess which half holds the answer. Whatever sentence the desk knows at the
+    moment of the write travels with the row, because that is what the reason column
+    on the audit screen reads.
+    """
+    record(actor, action, target, detail)
 
 
 @api_view(['GET'])
@@ -556,7 +565,7 @@ def piece_notes(request, piece_id):
     if not body:
         return Response({'detail': 'A note needs words.'}, status=400)
     note = Note.objects.create(piece=piece, actor=request.user.get_username(), body=body)
-    audit(request.user, 'note', piece.slug)
+    audit(request.user, 'note', piece.slug, body)
     return Response({'id': note.pk, 'actor': note.actor, 'body': note.body,
                      'at': note.at.isoformat()}, status=201)
 
@@ -588,7 +597,7 @@ def piece_lock(request, piece_id):
     if request.method == 'DELETE':
         if holder:
             holder.delete()
-            audit(request.user, 'unlock', piece.slug)
+            audit(request.user, 'unlock', piece.slug, f'{holder.actor} was editing it')
         return Response({'locked_by': ''})
     if holder and holder.actor != me and not request.data.get('force'):
         return Response({'detail': f'{holder.actor} is editing this piece.'}, status=409)
@@ -878,10 +887,10 @@ def bell_read(request):
 @permission_classes([IsAuthenticated])
 def activity(request):
     """Who did what to the site, newest first (8.10)."""
-    rows = AuditLog.objects.select_related('actor').order_by('-at')[:80]
+    rows = Ledger.objects.select_related('actor').order_by('-created_at')[:80]
     return Response({'items': [
-        {'id': r.pk, 'actor': r.actor.get_username() if r.actor else 'system',
-         'action': r.action, 'target': r.target, 'at': r.at.isoformat()}
+        {'id': r.pk, 'actor': r.actor.get_username() if r.actor else 'the platform itself',
+         'action': r.action, 'target': r.target, 'at': r.created_at.isoformat()}
         for r in rows
     ]})
 
@@ -980,9 +989,9 @@ def analytics(request):
         'byAuthor': by_author,
         'reviews': reviews,
         'topPieces': top,
-        'recent': [{'actor': r.actor.get_username() if r.actor else 'system',
-                    'action': r.action, 'target': r.target, 'at': r.at.isoformat()}
-                   for r in AuditLog.objects.select_related('actor').order_by('-at')[:8]],
+        'recent': [{'actor': r.actor.get_username() if r.actor else 'the platform itself',
+                    'action': r.action, 'target': r.target, 'at': r.created_at.isoformat()}
+                   for r in Ledger.objects.select_related('actor').order_by('-created_at')[:8]],
     })
 
 
@@ -999,16 +1008,22 @@ def seat_edit(request, seat_id):
         seat.user.delete()
         audit(request.user, 'seat_delete', name)
         return Response({'ok': True})
+    moved = []
     if 'role' in request.data and request.data['role'] in dict(Seat.ROLE_CHOICES):
         seat.role = request.data['role']
         seat.save()
         StaffAccount.objects.filter(user=seat.user).update(role=seat.role)
+        moved.append(f'role={seat.role}')
     if 'active' in request.data:
         seat.user.is_active = bool(request.data['active'])
         seat.user.save(update_fields=['is_active'])
         StaffAccount.objects.filter(user=seat.user).update(is_enabled=seat.user.is_active)
+        moved.append('seat closed' if not seat.user.is_active else 'seat reopened')
     if request.data.get('password'):
         seat.user.set_password(request.data['password'])
         seat.user.save()
-    audit(request.user, 'seat_change', seat.user.username)
+        # The new word itself never reaches the log: a ledger that can be read by
+        # another seat is not a place to leave a password standing.
+        moved.append('password replaced')
+    audit(request.user, 'seat_change', seat.user.username, ', '.join(moved))
     return Response(SeatSerializer(seat).data)

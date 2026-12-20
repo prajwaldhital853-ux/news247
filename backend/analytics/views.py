@@ -9,6 +9,7 @@ from django.utils.dateparse import parse_date
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 
+from apps.adminpanel.journal import record
 from stories.models import Piece
 from stories.serializers import piece_status
 from .models import Hit
@@ -58,6 +59,9 @@ def report(request, kind):
     if seat_role(request.user) in FILING or not seat_role(request.user):
         return HttpResponse('This seat does not read the reports.', status=403)
     start, end = window(request)
+    # A file that left the building is the thing somebody is asked about in March
+    # about January, so the export door writes to the same ledger as every other act.
+    record(request.user, 'export_csv', f'{kind}.csv', f'{start} to {end}')
     hits = Hit.objects.filter(at__date__gte=start, at__date__lte=end)
 
     if kind == 'pieces':

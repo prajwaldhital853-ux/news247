@@ -1,14 +1,14 @@
-"""Contract 6.9: reading the log of every action a staff member took, and why.
+"""The log of every action a staff member took, and why (8.10).
 
-The log itself belongs to the moderation app and has always been append-only, this
-console writes to it through `journal.record()` and reads it here, and nothing in
-either direction deletes or edits a row. What this module adds is the shape a
-person needs when the Client asks "who turned this off in March": the actions
-grouped into the families the contract lists, the accounts that produced them, and
+The log is this console's own table and it is append-only: the desk and the console
+both write through `journal.record()` and read it here, and nothing in either
+direction deletes or edits a row. What this module adds is the shape a person needs
+when the desk asks "who took that headline off the floor in March": the actions
+grouped into the families this platform keeps, the accounts that produced them, and
 one sentence per row saying who, when, what and the reason that was typed with it.
 
 `family_of()` is a table rather than a dozen `if` statements because the action
-names are already written by six other modules, and a log screen that only knows
+names are already written by a dozen other modules, and a log screen that only knows
 about the ones it was written the day of would quietly drop next month's verbs into
 a bucket nobody filters by.
 """
@@ -17,27 +17,29 @@ from django.db.models import Count, Q
 
 from .models import AuditLog
 
-# id, label, the action names or prefixes that belong to it. First match wins.
+# id, label, the action names or prefixes that belong to it. First match wins, which
+# is why the seats come before the pieces: `create_staff` and `create` are two
+# different acts, and a screen that files them together cannot be filtered apart.
+# Every verb here is one a door in this platform really writes; a family for an act
+# the desk has no button for would only put a chip on the screen that answers nothing.
 FAMILIES = (
-    ('exports', 'Data exports', ('export_csv',)),
-    ('alerts', 'Alerts', ('alert_',)),
-    ('spam', 'Spam and safety rules', ('spam_settings', 'policy_term', 'policy_category', 'blocked_word')),
-    ('coins', 'Coins and payments', ('coin', 'coins')),
-    ('promotions', 'Paid reach', ('promo', 'promotion')),
-    ('settings', 'Platform settings', ('welcome_text', 'platform_settings', 'post_limits', 'coin_settings',
-                                       'mail_test')),
-    ('staff', 'Staff and access', ('grant_staff', 'revoke_staff', 'update_staff', 'reset_staff', 'admin_login',
-                                   'create_staff', 'staff_password', 'staff_recovery')),
-    ('notices', 'Public notices', ('attach_notice', 'withdraw_notice', 'public_notice')),
-    ('accounts', 'Accounts', ('suspend_user', 'reinstate_user', 'delete_user', 'verify_user', 'unverify_user',
-                              'warn_user', 'clear_spam_flags', 'lock_user')),
-    ('content', 'Content and reports', ('remove_content', 'release_content', 'restore_content', 'dismiss_report',
-                                        'resolve_report', 'remove_report', 'dismiss_reports', 'auto_hide_post')),
+    ('exports', 'Data exports', ('export',)),
+    ('seats', 'Seats and access', ('seat_', 'grant_staff', 'revoke_staff', 'create_staff', 'update_staff',
+                                   'delete_user', 'reset_staff', 'staff_password', 'staff_recovery',
+                                   'admin_login')),
+    ('sections', 'Sections', ('section_',)),
+    ('ads', 'Advert slots', ('ad_slot',)),
+    ('alerts', 'Breaking alerts', ('alert_',)),
+    ('readers', 'Readers and the inbox', ('reader_', 'message_')),
+    ('publishing', 'Publishing decisions', ('publish', 'unpublish', 'approve', 'submit', 'revert', 'restore',
+                                           'trash', 'purge', 'bulk_')),
+    ('pieces', 'Pieces and their text', ('create', 'edit', 'note', 'unlock')),
 )
 FAMILY_LABELS = {key: label for key, label, _prefixes in FAMILIES}
-# The families the contract names out loud, so the screen can say which of them have
-# never been used rather than leaving a seat to guess from an empty filter list.
-CONTRACT_FAMILIES = ('content', 'notices', 'accounts', 'coins', 'promotions', 'staff', 'spam', 'alerts', 'exports')
+# The families this desk promises to keep a record of, so the screen can say which of
+# them have never been used rather than leaving a seat to guess from an empty filter
+# list. Each one is a door that exists today: a zero here means nobody has pressed it.
+CONTRACT_FAMILIES = tuple(key for key, _label, _prefixes in FAMILIES)
 
 
 def family_of(action):
