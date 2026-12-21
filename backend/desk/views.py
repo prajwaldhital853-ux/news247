@@ -18,7 +18,7 @@ from apps.adminpanel.models import AuditLog as Ledger, StaffAccount
 from letter.models import Subscriber
 from pages.models import ContactMessage
 from publishing.models import EditLock, Note, Version
-from stories.models import Piece, Section, with_tag
+from stories.models import Columnist, HomeSetting, HomeSlot, MenuItem, Piece, Section, Tag, with_tag
 from stories.serializers import pair_rows, piece_status
 from stories.views import clock_in
 from .clean import clean_body
@@ -1027,3 +1027,407 @@ def seat_edit(request, seat_id):
         moved.append('password replaced')
     audit(request.user, 'seat_change', seat.user.username, ', '.join(moved))
     return Response(SeatSerializer(seat).data)
+
+
+# --------------------------------------------------------------- front page
+
+HOME_INTS = {
+    'river_page': (1, 40), 'most_read_count': (1, 12), 'in_brief_count': (1, 12),
+    'aside_week': (1, 12), 'shelf_count': (1, 12), 'letter_days': (1, 90),
+}
+HOME_BOOLS = ('ticker_on', 'most_read_on', 'in_brief_on', 'aside_on')
+HOME_LEADS = tuple(key for key, _label in HomeSetting.LEAD_CHOICES)
+
+
+def home_dict(row):
+    """Every field on the one settings row, read off the model so the screen cannot drift
+    from the table it edits."""
+    return {f.name: getattr(row, f.name) for f in row._meta.fields
+            if f.name not in ('id', 'updated_at')}
+
+
+def slot_dict(row):
+    return {
+        'id': row.pk, 'band': row.band, 'order': row.order, 'note': row.note,
+        'piece': {
+            'id': row.piece_id, 'title': row.piece.title, 'slug': row.piece.slug,
+            'kind': row.piece.kind, 'author': row.piece.author,
+            'published': row.piece.published, 'tags': row.piece.tags or [],
+        },
+    }
+
+
+def candidate_dict(piece):
+    return {
+        'id': piece.pk, 'title': piece.title, 'slug': piece.slug, 'kind': piece.kind,
+        'author': piece.author, 'tags': piece.tags or [],
+        'published_at': piece.published_at, 'rank': piece.rank,
+    }
+
+
+@api_view(['GET', 'PUT'])
+@permission_classes([IsAuthenticated])
+def homepage(request):
+    """What leads the front page, what is pinned where, and how deep each band runs (10.1).
+
+    One row of settings and one list of pins, read and written from the same door the
+    river reads, so a switch thrown here is on the page on the next request instead of
+    on the next deploy.
+    """
+    if role_of(request.user) != 'owner':
+        return Response({'detail': 'Your role cannot open this desk.'}, status=403)
+    row = HomeSetting.load()
+    if request.method == 'PUT':
+        data = request.data or {}
+        moved = []
+        if 'lead_mode' in data:
+            if data['lead_mode'] not in HOME_LEADS:
+                return Response({'detail': 'That lead rule is not one the desk offers.'}, status=400)
+            if row.lead_mode != data['lead_mode']:
+                row.lead_mode = data['lead_mode']
+                moved.append('lead rule')
+        for name in HOME_BOOLS:
+            if name in data and bool(data[name]) != getattr(row, name):
+                setattr(row, name, bool(data[name]))
+                moved.append(name)
+        if 'ticker_text' in data:
+            text = str(data['ticker_text'] or '')[:240]
+            if text != row.ticker_text:
+                row.ticker_text = text
+                moved.append('ticker line')
+        for name, (low, high) in HOME_INTS.items():
+            if name not in data:
+                continue
+            try:
+                value = int(data[name])
+            except (TypeError, ValueError):
+                return Response({'detail': f'{name} needs a whole number.'}, status=400)
+            if not low <= value <= high:
+                return Response({'detail': f'{name} runs from {low} to {high}.'}, status=400)
+            if value != getattr(row, name):
+                setattr(row, name, value)
+                moved.append(name)
+        row.save()
+        audit(request.user, 'home_settings', 'front page',
+              ', '.join(moved) if moved else 'saved with nothing moved')
+    pieces = (Piece.objects.filter(published=True, deleted_at__isnull=True)
+              .order_by('-published_at')[:80])
+    return Response({
+        'settings': home_dict(row),
+        'slots': [slot_dict(s) for s in HomeSlot.objects.select_related('piece')],
+        'bands': [{'id': key, 'label': label} for key, label in HomeSlot.BANDS],
+        'candidates': [candidate_dict(p) for p in pieces],
+    })
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def home_slot(request):
+    """Pin a piece into a named slot on the front page."""
+    if role_of(request.user) != 'owner':
+        return Response({'detail': 'Your role cannot open this desk.'}, status=403)
+    band = (request.data.get('band') or '').strip()
+    if band not in dict(HomeSlot.BANDS):
+        return Response({'detail': 'That slot is not one the front page has.'}, status=400)
+    piece = Piece.objects.filter(pk=request.data.get('piece') or 0).first()
+    if piece is None:
+        return Response({'detail': 'No piece with that id.'}, status=404)
+    if HomeSlot.objects.filter(band=band, piece=piece).exists():
+        return Response({'detail': 'That piece is already pinned to that slot.'}, status=400)
+    row = HomeSlot.objects.create(
+        band=band, piece=piece, order=int(request.data.get('order') or 10),
+        note=str(request.data.get('note') or '')[:160],
+    )
+    audit(request.user, 'home_pin', f'{band}/{piece.slug}', row.note)
+    return Response(slot_dict(row), status=201)
+
+
+@api_view(['PATCH', 'DELETE'])
+@permission_classes([IsAuthenticated])
+def home_slot_edit(request, slot_id):
+    if role_of(request.user) != 'owner':
+        return Response({'detail': 'Your role cannot open this desk.'}, status=403)
+    row = HomeSlot.objects.select_related('piece').filter(pk=slot_id).first()
+    if row is None:
+        return Response({'detail': 'Not found.'}, status=404)
+    if request.method == 'DELETE':
+        where = f'{row.band}/{row.piece.slug}'
+        row.delete()
+        audit(request.user, 'home_unpin', where)
+        return Response({'ok': True})
+    if 'order' in request.data:
+        row.order = int(request.data['order'])
+    if 'note' in request.data:
+        row.note = str(request.data['note'])[:160]
+    row.save()
+    audit(request.user, 'home_pin', f'{row.band}/{row.piece.slug}', f'order={row.order}')
+    return Response(slot_dict(row))
+
+
+# ------------------------------------------------------------------ taxonomy
+
+def tag_counts():
+    """How many published pieces wear each mark, in one pass over the river.
+
+    Counted off ``Piece.tags`` rather than a relation table because that list is what
+    the reader's topic filter already reads, and a screen whose numbers disagree with the
+    filter is worse than a screen with no numbers.
+    """
+    counts = {}
+    for marks in Piece.objects.filter(published=True, deleted_at__isnull=True).values_list('tags', flat=True):
+        for mark in (marks or []):
+            counts[mark] = counts.get(mark, 0) + 1
+    return counts
+
+
+def tag_dict(row, counts):
+    return {
+        'id': row.pk, 'name': row.name, 'slug': row.slug, 'on': row.on,
+        'merge_into': row.merge_into, 'note': row.note,
+        'pieces': counts.get(row.name, 0),
+    }
+
+
+def wear_tags(name, value):
+    """Every piece wearing ``name`` now wears ``value``. The list is rewritten row by row
+    because sqlite and Postgres store a JSON list differently and neither dialect of
+    in-place list edit runs on both."""
+    moved = 0
+    for piece in list(Piece.objects.filter(published=True)):
+        marks = list(piece.tags or [])
+        if name not in marks:
+            continue
+        piece.tags = [value if m == name else m for m in marks]
+        piece.save(update_fields=['tags'])
+        moved += 1
+    return moved
+
+
+def free_slug(model, base, keep=None):
+    """An address nobody holds yet: the name, then the name with a number on it."""
+    stem = slugify(base) or 'x'
+    held = set(model.objects.values_list('slug', flat=True))
+    if keep:
+        held.discard(keep)
+    guess, n = stem, 2
+    while guess in held:
+        guess = f'{stem}-{n}'
+        n += 1
+    return guess
+
+
+@api_view(['GET', 'POST'])
+@permission_classes([IsAuthenticated])
+def tags(request):
+    """The topic registry: every mark a published piece wears, named and counted (10.2)."""
+    if request.method == 'GET':
+        counts = tag_counts()
+        rows = list(Tag.objects.all())
+        named = {row.name for row in rows}
+        # A mark a piece wears that nobody registered is listed too, or the screen would
+        # quietly hide the exact typos it exists to catch.
+        loose = sorted(set(counts) - named)
+        return Response({
+            'tags': [tag_dict(row, counts) for row in rows],
+            'unregistered': [{'name': name, 'slug': '', 'pieces': counts[name], 'on': False,
+                              'merge_into': '', 'note': '', 'id': None} for name in loose],
+        })
+    if role_of(request.user) not in ('owner', 'editor'):
+        return Response({'detail': 'Your role cannot open this desk.'}, status=403)
+    name = str(request.data.get('name') or '').strip()[:60]
+    if not name:
+        return Response({'detail': 'A topic needs a name.'}, status=400)
+    if Tag.objects.filter(name__iexact=name).exists():
+        return Response({'detail': 'That topic is already on the register.'}, status=400)
+    row = Tag.objects.create(
+        name=name, slug=free_slug(Tag, request.data.get('slug') or name),
+        on=bool(request.data.get('on', True)),
+        note=str(request.data.get('note') or '')[:200],
+    )
+    audit(request.user, 'tag_create', row.name)
+    return Response(tag_dict(row, tag_counts()), status=201)
+
+
+@api_view(['PATCH', 'DELETE'])
+@permission_classes([IsAuthenticated])
+def tag_edit(request, tag_id):
+    if role_of(request.user) not in ('owner', 'editor'):
+        return Response({'detail': 'Your role cannot open this desk.'}, status=403)
+    row = Tag.objects.filter(pk=tag_id).first()
+    if row is None:
+        return Response({'detail': 'Not found.'}, status=404)
+    if request.method == 'DELETE':
+        name = row.name
+        row.delete()
+        audit(request.user, 'tag_delete', name)
+        return Response({'ok': True})
+    data = request.data or {}
+    moved = []
+    if 'name' in data and str(data['name']).strip() and str(data['name']).strip() != row.name:
+        fresh = str(data['name']).strip()[:60]
+        if Tag.objects.filter(name__iexact=fresh).exclude(pk=row.pk).exists():
+            return Response({'detail': 'Another topic already answers to that name.'}, status=400)
+        moved.append(f'renamed from {row.name}')
+        wear_tags(row.name, fresh)
+        row.name = fresh
+        row.slug = free_slug(Tag, fresh, keep=row.slug)
+    if 'on' in data:
+        row.on = bool(data['on'])
+        moved.append('put back on the topic pages' if row.on else 'held back')
+    if 'note' in data:
+        row.note = str(data['note'])[:200]
+    if 'merge_into' in data:
+        into = str(data['merge_into'] or '').strip()
+        if into and into.lower() == row.name.lower():
+            return Response({'detail': 'A topic cannot fold into itself.'}, status=400)
+        if into and not Tag.objects.filter(name__iexact=into).exists():
+            return Response({'detail': 'Fold it into a topic already on the register.'}, status=400)
+        if into:
+            moved.append(f'folded into {into}')
+            wear_tags(row.name, into)
+        row.merge_into = into
+    row.save()
+    audit(request.user, 'tag_change', row.name, ', '.join(moved) if moved else 'saved with nothing moved')
+    return Response(tag_dict(row, tag_counts()))
+
+
+def columnist_dict(row):
+    return {
+        'id': row.pk, 'name': row.name, 'slug': row.slug, 'role': row.role,
+        'bio': row.bio, 'bio_ne': row.bio_ne, 'photo': row.photo, 'credit': row.credit,
+        'beats': row.beats or [], 'email': row.email, 'on': row.on,
+        'pieces': Piece.objects.filter(author__iexact=row.name, published=True).count(),
+    }
+
+
+@api_view(['GET', 'POST'])
+@permission_classes([IsAuthenticated])
+def columnists(request):
+    """The bylines with a page of their own, and how much each has run (10.3)."""
+    if request.method == 'GET':
+        return Response({'columnists': [columnist_dict(row) for row in Columnist.objects.all()]})
+    if role_of(request.user) not in ('owner', 'editor'):
+        return Response({'detail': 'Your role cannot open this desk.'}, status=403)
+    name = str(request.data.get('name') or '').strip()[:80]
+    if not name:
+        return Response({'detail': 'A byline needs a name.'}, status=400)
+    if Columnist.objects.filter(name__iexact=name).exists():
+        return Response({'detail': 'That byline is already on the list.'}, status=400)
+    row = Columnist.objects.create(
+        name=name, slug=free_slug(Columnist, request.data.get('slug') or name),
+        role=data_role(request.data.get('role')),
+        bio=str(request.data.get('bio') or '')[:2000],
+        bio_ne=str(request.data.get('bio_ne') or '')[:2000],
+        photo=str(request.data.get('photo') or '')[:200],
+        credit=str(request.data.get('credit') or '')[:200],
+        beats=request.data.get('beats') if isinstance(request.data.get('beats'), list) else [],
+        email=str(request.data.get('email') or '')[:120],
+        on=bool(request.data.get('on', True)),
+    )
+    audit(request.user, 'columnist_create', row.name)
+    return Response(columnist_dict(row), status=201)
+
+
+def data_role(value):
+    return value if value in dict(Columnist.ROLE_CHOICES) else 'staff'
+
+
+@api_view(['PATCH', 'DELETE'])
+@permission_classes([IsAuthenticated])
+def columnist_edit(request, columnist_id):
+    if role_of(request.user) not in ('owner', 'editor'):
+        return Response({'detail': 'Your role cannot open this desk.'}, status=403)
+    row = Columnist.objects.filter(pk=columnist_id).first()
+    if row is None:
+        return Response({'detail': 'Not found.'}, status=404)
+    if request.method == 'DELETE':
+        name = row.name
+        row.delete()
+        audit(request.user, 'columnist_delete', name)
+        return Response({'ok': True})
+    data = request.data or {}
+    if 'name' in data and str(data['name']).strip():
+        row.name = str(data['name']).strip()[:80]
+    for name in ('bio', 'bio_ne', 'photo', 'credit', 'email'):
+        if name in data:
+            setattr(row, name, str(data[name])[:2000])
+    if 'role' in data:
+        row.role = data_role(data['role'])
+    if 'beats' in data and isinstance(data['beats'], list):
+        row.beats = [str(b)[:60] for b in data['beats'][:12]]
+    if 'on' in data:
+        row.on = bool(data['on'])
+    row.save()
+    audit(request.user, 'columnist_change', row.name)
+    return Response(columnist_dict(row))
+
+
+def menu_dict(row):
+    return {'id': row.pk, 'label': row.label, 'label_ne': row.label_ne, 'href': row.href,
+            'place': row.place, 'order': row.order, 'on': row.on}
+
+
+@api_view(['GET', 'POST'])
+@permission_classes([IsAuthenticated])
+def menu(request):
+    """The reader's own navigation, in the order the desk wants it (10.4)."""
+    if request.method == 'GET':
+        return Response({
+            'items': [menu_dict(row) for row in MenuItem.objects.all()],
+            'places': [{'id': key, 'label': label} for key, label in MenuItem.PLACES],
+            'roles': [{'id': key, 'label': label} for key, label in Columnist.ROLE_CHOICES],
+            'sections': [{'key': s.key, 'label': s.label} for s in Section.objects.filter(on=True)],
+        })
+    if role_of(request.user) != 'owner':
+        return Response({'detail': 'Your role cannot open this desk.'}, status=403)
+    label = str(request.data.get('label') or '').strip()[:60]
+    href = str(request.data.get('href') or '').strip()[:160]
+    if not label or not href:
+        return Response({'detail': 'A menu door needs a label and an address.'}, status=400)
+    if not href.startswith('/'):
+        return Response({'detail': 'The address starts at the slash, like /opinions.'}, status=400)
+    row = MenuItem.objects.create(
+        label=label, label_ne=str(request.data.get('label_ne') or '')[:60], href=href,
+        place=data_place(request.data.get('place')),
+        order=int(request.data.get('order') or 10), on=bool(request.data.get('on', True)),
+    )
+    audit(request.user, 'menu_create', f'{row.place}/{row.label}')
+    return Response(menu_dict(row), status=201)
+
+
+def data_place(value):
+    return value if value in dict(MenuItem.PLACES) else 'main'
+
+
+@api_view(['PATCH', 'DELETE'])
+@permission_classes([IsAuthenticated])
+def menu_edit(request, item_id):
+    if role_of(request.user) != 'owner':
+        return Response({'detail': 'Your role cannot open this desk.'}, status=403)
+    row = MenuItem.objects.filter(pk=item_id).first()
+    if row is None:
+        return Response({'detail': 'Not found.'}, status=404)
+    if request.method == 'DELETE':
+        where = f'{row.place}/{row.label}'
+        row.delete()
+        audit(request.user, 'menu_delete', where)
+        return Response({'ok': True})
+    data = request.data or {}
+    if 'label' in data and str(data['label']).strip():
+        row.label = str(data['label']).strip()[:60]
+    if 'label_ne' in data:
+        row.label_ne = str(data['label_ne'])[:60]
+    if 'href' in data:
+        href = str(data['href'])[:160]
+        if href and not href.startswith('/'):
+            return Response({'detail': 'The address starts at the slash, like /opinions.'}, status=400)
+        row.href = href
+    if 'place' in data:
+        row.place = data_place(data['place'])
+    if 'order' in data:
+        row.order = int(data['order'])
+    if 'on' in data:
+        row.on = bool(data['on'])
+    row.save()
+    audit(request.user, 'menu_change', f'{row.place}/{row.label}')
+    return Response(menu_dict(row))

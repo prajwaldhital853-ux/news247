@@ -5,11 +5,10 @@ from rest_framework.response import Response
 
 from analytics.services import log_hit
 
-from .models import Piece, Section, with_tag
+from .models import Columnist, HomeSetting, HomeSlot, MenuItem, Piece, Section, Tag, with_tag
 from .serializers import PieceDetailSerializer, PieceSerializer
 
 AFFAIRS_SUBJECTS = ['Politics', 'Economics', 'International', 'Society']
-RIVER_PAGE_SIZE = 4
 
 # The index the prototype shipped with. The desk owns this table now, so the rows are
 # written into Section on first read and every door after that is a database edit.
@@ -73,6 +72,12 @@ def ranked(filter_name, pool='all', scope='river'):
         qs = qs.filter(kind=Piece.KIND_NEWS, section=filter_name[4:])
     elif filter_name.startswith('cat:'):
         qs = qs.filter(subject=filter_name[4:])
+    elif filter_name.startswith('tag:'):
+        # A topic page (10.2): the mark is what the register holds, not a section key.
+        qs = with_tag(qs, filter_name[4:])
+    elif filter_name.startswith('author:'):
+        # A byline page (10.3) prints everything that name ever filed, registered or not.
+        qs = qs.filter(author__iexact=filter_name[len('author:'):])
     return list(qs.order_by('-featured', 'rank', '-published_at'))
 
 
@@ -83,27 +88,86 @@ def piece_list(request):
     pool = request.GET.get('pool', 'all')
     scope = request.GET.get('scope', 'river')
     page = max(1, int(request.GET.get('page', '1')))
+    size = HomeSetting.load().river_page
     pieces = ranked(filter_name, pool, scope)
     # The prototype's paintLead picks the filter's first breaking piece before falling
     # back to list[0]. The desk's featured pick stands above that: an opinion editor who
-    # features an article means it, not a tag.
+    # features an article means it, not a tag. On the front page the desk's own rule from
+    # the Front page screen stands above both.
     lead = None
     if pieces:
         if filter_name == 'all':
-            lead = pieces[0]
+            lead = front_lead(pieces)
         else:
             featured = [p for p in pieces if p.featured]
             breaking = [p for p in pieces if 'breaking' in (p.tags or [])]
             lead = featured[0] if featured else (breaking[0] if breaking else pieces[0])
-    rest = [p for p in pieces if p is not lead]
-    start = (page - 1) * RIVER_PAGE_SIZE
-    items = rest[start:start + RIVER_PAGE_SIZE]
+    rest = [p for p in pieces if p.pk != (lead.pk if lead else 0)]
+    start = (page - 1) * size
+    items = rest[start:start + size]
     return Response({
         'lead': PieceSerializer(lead).data if lead else None,
         'items': PieceSerializer(items, many=True).data,
         'page': page,
-        'hasMore': start + RIVER_PAGE_SIZE < len(rest),
+        'hasMore': start + size < len(rest),
         'total': len(rest),
+    })
+
+
+def front_lead(pieces):
+    """Which story opens the front page, by the rule the desk set (10.1).
+
+    A pin wins over the rule: the desk put that piece there on purpose, and the ranking
+    is what stands when nobody has. A pinned piece that has since been pulled or moved to
+    the shelf is skipped rather than printed, because a lead the desk took off the floor
+    should not come back through the front door.
+    """
+    standing = [p for p in pieces if p.published and not p.deleted_at]
+    for slot in HomeSlot.objects.filter(band='lead').select_related('piece').order_by('order', 'pk'):
+        if slot.piece.published and not slot.piece.deleted_at:
+            return slot.piece
+    row = HomeSetting.load()
+    if row.lead_mode == HomeSetting.LEAD_BREAKING:
+        for piece in standing:
+            if 'breaking' in (piece.tags or []):
+                return piece
+    if row.lead_mode == HomeSetting.LEAD_PINNED:
+        for slot in HomeSlot.objects.select_related('piece').order_by('order', 'pk'):
+            if slot.piece.published and not slot.piece.deleted_at:
+                return slot.piece
+    return standing[0] if standing else None
+
+
+@api_view(['GET'])
+def home(request):
+    """The front page's own arrangement, in one read (10.1, 10.3, 10.4).
+
+    The river answers piece by piece; this answers the shape around it: whether the
+    ticker line is up, which bands run and how deep, what the desk pinned into each slot,
+    what the menu is allowed to say, and which bylines have a page of their own. One call
+    because the page needs all of it before it paints, and a band that appears a second
+    later is a band the reader watches arrive.
+    """
+    row = HomeSetting.load()
+    slots = {}
+    for slot in HomeSlot.objects.select_related('piece').all():
+        if slot.piece.published and not slot.piece.deleted_at:
+            slots.setdefault(slot.band, []).append(PieceSerializer(slot.piece).data)
+    topics = {t.name: t for t in Tag.objects.all()}
+    return Response({
+        'ticker': {'on': row.ticker_on, 'text': row.ticker_text},
+        'bands': {'most_read': row.most_read_on, 'in_brief': row.in_brief_on, 'aside': row.aside_on},
+        'counts': {'most_read': row.most_read_count, 'in_brief': row.in_brief_count,
+                   'river_page': row.river_page, 'aside_week': row.aside_week, 'shelf': row.shelf_count,
+                   'letter_days': row.letter_days},
+        'lead_mode': row.lead_mode,
+        'slots': slots,
+        'menu': [{'label': m.label, 'label_ne': m.label_ne, 'href': m.href, 'place': m.place,
+                  'order': m.order} for m in MenuItem.objects.filter(on=True)],
+        'columnists': [{'name': c.name, 'slug': c.slug, 'role': c.role, 'bio': c.bio,
+                        'photo': c.photo, 'credit': c.credit, 'beats': c.beats or []}
+                       for c in Columnist.objects.filter(on=True)],
+        'topics': [{'name': t.name, 'slug': t.slug} for t in topics.values() if t.on],
     })
 
 
@@ -125,12 +189,14 @@ def piece_detail(request, slug):
 
 @api_view(['GET'])
 def shelves(request):
-    """The side column: opinion this week, the archive shelf (3.11)."""
+    """The side column: opinion this week, the archive shelf (3.11). How deep each runs is
+    the desk's call on the Front page screen, not a number written into this file."""
     clock_in()
-    opinion = ranked('article')[:4]
+    row = HomeSetting.load()
+    opinion = ranked('article')[:row.aside_week]
     shelf = list(
         Piece.objects.filter(published=True, kind=Piece.KIND_ARTICLE, rank__gte=90)
-        .order_by('-published_at')[:4]
+        .order_by('-published_at')[:row.shelf_count]
     )
     return Response({
         'opinionWeek': PieceSerializer(opinion, many=True).data,

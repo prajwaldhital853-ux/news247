@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { useEdition } from './Edition';
 import { AdCreative, Piece, apiUrl } from '@/lib/config';
+import { useHome } from './home';
 import { PlainCard } from './pieces';
 
 export function AdBand({ ad, slotLabel }: { ad: AdCreative | null; slotLabel: string }) {
@@ -114,6 +115,7 @@ export function OpinionsAside() {
 
 export function Aside({ archiveHref = '/archive' }: { archiveHref?: string }) {
   const { ui, toast } = useEdition();
+  const cfg = useHome();
   const [opinionWeek, setOpinionWeek] = useState<Piece[]>([]);
   const [shelf, setShelf] = useState<Piece[]>([]);
   const [slot3, setSlot3] = useState<AdCreative | null>(null);
@@ -131,6 +133,9 @@ export function Aside({ archiveHref = '/archive' }: { archiveHref?: string }) {
       .then((d) => setSlot3(d.slots['3'] || null))
       .catch(() => {});
   }, []);
+
+  /* The whole column is the desk's call (10.1): closed, the river takes the page. */
+  if (cfg && !cfg.bands.aside) return null;
 
   const alertClick = () => {
     if (typeof window === 'undefined' || !('Notification' in window)) {

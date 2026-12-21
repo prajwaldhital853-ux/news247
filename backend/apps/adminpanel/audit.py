@@ -28,6 +28,8 @@ FAMILIES = (
                                    'delete_user', 'reset_staff', 'staff_password', 'staff_recovery',
                                    'admin_login')),
     ('sections', 'Sections', ('section_',)),
+    ('home', 'Front page', ('home_',)),
+    ('topics', 'Topics and bylines', ('tag_', 'columnist_', 'menu_')),
     ('ads', 'Advert slots', ('ad_slot',)),
     ('alerts', 'Breaking alerts', ('alert_',)),
     ('readers', 'Readers and the inbox', ('reader_', 'message_')),

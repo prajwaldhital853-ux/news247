@@ -6,8 +6,8 @@ import { AdCreative, Piece, RiverResponse, apiUrl } from '@/lib/config';
 import { HOME_TAGS } from '@/lib/i18n';
 import { Card, Feature, NativeAd } from './pieces';
 import { EXTRA, LINKS } from './Masthead';
+import { useMenu } from './home';
 
-const RIVER_PAGE_SIZE = 4;
 const RIVER_LIMIT = 24;
 
 interface RailSubs {
@@ -28,6 +28,7 @@ export function River({
   pool = 'all',
   moreLabel = 'Older pieces',
   aside,
+  lock,
 }: {
   endNote: string;
   authoredLead?: React.ReactNode;
@@ -41,8 +42,12 @@ export function River({
   moreLabel?: string;
   /** Rendered as the second grid cell in strip mode. */
   aside?: React.ReactNode;
+  /** A filter the page arrives with (a topic, a byline): the river opens on it and the
+      chip row stays out, because the page is already standing in one of those rooms. */
+  lock?: string;
 }) {
   const { ui } = useEdition();
+  const navDoors = useMenu('main', LINKS);
   const [active, setActive] = useState('all');
   const [subs, setSubs] = useState<string[]>([]);
   const [doors, setDoors] = useState<[string, string, string][]>([]);
@@ -125,6 +130,10 @@ export function River({
   }, []);
 
   useEffect(() => {
+    if (lock) {
+      switchTag(lock);
+      return;
+    }
     let cancelled = false;
     /* A sub-section door arrives as a query, so the river opens already filtered
        instead of showing everything for a frame and then narrowing. */
@@ -235,7 +244,7 @@ export function River({
     <>
       {showLiveLead && <Feature item={lead} />}
       {!showLiveLead && authoredLead}
-      {rail === 'row' && rowRail}
+      {rail === 'row' && !lock && rowRail}
       {beforeTitle}
       {rail === 'strip' && <h2 className="section-title" data-ne="सबै कथाहरू">All stories</h2>}
       <div className="river" id="river">
@@ -302,7 +311,7 @@ export function River({
         ))}
         {/* The rest of the paper, same size as the sections, so the index reads as one
             list instead of a short one with a tail of smaller words (11). */}
-        {[...LINKS, ...EXTRA].map(([href, label]) => (
+        {[...navDoors, ...EXTRA].map(([href, label]) => (
           <a key={href} className="door" href={href} onClick={() => setDrawerOpen(false)}>
             <span>{ui(label)}</span>
           </a>

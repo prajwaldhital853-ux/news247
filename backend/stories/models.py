@@ -126,3 +126,176 @@ class Section(models.Model):
 
     def __str__(self):
         return f'{self.label} ({self.key})'
+
+
+# --------------------------------------------------------------- front page
+
+class HomeSetting(models.Model):
+    """One row: how the front page is arranged today (10.1).
+
+    A table with a single row rather than a pile of environment variables, because a
+    setting nobody can see is a setting nobody can answer for when the page looks wrong.
+    Every field here has a switch on the desk's Front page screen, and the river reads
+    this row on every request.
+    """
+
+    LEAD_RANK = 'rank'
+    LEAD_PINNED = 'pinned'
+    LEAD_BREAKING = 'breaking'
+    LEAD_CHOICES = [
+        (LEAD_RANK, "The desk's own ranking"),
+        (LEAD_PINNED, 'A piece the desk pins'),
+        (LEAD_BREAKING, 'The newest breaking piece'),
+    ]
+
+    lead_mode = models.CharField(max_length=12, choices=LEAD_CHOICES, default=LEAD_RANK)
+    # The running line above the river. Off by default: the desk took it down once already.
+    ticker_on = models.BooleanField(default=False)
+    ticker_text = models.CharField(max_length=240, blank=True, default='')
+    # How many pieces one page of the river carries before the load-more step.
+    river_page = models.PositiveSmallIntegerField(default=8)
+    most_read_on = models.BooleanField(default=True)
+    most_read_count = models.PositiveSmallIntegerField(default=5)
+    in_brief_on = models.BooleanField(default=True)
+    in_brief_count = models.PositiveSmallIntegerField(default=5)
+    # The side column: opinion this week, and how deep the archive shelf reaches.
+    aside_on = models.BooleanField(default=True)
+    aside_week = models.PositiveSmallIntegerField(default=4)
+    shelf_count = models.PositiveSmallIntegerField(default=4)
+    # The letter's window in days: how far back a send reaches (6.1).
+    letter_days = models.PositiveSmallIntegerField(default=7)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'Front page setting'
+        verbose_name_plural = 'Front page settings'
+
+    @classmethod
+    def load(cls):
+        row = cls.objects.first()
+        return row if row else cls.objects.create()
+
+    def __str__(self):
+        return f'front page ({self.lead_mode})'
+
+
+class HomeSlot(models.Model):
+    """A place on the front page the desk fills by hand instead of by rule (10.1).
+
+    ``band`` is the slot's name on the screen, ``order`` is its place inside that band,
+    and a pinned piece is pulled out of the river's own ranking so the same story does
+    not print twice on one page.
+    """
+
+    BANDS = [
+        ('lead', 'The lead'),
+        ('second', 'Second card'),
+        ('third', 'Third card'),
+        ('most_read', 'Most read'),
+        ('in_brief', 'In brief'),
+        ('aside', 'Side column'),
+    ]
+
+    band = models.CharField(max_length=20, choices=BANDS)
+    piece = models.ForeignKey(Piece, on_delete=models.CASCADE, related_name='home_slots')
+    order = models.PositiveSmallIntegerField(default=10)
+    # Why the desk put it there. It shows on the screen, so the pin has a reason attached
+    # to it a week later when nobody remembers.
+    note = models.CharField(max_length=160, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['band', 'order', 'pk']
+        constraints = [models.UniqueConstraint(fields=['band', 'piece'], name='one_pin_per_band')]
+
+    def __str__(self):
+        return f'{self.band}:{self.piece_id}'
+
+
+# ------------------------------------------------------------------ taxonomy
+
+class Tag(models.Model):
+    """The registry behind the marks a piece wears (10.2).
+
+    ``Piece.tags`` stays the list the river already filters on; this table is the
+    catalogue that gives a mark a count, a home page and a name that can be corrected.
+    Without it a typo in one piece's tag box quietly opens a second topic nobody
+    intended, and nothing can merge them back.
+    """
+
+    name = models.CharField(max_length=60, unique=True)
+    slug = models.SlugField(max_length=70, unique=True)
+    # A mark can be held back from the reader's topic pages while it is being cleaned up.
+    on = models.BooleanField(default=True)
+    # Folded into another mark: the old address keeps working and points at the new one.
+    merge_into = models.CharField(max_length=60, blank=True, default='')
+    note = models.CharField(max_length=200, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['name']
+
+    def __str__(self):
+        return self.name
+
+
+class Columnist(models.Model):
+    """A byline with a page of its own (10.3).
+
+    ``Piece.author`` is free text and stays that way, because a reporter files under
+    whatever name the desk agreed with them. This row is what turns that name into a
+    person: a bio, a picture, and a page that lists everything they have run.
+    """
+
+    ROLE_CHOICES = [
+        ('staff', 'Staff reporter'),
+        ('columnist', 'Columnist'),
+        ('contributor', 'Guest contributor'),
+        ('editor', 'Editor'),
+    ]
+
+    name = models.CharField(max_length=80, unique=True)
+    slug = models.SlugField(max_length=90, unique=True)
+    role = models.CharField(max_length=14, choices=ROLE_CHOICES, default='staff')
+    bio = models.TextField(blank=True, default='')
+    bio_ne = models.TextField(blank=True, default='')
+    # A path under /img/ or a full URL, same shape the piece image field already takes.
+    photo = models.CharField(max_length=200, blank=True, default='')
+    credit = models.CharField(max_length=200, blank=True, default='')
+    beats = models.JSONField(default=list, blank=True)
+    # The byline links out to this address from the reader's page.
+    email = models.EmailField(blank=True, default='')
+    on = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['name']
+
+    def __str__(self):
+        return f'{self.name} ({self.role})'
+
+
+class MenuItem(models.Model):
+    """The reader's own navigation, ordered from the desk (10.4).
+
+    The masthead and the footer both used to be written into the page. A row here means
+    a section opened on the Sections screen can be put on the menu without a deploy, and
+    taken back off when the season for it ends.
+    """
+
+    PLACES = [('main', 'Top menu'), ('footer', 'Footer'), ('drawer', 'Sections drawer')]
+
+    label = models.CharField(max_length=60)
+    label_ne = models.CharField(max_length=60, blank=True, default='')
+    href = models.CharField(max_length=160)
+    place = models.CharField(max_length=8, choices=PLACES, default='main')
+    order = models.PositiveSmallIntegerField(default=10)
+    on = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ['place', 'order', 'label']
+
+    def __str__(self):
+        return f'{self.place}:{self.label}'
+
+

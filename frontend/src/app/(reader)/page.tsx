@@ -1,6 +1,6 @@
 import { River } from "@/components/River";
 import { AdSlot1, Aside } from "@/components/aside";
-import { InBriefBand, MostReadBand } from "@/components/home";
+import { InBriefBand, MostReadBand, Ticker } from "@/components/home";
 
 /* The front story the page authors: the desk's filter writes its own lead beside it and
    replaces this one while a filter is active, rather than sitting beside it. */
@@ -30,6 +30,7 @@ function AuthoredLead() {
 export default function HomePage() {
   return (
     <main className="wrap home" id="main">
+      <Ticker />
       <River
         rail="strip"
         endNote="That is every piece we have run. The archive holds the rest."

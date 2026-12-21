@@ -37,4 +37,13 @@ urlpatterns = [
     path('bell/', views.bell),
     path('bell/read/', views.bell_read),
     path('activity/', views.activity),
+    path('homepage/', views.homepage),
+    path('homepage/slots/', views.home_slot),
+    path('homepage/slots/<int:slot_id>/', views.home_slot_edit),
+    path('tags/', views.tags),
+    path('tags/<int:tag_id>/', views.tag_edit),
+    path('columnists/', views.columnists),
+    path('columnists/<int:columnist_id>/', views.columnist_edit),
+    path('menu/', views.menu),
+    path('menu/<int:item_id>/', views.menu_edit),
 ]

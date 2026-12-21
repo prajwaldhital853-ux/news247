@@ -6,6 +6,7 @@ import { useEdition } from './Edition';
 import { AlertQueue, InboxPane, LibraryPane, ReadersPane, SectionsPane, TodayPane } from './desk-admin';
 import { DashboardPane } from './desk-analytics';
 import { AuditPane } from './desk-audit';
+import { HomepagePane, TaxonomyPane } from './desk-site';
 import { RichEditor } from './desk-editor';
 import DeskSignIn from './desk-signin';
 import { AccessPane } from './desk-access';
@@ -23,6 +24,8 @@ type TabName =
   | 'library'
   | 'history'
   | 'sections'
+  | 'homepage'
+  | 'taxonomy'
   | 'ads'
   | 'alerts'
   | 'readers'
@@ -35,8 +38,8 @@ type Src = 'idle' | 'api' | 'mock';
    the ad desk and nothing else; a reporter or a contributor sees the writing rooms
    only (5). */
 const PERMS: Record<Role, TabName[]> = {
-  owner: ['dashboard', 'today', 'new', 'scheduled', 'library', 'history', 'sections', 'ads', 'alerts', 'readers', 'inbox', 'editors', 'activity'],
-  editor: ['dashboard', 'today', 'new', 'scheduled', 'library', 'history', 'sections', 'alerts', 'readers', 'inbox', 'activity'],
+  owner: ['dashboard', 'today', 'new', 'scheduled', 'library', 'history', 'sections', 'homepage', 'taxonomy', 'ads', 'alerts', 'readers', 'inbox', 'editors', 'activity'],
+  editor: ['dashboard', 'today', 'new', 'scheduled', 'library', 'history', 'sections', 'taxonomy', 'alerts', 'readers', 'inbox', 'activity'],
   reporter: ['today', 'new', 'scheduled', 'library', 'history', 'inbox'],
   contributor: ['today', 'new', 'library', 'history', 'inbox'],
   admanager: ['dashboard', 'ads', 'activity'],
@@ -84,6 +87,8 @@ const TABS: [TabName, string][] = [
   ['library', 'Library'],
   ['history', 'History'],
   ['sections', 'Sections'],
+  ['homepage', 'Front page'],
+  ['taxonomy', 'Topics and bylines'],
   ['ads', 'Ad slots'],
   ['alerts', 'Alerts'],
   ['readers', 'Readers'],
@@ -118,7 +123,15 @@ const NAV: NavNode[] = [
       { tab: 'history', label: 'History' },
     ],
   },
-  { key: 'sections', label: 'Sections', tab: 'sections' },
+  {
+    key: 'site',
+    label: 'The site',
+    items: [
+      { tab: 'sections', label: 'Sections' },
+      { tab: 'homepage', label: 'Front page' },
+      { tab: 'taxonomy', label: 'Topics and bylines' },
+    ],
+  },
   {
     key: 'mail',
     label: 'Mail',
@@ -171,6 +184,8 @@ const ICONS: Record<string, React.ReactNode> = {
   library: ico(<><rect x="4" y="4" width="16" height="7" rx="1.5" /><rect x="4" y="13" width="16" height="7" rx="1.5" /><path d="M8 7.5h.01M8 16.5h.01" /></>),
   history: ico(<><path d="M20 12a8 8 0 10-3 6.2" /><path d="M20 6v6h-6" /></>),
   sections: ico(<><path d="M5 5h14M5 12h14M5 19h9" /><circle cx="17.5" cy="19" r="1.6" /></>),
+  homepage: ico(<><path d="M4 11l8-6 8 6" /><path d="M6 10v9h12v-9" /><path d="M10 19v-5h4v5" /></>),
+  taxonomy: ico(<><path d="M4 7h7M4 12h7M4 17h5" /><circle cx="16.5" cy="7" r="2" /><circle cx="16.5" cy="16" r="2" /><path d="M16.5 9v5" /></>),
   ads: ico(<><path d="M4 9l1.5-4h13L20 9" /><path d="M5 9h14v10a1 1 0 01-1 1H6a1 1 0 01-1-1V9z" /><path d="M9.5 20v-6h5v6" /></>),
   alerts: ico(<><path d="M4 10v4l10 4V6L4 10z" /><path d="M14 8.5a3.5 3.5 0 010 7" /><path d="M6 14v4a1.5 1.5 0 003 0v-2.6" /></>),
   readers: ico(<><circle cx="9" cy="9" r="3" /><path d="M3 19a6 6 0 0112 0" /><path d="M16 8.5a3 3 0 010 5" /><path d="M18.5 19a5.5 5.5 0 00-2-4" /></>),
@@ -2553,6 +2568,16 @@ export function Desk() {
           {/* sections */}
           <section className="pane tabpane" id="pane-sections" hidden={tab !== 'sections'}>
             <SectionsPane seated={auth === 'in'} />
+          </section>
+
+          {/* front page */}
+          <section className="pane tabpane" id="pane-homepage" hidden={tab !== 'homepage'}>
+            <HomepagePane seated={auth === 'in'} />
+          </section>
+
+          {/* topics, bylines, menu */}
+          <section className="pane tabpane" id="pane-taxonomy" hidden={tab !== 'taxonomy'}>
+            <TaxonomyPane seated={auth === 'in'} owner={role === 'owner'} />
           </section>
 
           {/* seats */}

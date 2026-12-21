@@ -203,6 +203,9 @@ p { margin: 0; }
 }
 @media (min-width: 1080px) {
   .layout--2 { grid-template-columns: minmax(0, 1fr) 282px; }
+  /* The side column is the desk's switch. Closed, the river owns the whole width rather
+     than leaving a 282px gutter where the column stood. */
+  .layout--2:not(:has(.aside)) { grid-template-columns: minmax(0, 1fr); }
   /* The home grid runs wider than the reading pages and keeps a small gutter off the
      window, because a front page belongs to the edge of the window, not to the text column. */
   main.home { max-width: 1440px; padding-left: 24px; padding-right: 24px; }
@@ -235,6 +238,28 @@ p { margin: 0; }
 }
 
 /* ------------------------------------------------------------------ the bands */
+
+/* The running line the desk can put back up from the Front page screen. Dark chrome like
+   the footer, one red signal word, and the line itself on the move: it repeats once so the
+   loop has no visible seam. Still, the words stay readable at the same size as the masthead. */
+.ticker {
+  display: flex; align-items: center; gap: 12px; overflow: hidden;
+  background: var(--bar-bg); color: #f0f0ec; border-radius: 4px;
+  padding: 9px 12px; margin: 0 0 18px;
+}
+.ticker-k {
+  flex: 0 0 auto; font-family: var(--sans); font-size: 10.5px; font-weight: 700;
+  letter-spacing: .14em; text-transform: uppercase; color: #fff;
+  background: var(--accent); padding: 4px 8px; border-radius: 3px;
+}
+.ticker-run { display: flex; flex: 1 1 auto; min-width: 0; white-space: nowrap; animation: n247-run 34s linear infinite; }
+.ticker-run span { padding-right: 48px; font-size: 13.5px; }
+.ticker:hover .ticker-run { animation-play-state: paused; }
+@keyframes n247-run { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) {
+  .ticker-run { animation: none; overflow: hidden; text-overflow: ellipsis; }
+  .ticker-run span:nth-child(2) { display: none; }
+}
 
 /* Two bands the desk fills from the same river: what everyone read, and what is short
    enough to take without leaving the page. Each row carries the piece's own photograph,
@@ -1350,6 +1375,53 @@ figcaption cite { font-style: normal; color: #85878d; }
   .desk-shell .audit-note { max-width: none; white-space: normal; overflow: visible; }
   .desk-shell .audit-bar .input { flex: 1 1 100%; }
   .desk-shell .audit-count { margin-left: 0; }
+}
+
+/* front page + taxonomy: the doors that arrange the reader's own page */
+
+/* The three lead rules are one choice, so they read as one segmented block rather
+   than three unrelated buttons: the selected one carries the brand edge. */
+.desk-shell .home-rules { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.desk-shell .home-rule {
+  display: grid; gap: 4px; text-align: start; padding: 12px 14px; cursor: pointer;
+  border: 1px solid var(--dk-line); border-radius: 6px; background: var(--dk-card);
+  font-family: inherit; color: var(--dk-ink); transition: border-color .16s var(--dk-ease), background .16s var(--dk-ease);
+}
+.desk-shell .home-rule:hover { border-color: var(--dk-brand-ring); background: #fff; }
+.desk-shell .home-rule strong { font-size: 13px; font-weight: 650; }
+.desk-shell .home-rule em { font-style: normal; font-size: 11.8px; line-height: 1.45; color: var(--dk-muted); }
+.desk-shell .home-rule.is-on { border-color: var(--dk-accent); background: var(--dk-brand-tint); }
+.desk-shell .home-rule.is-on strong { color: var(--dk-accent); }
+
+/* One row per action the desk takes on a list: picks, fields, then the do-it button. */
+.desk-shell .home-pinbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 14px; }
+.desk-shell .home-pinbar .select, .desk-shell .home-pinbar .input { flex: 1 1 200px; min-width: 0; }
+.desk-shell .home-pinbar .input { flex: 2 1 260px; }
+
+/* The counts, each with the sentence that says what it changes on the page. */
+.desk-shell .home-nums { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px 14px; }
+.desk-shell .home-num { display: grid; gap: 5px; align-content: start; }
+.desk-shell .home-num > span { font-size: 12.4px; font-weight: 650; color: var(--dk-ink); }
+.desk-shell .home-num em { font-style: normal; font-size: 11.4px; line-height: 1.4; color: var(--dk-muted); }
+.desk-shell .home-order { max-width: 74px; }
+
+.desk-shell .home-bio { display: grid; gap: 5px; }
+.desk-shell .home-bio > span { font-size: 12.4px; font-weight: 650; }
+.desk-shell .home-bio textarea { resize: vertical; font-family: inherit; }
+
+/* The save line keeps its one caveat beside the button instead of under the fold. */
+.desk-shell .home-save { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 18px 0 0; }
+.desk-shell .home-save em { font-style: normal; font-size: 11.8px; color: var(--dk-muted); }
+
+/* The byline sheet opens under the roster, not over it: the list stays visible while
+   the profile is being written. */
+.desk-shell .home-sheet { border: 1px solid var(--dk-line); border-radius: 6px; background: var(--dk-card); margin-top: 14px; }
+.desk-shell .home-sheet h3 { margin: 0; font-size: 14px; }
+
+.desk-shell .desk-rowbtns { display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 780px) {
+  .desk-shell .home-pinbar .select, .desk-shell .home-pinbar .input { flex: 1 1 100%; }
+  .desk-shell .home-nums { grid-template-columns: 1fr; }
 }
 
 /* library date strip */

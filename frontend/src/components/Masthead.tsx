@@ -4,6 +4,7 @@ import React, { Suspense, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { useEdition } from './Edition';
 import { LANGS } from '@/lib/i18n';
+import { useMenu } from './home';
 
 /* Kept off the tab row on purpose: these are desk doors, not sections a reader browses. */
 export const EXTRA: [string, string][] = [
@@ -61,9 +62,11 @@ function Logo() {
 }
 
 function NavList({ ui, pathname }: { ui: Ui; pathname: string | null }) {
+  /* The desk's own menu once the register has a door for it, the filed row until then. */
+  const doors = useMenu('main', LINKS);
   return (
     <>
-      {LINKS.map(([href, label]) => {
+      {doors.map(([href, label]) => {
         const on = pathname === href;
         return (
           <a key={href} href={href} className={on ? 'is-on' : undefined} aria-current={on ? 'page' : undefined}>

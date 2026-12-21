@@ -5,6 +5,7 @@ import { useEdition } from './Edition';
 import { AFFAIRS } from '@/lib/i18n';
 import { letterPrefs, saveLetterPrefs } from '@/lib/store';
 import { apiUrl } from '@/lib/config';
+import { useMenu } from './home';
 
 const FOOT: [string, [string, string][]][] = [
   ['News247', [['/about', 'About us'], ['/about#independence', 'Editorial independence'],
@@ -21,6 +22,11 @@ export function Footer() {
   /* The subjects a reader may ask the letter for: the marks a piece carries, plus the
      sub-sections the news desk has opened (3.4). */
   const [subjects, setSubjects] = useState<string[]>(AFFAIRS);
+  /* A door the desk put in the footer leads the columns; the filed rows follow it. */
+  const doors = useMenu('footer', []);
+  const cols: [string, [string, string][]][] = doors.length
+    ? [['From the desk', doors], ...FOOT]
+    : FOOT;
 
   useEffect(() => {
     fetch(apiUrl('/api/subjects/'))
@@ -65,7 +71,7 @@ export function Footer() {
     <div className="footer">
       <div className="wrap footer-in">
         <div className="footer-cols">
-          {FOOT.map(([heading, links]) => (
+          {cols.map(([heading, links]) => (
             <div key={heading}>
               <h5>{ui(heading)}</h5>
               <ul>

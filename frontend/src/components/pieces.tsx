@@ -3,16 +3,34 @@
 import React from 'react';
 import { useEdition } from './Edition';
 import { AdCreative, Piece, imgSrc, pieceHref } from '@/lib/config';
+import { useBylines, useTopics } from './home';
 
 export function Kicker({ item }: { item: Pick<Piece, 'kind' | 'label'> }) {
   const { ui } = useEdition();
   return <span className={`kicker${item.kind === 'news' ? ' kicker--news' : ''}`}>{ui(item.label)}</span>;
 }
 
+/** The mark a piece wears (10.2). A topic the desk registered opens its page; a mark it
+    never named stays the plain chip it has always been, so a typo cannot become a door. */
+export function TagChip({ name }: { name: string }) {
+  const { ui } = useEdition();
+  const slug = useTopics()[name];
+  const chip = `chip chip--${name}`;
+  return slug
+    ? <a className={chip} href={`/topic/${slug}`}>{ui(name)}</a>
+    : <span className={chip}>{ui(name)}</span>;
+}
+
 export function Meta({ item }: { item: Pick<Piece, 'author' | 'when' | 'mins'> }) {
   const { ui, locDate, locNum } = useEdition();
+  const bylines = useBylines();
   const bits: React.ReactNode[] = [];
-  if (item.author) bits.push(item.author);
+  if (item.author) {
+    /* A byline the desk gave a profile to opens that page; one it never registered stays
+       the plain name it always printed as. */
+    const slug = bylines[item.author.toLowerCase()];
+    bits.push(slug ? <a href={`/author/${slug}`}>{item.author}</a> : item.author);
+  }
   bits.push(locDate(item.when));
   if (item.mins) bits.push(`${locNum(item.mins)} ${ui('min')}`);
   return (
@@ -34,9 +52,7 @@ export function Card({ item }: { item: Piece }) {
     ? <span className="views">{fmtViews(item.views)} {ui('reads')}</span>
     : null;
   const sponsor = item.sponsored ? <span className="chip chip--sponsored">{ui('Sponsored')}</span> : null;
-  const tag = item.tags && item.tags.length
-    ? <span className={`chip chip--${item.tags[0]}`}>{ui(item.tags[0])}</span>
-    : null;
+  const tag = item.tags && item.tags.length ? <TagChip name={item.tags[0]} /> : null;
   const href = pieceHref(item);
   const src = imgSrc(item.img);
   const langAttr = lang === 'en' ? undefined : lang;
@@ -85,9 +101,7 @@ export function Feature({ item }: { item: Piece }) {
   const views = item.kind === 'article'
     ? <span className="views">{fmtViews(item.views)} {ui('reads')}</span>
     : null;
-  const tag = item.tags && item.tags.length
-    ? <span className={`chip chip--${item.tags[0]}`}>{ui(item.tags[0])}</span>
-    : null;
+  const tag = item.tags && item.tags.length ? <TagChip name={item.tags[0]} /> : null;
   const sponsor = item.sponsored ? <span className="chip chip--sponsored">{ui('Sponsored')}</span> : null;
   const href = pieceHref(item);
   const src = imgSrc(item.img);
