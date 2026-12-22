@@ -207,6 +207,9 @@ EMAIL_USE_SSL = (os.getenv('EMAIL_USE_SSL') or '').lower() in ('1', 'true', 'yes
 # A public absolute URL is required by mail clients, and a link in a letter has to
 # start somewhere; the desk's pages ride on it too.
 SITE_URL = (os.getenv('SITE_URL') or 'https://www.news-24.today').rstrip('/')
+# Public origin of this Django API, used in confirm and unsubscribe links. When
+# unset they ride on SITE_URL, whose /api/* paths the frontend proxies here.
+API_PUBLIC_URL = (os.getenv('API_PUBLIC_URL') or '').rstrip('/')
 DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL') or 'no-reply@news-24.today'
 SERVER_EMAIL = DEFAULT_FROM_EMAIL
 EMAIL_LOGO_URL = os.getenv('EMAIL_LOGO_URL') or ''

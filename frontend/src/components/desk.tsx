@@ -46,7 +46,7 @@ const PERMS: Record<Role, TabName[]> = {
   contributor: ['today', 'new', 'library', 'history', 'inbox'],
   admanager: ['dashboard', 'ads', 'activity'],
   opinion: ['today', 'new', 'scheduled', 'library', 'history', 'sections', 'alerts', 'readers', 'inbox'],
-  news: ['today', 'new', 'scheduled', 'library', 'history', 'inbox'],
+  news: ['today', 'new', 'scheduled', 'library', 'history', 'sections', 'inbox'],
 };
 
 const ROLE_NOTES: Record<Role, string> = {
@@ -258,7 +258,6 @@ const SUBJECTS = ['Politics', 'Economics', 'International', 'Society', 'Sports']
 /* The quick marks a desk puts above a headline, and the datelines it files from (1.1). */
 const KICKERS = ['Exclusive', 'Analysis', 'Developing', 'Fact Check', 'Explainer', 'Live', 'Interview'];
 const PLACES = ['Kathmandu', 'Pokhara', 'Lalitpur', 'Biratnagar', 'Bharatpur', 'Butwal', 'Hetauda', 'Dhangadhi', 'Janakpur', 'Nepalgunj'];
-const SUBS_KEY = 'news247.subs';
 const BASE_SUBS = ['Sports'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -610,7 +609,7 @@ export function Desk() {
     body: "Kathmandu's water problem is old, and the honesty with which it is described is not.",
     label: 'Opinion',
     subject: 'Politics',
-    sub: 'Sports',
+    sub: '',
     newSub: '',
     author: 'R. Shrestha',
     place: 'Kathmandu',
@@ -1083,41 +1082,49 @@ export function Desk() {
 
   useEffect(() => {
     let alive = true;
-    (async () => {
-      await Promise.resolve();
-      if (!alive) return;
-      try {
-        const added = JSON.parse(localStorage.getItem(SUBS_KEY) || '[]');
-        if (alive && Array.isArray(added)) {
-          setSubs(BASE_SUBS.concat(added.map(String).filter((s: string) => BASE_SUBS.indexOf(s) === -1)));
+    if (auth !== 'in') return;
+    deskApi('/api/desk/sections/')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { sections?: { label: string; group: string; on: boolean }[] } | null) => {
+        if (!alive || !d || !Array.isArray(d.sections)) return;
+        const names: string[] = [];
+        for (const s of d.sections) {
+          if (s.group === 'sub' && s.on && s.label && names.indexOf(s.label) === -1) names.push(s.label);
         }
-      } catch {}
-    })();
+        setSubs(BASE_SUBS.concat(names.filter((s) => BASE_SUBS.indexOf(s) === -1)));
+      })
+      .catch(() => {});
     return () => {
       alive = false;
     };
-  }, []);
+  }, [auth]);
 
-  const addSub = () => {
-    const name = c.newSub.trim();
+  const addSub = async () => {
+    const name = c.newSub.trim().slice(0, 40);
     if (!name) {
       toast('Give the sub-section a name first.');
       return;
     }
-    let added: string[] = [];
     try {
-      const parsed = JSON.parse(localStorage.getItem(SUBS_KEY) || '[]');
-      if (Array.isArray(parsed)) added = parsed.map(String);
-    } catch {}
-    if (added.indexOf(name) === -1 && BASE_SUBS.indexOf(name) === -1) {
-      added.push(name);
-      try {
-        localStorage.setItem(SUBS_KEY, JSON.stringify(added));
-      } catch {}
+      const res = await deskApi('/api/desk/sections/', {
+        method: 'POST',
+        body: JSON.stringify({ label: name, group: 'sub', on: true, in_letter: false }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok && !(res.status === 400 && data && data.code === 'duplicate_key')) {
+        toast((data && data.detail) || 'The sub-section could not be opened.');
+        return;
+      }
+      setSubs((prev) => (prev.indexOf(name) !== -1 ? prev : prev.concat(name)));
+      setC((p) => ({ ...p, newSub: '', sub: name }));
+      toast(
+        res.ok
+          ? `${name} is open inside News. Readers and every editor see it now.`
+          : `${name} is already on the News list.`,
+      );
+    } catch {
+      toast('The desk API is unreachable. The sub-section was not opened.');
     }
-    setSubs(BASE_SUBS.concat(added.filter((s) => BASE_SUBS.indexOf(s) === -1)));
-    setC((p) => ({ ...p, newSub: '', sub: name }));
-    toast(`${name} is open. It reaches the News rail as soon as one piece is filed under it.`);
   };
 
   /* ------------------------------------------------------------ composer */
@@ -1175,7 +1182,7 @@ export function Desk() {
       body: p.body || '',
       label: p.label,
       subject: p.subject,
-      sub: p.section || prev.sub,
+      sub: p.section || '',
       author: p.author,
       place: p.place || '',
       minsOverride: p.mins_locked && p.mins ? String(p.mins) : '',
@@ -2264,15 +2271,22 @@ export function Desk() {
                 <div className="field">
                   <span className="label">Sub-section inside News</span>
                   <p className="hint">
-                    News is one door for the reader. What sits under it is the news editor&apos;s own call: open a
-                    sub-section here and it appears on the News rail as soon as one piece is filed under it.
+                    News is one door for the reader, with Sports and your own sub-sections sitting inside it. A
+                    sub-section you open here is saved on the server and shows inside News for every reader and editor.
                   </p>
                   <div className="desk-subs" id="subChips">
                     {subs.map((s) => (
-                      <span className="desk-sub" key={s}>
+                      <button
+                        type="button"
+                        className={`desk-sub${c.sub === s ? ' is-on' : ''}`}
+                        key={s}
+                        aria-pressed={c.sub === s}
+                        title={`Files this news item inside News under ${s}.`}
+                        onClick={() => up('sub', s)}
+                      >
                         {s}
-                        {BASE_SUBS.indexOf(s) === -1 && <i>opened by the desk</i>}
-                      </span>
+                        {BASE_SUBS.indexOf(s) === -1 && <i>desk sub-section</i>}
+                      </button>
                     ))}
                   </div>
                   <div className="grid-2" style={{ marginTop: 10 }}>
@@ -2281,6 +2295,8 @@ export function Desk() {
                         File this news item under
                       </label>
                       <select className="select" id="cSub" value={c.sub} onChange={(e) => up('sub', e.target.value)}>
+                        <option value="">News front page (no sub-section)</option>
+                        {c.sub && subs.indexOf(c.sub) === -1 && <option value={c.sub}>{c.sub}</option>}
                         {subs.map((s) => (
                           <option key={s}>{s}</option>
                         ))}
@@ -2293,6 +2309,7 @@ export function Desk() {
                       <input
                         className="input"
                         id="newSub"
+                        maxLength={40}
                         value={c.newSub}
                         onChange={(e) => up('newSub', e.target.value)}
                         placeholder="One or two words, as printed on the rail"
@@ -2300,15 +2317,16 @@ export function Desk() {
                     </div>
                   </div>
                   <div className="actions" style={{ marginTop: 2 }}>
-                    <button
+                    <ConfirmButton
                       className="btn btn--ghost btn--sm"
                       id="addSubBtn"
-                      type="button"
-                      title="Opens the sub-section and adds it to the list above. It reaches the News rail once a piece is filed under it."
-                      onClick={addSub}
+                      title="Opens the sub-section on the server so readers and every editor see it inside News."
+                      question="Open this sub-section inside News?"
+                      detail={`${c.newSub.trim() || 'This name'} will appear in the sub-section row when a reader opens News.`}
+                      onConfirm={addSub}
                     >
                       Open the sub-section
-                    </button>
+                    </ConfirmButton>
                   </div>
                 </div>
                 )}
@@ -2967,7 +2985,7 @@ export function Desk() {
           <section className="pane tabpane" id="pane-sections" hidden={tab !== 'sections'}>
             {visited.indexOf('sections') !== -1 && (
               <>
-            <SectionsPane seated={auth === 'in'} />
+            <SectionsPane seated={auth === 'in'} role={role} />
               </>
             )}
           </section>
@@ -3369,49 +3387,65 @@ export function Desk() {
               <h3>How a published piece reaches a subscriber</h3>
               <ul className="list">
                 <li>
-                  <a href="#">Publishing is the trigger</a>
+                  <span className="lt">Publishing is the trigger</span>
                   <span>
-                    The letter is queued the moment a piece moves from draft to published. There is no second list an
-                    editor signs a piece on to, and nothing waits for the next morning.
+                    The letter fires the moment a piece moves from not live to live: Publish, Approve and publish, or a
+                    bulk publish. There is no second list an editor signs a piece on to.
                   </span>
                 </li>
                 <li>
-                  <a href="#">A scheduled piece fires at its own second</a>
+                  <span className="lt">A scheduled piece fires when the clock publishes it</span>
                   <span>
-                    Set for 18:20 Nepal time and the send queues at 18:20, whether or not anyone is at the desk.
+                    The publish clock runs on reader and desk requests, at most once every ten seconds per process, and
+                    publishes every piece whose scheduled Nepal time has passed. Render runs no separate cron job, so a
+                    scheduled piece goes out at the first request at or after its minute, not at an exact unattended second.
                   </span>
                 </li>
                 <li>
-                  <a href="#">The subject the piece is filed under is the key</a>
+                  <span className="lt">The subject mark on the piece is the key</span>
                   <span>
-                    A reader&apos;s ticks are matched against the mark on the piece. A column filed under Economics
-                    reaches everyone who asked for Economics, and the single door called Current affairs is what the
-                    reader browses by, never what the send sorts by.
+                    A confirmed reader gets the piece only when their ticks include the piece&apos;s subject (Politics,
+                    Economics, International, Society or Sports). Sub-sections inside News organise the reading page; the
+                    main subject tick decides who receives the letter.
                   </span>
                 </li>
                 <li>
-                  <a href="#">Switched off per piece</a>
+                  <span className="lt">Only confirmed addresses get articles</span>
+                  <span>
+                    A new address gets one confirmation note whose link lasts 7 days. Until it is clicked, that address
+                    receives nothing. Every letter carries a one-click unsubscribe link at the foot and a List-Unsubscribe
+                    header, and an unsubscribed address is deleted from the list.
+                  </span>
+                </li>
+                <li>
+                  <span className="lt">Once per piece, ever</span>
+                  <span>
+                    Each piece gets one send record on the server. Unpublishing and publishing again, editing, or
+                    reverting to an earlier version never sends the same piece a second time.
+                  </span>
+                </li>
+                <li>
+                  <span className="lt">Switched off per piece</span>
                   <span>
                     Turn off &quot;Include in the article letter&quot; and the piece enters no letter, published now or
-                    scheduled later.
+                    later.
                   </span>
                 </li>
                 <li>
-                  <a href="#">What the letter carries</a>
+                  <span className="lt">What the letter carries</span>
                   <span>
-                    Headline, one line, the subject it was filed under, the picture, the time it went out, and the
-                    Sponsored chip when the piece is paid.
+                    Headline, dek, the subject it was filed under, the picture, the Nepal-time publish stamp, a Sponsored
+                    mark when the piece is paid, a link to the full piece, and an unsubscribe link.
                   </span>
-                </li>
-                <li>
-                  <a href="#">What it does not do</a>
-                  <span>A browser alert is its own thing. Only Breaking rings one, and three in a day is the ceiling.</span>
                 </li>
               </ul>
               <p className="hint" style={{ marginTop: 10 }}>
-                Nothing on this page has a server behind it, so no letter leaves the prototype. In the build the send is
-                a queued job: the piece publishes, the subscribers whose ticks match are looked up, and the batch goes
-                out within a few minutes so one large list cannot delay another.
+                Delivery runs on the server through Resend over HTTPS. On Render, set EMAIL_BACKEND to
+                apps.common.email.EmailBackend with RESEND_API_KEY and a DEFAULT_FROM_EMAIL on a domain verified in Resend;
+                with the default console backend, letters are written to the service log and no inbox receives them. Sends
+                run off the request thread, spaced under Resend&apos;s per-second ceiling with retries on rate limits. The
+                Readers desk lists the latest 10 sends with matched, sent and failed counts; a redeploy in the middle of a
+                very large batch can stop the unsent tail, which shows as Sent below Matching readers.
               </p>
             </div>
               </>

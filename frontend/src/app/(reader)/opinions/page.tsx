@@ -37,9 +37,9 @@ const SUBJECT_TAGS: [string, string, string?][] = [
   ['all', 'Everything', 'सबै'],
   ['cat:Politics', 'Opinion politics', 'विचार राजनीति'],
   ['cat:Economics', 'Opinion economics', 'विचार अर्थतन्त्र'],
-  ['cat:International', 'Opinion international relations', 'विचार अन्तर्राष्ट्रिय'],
+  ['cat:International', 'Opinion international affairs', 'विचार अन्तर्राष्ट्रिय'],
   ['cat:Society', 'Opinion society', 'विचार समाज'],
-  ['cat:Sports', 'Opinion Sports', 'विचार खेल'],
+  ['cat:Sports', 'Opinion sports', 'विचार खेल'],
 ];
 
 export default function OpinionsPage() {
@@ -48,7 +48,7 @@ export default function OpinionsPage() {
       <div className="head">
         <p className="eyebrow" data-ne="प्रकाशन">The publication</p>
         <h1 data-ne="विचार">Opinion</h1>
-        <p className="sub" data-ne="News247 वास्तवमै यसकै लागि छ। हस्ताक्षरित विचार स्तम्भ, प्रत्येकमा एउटा फोटो र पाठकले मागेको अनुवाद। कुन लेख माथि बस्छ भन्ने निर्णय डेस्कको हो।">This is what News247 exists for. Signed opinion columns, each with one photograph and a translation the reader asks for. The desk chooses what sits at the top.</p>
+        <p className="sub" data-ne="राजनीति, अर्थतन्त्र, अन्तर्राष्ट्रिय, समाज र खेलका हस्ताक्षरित विचार लेखहरू, प्रत्येकमा एउटा तस्बिर। लेखको विषय विचार सम्पादकले टिप्छन्।">Signed opinion columns on politics, economics, international affairs, society and sports, each with one photograph. The opinion editor marks the subject of every column.</p>
       </div>
 
       <div className="layout layout--2">

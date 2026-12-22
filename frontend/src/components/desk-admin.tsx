@@ -779,10 +779,13 @@ export function LibraryPane({
 
 /* ------------------------------------------------------------------ sections */
 
-export function SectionsPane({ seated }: { seated: boolean }) {
+export function SectionsPane({ seated, role = 'owner' }: { seated: boolean; role?: string }) {
   const { toast } = useEdition();
   const [rows, setRows] = useState<Door[]>([]);
-  const [draft, setDraft] = useState({ key: '', label: '', label_ne: '', group: 'beat' });
+  const [draft, setDraft] = useState({ key: '', label: '', label_ne: '', group: role === 'owner' ? 'beat' : 'sub' });
+  const isOwner = role === 'owner';
+  const canSub = ['owner', 'editor', 'news'].indexOf(role) !== -1;
+  const visible = isOwner ? rows : rows.filter((r) => r.group === 'sub');
 
   const load = async () => {
     const d = await get<{ sections: Door[] }>('/api/desk/sections/');
@@ -802,14 +805,18 @@ export function SectionsPane({ seated }: { seated: boolean }) {
   };
 
   const add = async () => {
-    if (!draft.label.trim() || !draft.key.trim()) {
+    const sub = !isOwner || draft.group === 'sub';
+    if (!draft.label.trim() || (!sub && !draft.key.trim())) {
       toast('A door needs a label and a key before it can open.');
       return;
     }
-    const ok = await send('/api/desk/sections/', 'POST', draft);
-    toast(ok ? `${draft.label} is on the index.` : 'That key is already on the index.');
+    const body = sub
+      ? { label: draft.label.trim(), label_ne: draft.label_ne.trim(), group: 'sub', in_letter: false }
+      : draft;
+    const ok = await send('/api/desk/sections/', 'POST', body);
+    toast(ok ? `${draft.label.trim()} is open.` : 'That name is already on the index, or your role cannot open it.');
     if (ok) {
-      setDraft({ key: '', label: '', label_ne: '', group: draft.group });
+      setDraft({ key: '', label: '', label_ne: '', group: sub ? 'sub' : draft.group });
       void load();
     }
   };
@@ -822,11 +829,13 @@ export function SectionsPane({ seated }: { seated: boolean }) {
 
   return (
     <>
-      <h2>The index</h2>
+      <h2>{isOwner ? 'The index' : 'News sub-sections'}</h2>
       <p className="sub">
-        The chips above the river, the doors in the drawer and the ticks in the letter all read this one list. A key is
-        the filter the river already understands: a standing mode, <code>cat:Politics</code> for a beat,{' '}
-        <code>sub:Cricket</code> for a news sub-section.
+        {isOwner
+          ? 'The chips above the river, the doors in the drawer and the ticks in the letter all read this one list. A key is the filter the river already understands: a standing mode, cat:Politics for a beat, sub:Cricket for a news sub-section.'
+          : canSub
+            ? 'Sub-sections sit inside News on the reader site. Sports is always there; anything you open here joins it and disappears only when you switch it off or remove it.'
+            : 'These are the sub-sections inside News. Only the owner, desk editors and news editors open or remove them.'}
       </p>
 
       <table className="table">
@@ -835,124 +844,158 @@ export function SectionsPane({ seated }: { seated: boolean }) {
             <th>Door</th>
             <th>Nepali</th>
             <th>Key</th>
-            <th>Kind</th>
+            {isOwner && <th>Kind</th>}
             <th>Order</th>
             <th>In the river</th>
-            <th>A letter subject</th>
+            {isOwner && <th>A letter subject</th>}
             <th className="ta-r">Desk</th>
           </tr>
         </thead>
         <tbody>
-          {rows.map((r) => (
-            <tr key={r.id}>
-              <td>{r.label}</td>
-              <td>{r.label_ne || 'Not set'}</td>
-              <td>
-                <code>{r.key}</code>
-              </td>
-              <td>{r.group}</td>
-              <td>
-                <input
-                  className="input input--narrow"
-                  type="number"
-                  value={r.order}
-                  onChange={(e) => void patch(r, { order: Number(e.target.value) })}
-                />
-              </td>
-              <td>
-                <input className="switch" type="checkbox" checked={r.on} onChange={(e) => void patch(r, { on: e.target.checked })} />
-              </td>
-              <td>
-                <input
-                  className="switch"
-                  type="checkbox"
-                  checked={r.in_letter}
-                  onChange={(e) => void patch(r, { in_letter: e.target.checked })}
-                />
-              </td>
-              <td className="ta-r">
-                <ConfirmButton
-                  className="btn btn--ghost btn--sm"
-                  question="Remove this door from the index?"
-                  detail="The chips, the drawer and the letter stop offering it."
-                  title="Removes this door from the index everywhere it appears."
-                  onConfirm={() => drop(r)}
-                >
-                  Remove
-                </ConfirmButton>
+          {visible.map((r) => {
+            const editable = isOwner || (canSub && r.group === 'sub');
+            return (
+              <tr key={r.id}>
+                <td>{r.label}</td>
+                <td>{r.label_ne || 'Not set'}</td>
+                <td>
+                  <code>{r.key}</code>
+                </td>
+                {isOwner && <td>{r.group}</td>}
+                <td>
+                  {editable ? (
+                    <input
+                      className="input input--narrow"
+                      type="number"
+                      value={r.order}
+                      onChange={(e) => void patch(r, { order: Number(e.target.value) })}
+                    />
+                  ) : (
+                    r.order
+                  )}
+                </td>
+                <td>
+                  <input
+                    className="switch"
+                    type="checkbox"
+                    disabled={!editable}
+                    checked={r.on}
+                    onChange={(e) => void patch(r, { on: e.target.checked })}
+                  />
+                </td>
+                {isOwner && (
+                  <td>
+                    <input
+                      className="switch"
+                      type="checkbox"
+                      disabled={r.group === 'sub'}
+                      title={r.group === 'sub' ? 'A sub-section sits inside News; letter ticks stay the subject beats.' : 'Offer this beat in the letter.'}
+                      checked={r.in_letter && r.group !== 'sub'}
+                      onChange={(e) => void patch(r, { in_letter: e.target.checked })}
+                    />
+                  </td>
+                )}
+                <td className="ta-r">
+                  {editable && (
+                    <ConfirmButton
+                      className="btn btn--ghost btn--sm"
+                      question={r.group === 'sub' ? 'Remove this sub-section from News?' : 'Remove this door from the index?'}
+                      detail={r.group === 'sub' ? 'Pieces already filed under it stay published on the News front page.' : 'The chips, the drawer and the letter stop offering it.'}
+                      title={r.group === 'sub' ? 'Removes this sub-section from inside News.' : 'Removes this door from the index everywhere it appears.'}
+                      onConfirm={() => drop(r)}
+                    >
+                      Remove
+                    </ConfirmButton>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+          {visible.length === 0 && (
+            <tr>
+              <td colSpan={isOwner ? 8 : 6}>
+                <p className="hint">No sub-sections are open yet. Sports opens by default once the section table is seeded.</p>
               </td>
             </tr>
-          ))}
+          )}
         </tbody>
       </table>
 
-      <div className="block">
-        <h3>Open a new door</h3>
-        <div className="grid-2">
-          <div className="field">
-            <label className="label" htmlFor="dLabel">
-              Label
-            </label>
-            <input className="input" id="dLabel" value={draft.label} onChange={(e) => setDraft({ ...draft, label: e.target.value })} />
+      {(isOwner || canSub) && (
+        <div className="block">
+          <h3>{isOwner && draft.group !== 'sub' ? 'Open a new door' : 'Open a sub-section inside News'}</h3>
+          <div className="grid-2">
+            <div className="field">
+              <label className="label" htmlFor="dLabel">
+                Label
+              </label>
+              <input className="input" id="dLabel" maxLength={40} value={draft.label} onChange={(e) => setDraft({ ...draft, label: e.target.value })} />
+            </div>
+            <div className="field">
+              <label className="label" htmlFor="dNe">
+                Nepali label
+              </label>
+              <input className="input" id="dNe" maxLength={40} value={draft.label_ne} onChange={(e) => setDraft({ ...draft, label_ne: e.target.value })} />
+            </div>
+            {isOwner && (
+              <>
+                <div className="field">
+                  <label className="label" htmlFor="dKey">
+                    Key
+                  </label>
+                  <input
+                    className="input"
+                    id="dKey"
+                    placeholder={draft.group === 'sub' ? 'Filled from the label automatically' : 'cat:Technology'}
+                    value={draft.key}
+                    onChange={(e) => setDraft({ ...draft, key: e.target.value })}
+                  />
+                </div>
+                <div className="field">
+                  <label className="label" htmlFor="dGroup">
+                    Kind
+                  </label>
+                  <select className="select" id="dGroup" value={draft.group} onChange={(e) => setDraft({ ...draft, group: e.target.value })}>
+                    <option value="mode">Desk mode</option>
+                    <option value="beat">Beat</option>
+                    <option value="sub">Sub-section</option>
+                  </select>
+                </div>
+              </>
+            )}
           </div>
-          <div className="field">
-            <label className="label" htmlFor="dNe">
-              Nepali label
-            </label>
-            <input className="input" id="dNe" value={draft.label_ne} onChange={(e) => setDraft({ ...draft, label_ne: e.target.value })} />
-          </div>
-          <div className="field">
-            <label className="label" htmlFor="dKey">
-              Key
-            </label>
-            <input
-              className="input"
-              id="dKey"
-              placeholder="cat:Technology"
-              value={draft.key}
-              onChange={(e) => setDraft({ ...draft, key: e.target.value })}
-            />
-          </div>
-          <div className="field">
-            <label className="label" htmlFor="dGroup">
-              Kind
-            </label>
-            <select className="select" id="dGroup" value={draft.group} onChange={(e) => setDraft({ ...draft, group: e.target.value })}>
-              <option value="mode">Desk mode</option>
-              <option value="beat">Beat</option>
-              <option value="sub">Sub-section</option>
-            </select>
+          <div className="actions">
+            <ConfirmButton
+              className="btn"
+              question={!isOwner || draft.group === 'sub' ? 'Open this sub-section inside News?' : 'Add this door to the index?'}
+              detail={!isOwner || draft.group === 'sub' ? 'Readers and every editor see it in the News sub-section row straight away.' : 'It appears in the chips, the drawer and the letter.'}
+              title={!isOwner || draft.group === 'sub' ? 'Adds a sub-section inside News for every reader.' : 'Adds a new door to the index from the label and key above.'}
+              onConfirm={add}
+            >
+              {isOwner && draft.group !== 'sub' ? 'Add it to the index' : 'Open the sub-section'}
+            </ConfirmButton>
           </div>
         </div>
-        <div className="actions">
-          <ConfirmButton
-            className="btn"
-            question="Add this door to the index?"
-            detail="It appears in the chips, the drawer and the letter."
-            title="Adds a new door to the index from the label and key above."
-            onConfirm={add}
-          >
-            Add it to the index
-          </ConfirmButton>
-        </div>
-      </div>
+      )}
     </>
   );
 }
 
 /* ------------------------------------------------------------------ readers */
 
+type DeliveryRow = { id: number; title: string; subject: string; matched: number; sent: number; failed: number; at: string };
+
 export function ReadersPane({ seated }: { seated: boolean }) {
   const { toast } = useEdition();
-  const [data, setData] = useState<{ total: number; confirmed: number; bySubject: Record<string, number>; recent: Reader[] } | null>(
-    null
-  );
+  const [data, setData] = useState<{
+    total: number; confirmed: number; bySubject: Record<string, number>; recent: Reader[]; deliveries?: DeliveryRow[];
+  } | null>(null);
   const [page, setPage] = useState(1);
 
   useEffect(() => {
     if (!seated) return;
     let alive = true;
-    get<{ total: number; confirmed: number; bySubject: Record<string, number>; recent: Reader[] }>(
+    get<{ total: number; confirmed: number; bySubject: Record<string, number>; recent: Reader[]; deliveries?: DeliveryRow[] }>(
       `/api/desk/readers/?page=${page}&size=20`
     ).then((d) => {
       if (alive && d) setData(d);
@@ -1021,6 +1064,44 @@ export function ReadersPane({ seated }: { seated: boolean }) {
         </div>
       )}
 
+      <div className="block">
+        <h3>Recent letter sends</h3>
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Headline</th>
+              <th>Subject</th>
+              <th>Matching readers</th>
+              <th>Sent</th>
+              <th>Failed</th>
+              <th>When</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(data?.deliveries || []).map((d) => (
+              <tr key={d.id}>
+                <td>{d.title}</td>
+                <td>{d.subject || '-'}</td>
+                <td>{d.matched.toLocaleString()}</td>
+                <td>{d.sent.toLocaleString()}</td>
+                <td>{d.failed ? d.failed.toLocaleString() : '0'}</td>
+                <td>{when(d.at)}</td>
+              </tr>
+            ))}
+            {(data?.deliveries || []).length === 0 && (
+              <tr>
+                <td colSpan={6}>
+                  <p className="hint">No letter has been triggered by a publish yet.</p>
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+        <p className="hint" style={{ marginTop: 8 }}>
+          A piece writes one row here the first time it goes live. Only confirmed readers whose ticks match its subject receive it; with no mail provider set on Render, letters are logged in the service log instead of delivered.
+        </p>
+      </div>
+
       <table className="table">
         <thead>
           <tr>
@@ -1035,7 +1116,7 @@ export function ReadersPane({ seated }: { seated: boolean }) {
           {(data?.recent || []).map((r) => (
             <tr key={r.id}>
               <td>{r.email}</td>
-              <td>{r.subjects.length ? r.subjects.join(', ') : 'Everything'}</td>
+              <td>{r.subjects.length ? r.subjects.join(', ') : 'None (receives nothing)'}</td>
               <td>{when(r.at)}</td>
               <td>
                 <span className={`chip chip--${r.confirmed ? 'live' : 'draft'}`}>{r.confirmed ? 'Confirmed' : 'Unconfirmed'}</span>

@@ -15,10 +15,11 @@ export const EXTRA: [string, string][] = [
 
 export const LINKS: [string, string][] = [
   ['/', 'Home'],
+  ['/news', 'News'],
   ['/stories', 'All stories'],
   ['/opinions', 'Opinion'],
   ['/archive', 'Archive'],
-  ['/saved', 'Saved'],
+  ['/saved', 'Saved articles'],
   ['/about', 'About'],
 ];
 

@@ -122,12 +122,14 @@ function LetterLine() {
         body: JSON.stringify({ email, subjects: prefs }),
       });
       if (!res.ok) throw new Error();
+      const d = await res.json().catch(() => ({}));
+      setEmail('');
+      toast(d.confirmed ? ui('Your letter subjects are updated.') : ui('Check your inbox. Confirm once and only the subjects you ticked will arrive.'));
+      return;
     } catch {
-      toast('The letter could not be reached. Try again.');
+      toast(ui('The letter could not be reached. Try again.'));
       return;
     }
-    setEmail('');
-    toast(ui('Check your inbox. Confirm once and only the subjects you ticked will arrive.'));
   };
 
   return (
@@ -348,7 +350,7 @@ export function ReadPage({ piece }: { piece: PieceDetail }) {
         <div className="subnav" data-sublinks hidden={!subs.length}>
           <span className="sub-k">{ui('News')}</span>
           {subs.map((s) => (
-            <a key={s} className="sub" href={'/stories?tag=' + encodeURIComponent(s)} lang={langAttr}>{ui(s)}</a>
+            <a key={s} className={`sub${piece.section === s ? ' is-on' : ''}`} href={'/stories?tag=' + encodeURIComponent('sub:' + s)} lang={langAttr}>{ui(s)}</a>
           ))}
         </div>
       )}

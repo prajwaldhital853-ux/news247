@@ -59,12 +59,14 @@ export function Footer() {
         body: JSON.stringify({ email, subjects: prefs }),
       });
       if (!res.ok) throw new Error();
+      const d = await res.json().catch(() => ({}));
+      setEmail('');
+      toast(d.confirmed ? ui('Your letter subjects are updated.') : ui('Check your inbox. Confirm once and only the subjects you ticked will arrive.'));
+      return;
     } catch {
-      toast('The letter could not be reached. Try again.');
+      toast(ui('The letter could not be reached. Try again.'));
       return;
     }
-    setEmail('');
-    toast(ui('Check your inbox. Confirm once and only the subjects you ticked will arrive.'));
   };
 
   return (
@@ -115,7 +117,7 @@ export function Footer() {
           </div>
         </form>
         <p className="fine">
-          {ui('News247 is an independent opinion publication with a daily news desk. Editions in English, Nepali, Hindi and Urdu; the language a piece was filed in is the one that stands.')}
+          {ui('News247 is an independent opinion publication with a daily news desk. Editions in English, Nepali, Hindi, Chinese, Spanish and French; the language a piece was filed in is the one that stands.')}
         </p>
       </div>
     </div>

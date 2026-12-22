@@ -1,7 +1,7 @@
 'use client';
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Lang, TABLES, THOUSAND, fmtViews as fmtViewsFn, locDate as locDateFn, locNum as locNumFn, tr as trFn, txt as txtFn, ui as uiFn } from '@/lib/i18n';
+import { LANG_CODES, Lang, TABLES, THOUSAND, fmtViews as fmtViewsFn, locDate as locDateFn, locNum as locNumFn, tr as trFn, txt as txtFn, ui as uiFn } from '@/lib/i18n';
 import { LANG_KEY, THEME_KEY } from '@/lib/store';
 
 interface EditionCtx {
@@ -70,8 +70,7 @@ function runFilePass(lang: Lang) {
     node.childNodes.forEach((child) => {
       if (child.nodeType === Node.TEXT_NODE) {
         const host = child.parentElement;
-        if (!host || host.closest('[data-lang], .creative, script, style')) return;
-        if (lang === 'ne' && host.closest('[data-ne]')) return;
+        if (!host || host.closest('[data-lang], [data-ne], .creative, script, style')) return;
         if (!FILED.has(child)) {
           const raw = child.textContent || '';
           const key = norm(raw);
@@ -87,17 +86,25 @@ function runFilePass(lang: Lang) {
         const filed = FILED.get(child) || '';
         if (lang === 'en') {
           if (child.textContent !== filed) child.textContent = filed;
+          const cur = host.getAttribute('lang');
+          if (cur && cur !== 'en' && (LANG_CODES as string[]).includes(cur)) host.removeAttribute('lang');
           return;
         }
-        const word = trFn(lang, norm(filed));
-        const fig = locFig(lang, norm(filed));
-        if (word === norm(filed) && !fig) return;
+        const core = norm(filed);
+        const word = trFn(lang, core);
+        const fig = locFig(lang, core);
+        const body = word !== core ? word : (fig !== null && fig !== core ? fig : null);
         /* The gap a node arrived with is what keeps two swapped neighbours from running
            together, so the spacing is measured once and put back around the new text. */
         const gaps = /^\s*/.exec(filed)![0];
         const tail = /\s*$/.exec(filed)![0];
-        child.textContent = gaps + (word !== norm(filed) ? word : fig) + tail;
-        host.setAttribute('lang', lang);
+        const next = gaps + (body !== null ? body : core) + tail;
+        if (child.textContent !== next) child.textContent = next;
+        if (body !== null) host.setAttribute('lang', lang);
+        else {
+          const cur = host.getAttribute('lang');
+          if (cur && cur !== 'en' && (LANG_CODES as string[]).includes(cur)) host.removeAttribute('lang');
+        }
       } else if (child.nodeType === Node.ELEMENT_NODE) {
         walk(child);
       }
@@ -107,14 +114,38 @@ function runFilePass(lang: Lang) {
 
   document.querySelectorAll<HTMLElement>('[data-ne]').forEach((el) => {
     if (!EN_TEXT.has(el)) EN_TEXT.set(el, el.getAttribute('data-en') || el.textContent || '');
-    el.textContent = lang === 'ne' ? (el.getAttribute('data-ne') || '') : (EN_TEXT.get(el) || '');
+    const en = EN_TEXT.get(el) || '';
+    if (lang === 'ne') {
+      el.textContent = el.getAttribute('data-ne') || '';
+      if (el.textContent) el.setAttribute('lang', 'ne');
+      return;
+    }
+    if (lang === 'en') {
+      el.textContent = en;
+      el.removeAttribute('lang');
+      return;
+    }
+    const word = trFn(lang, norm(en));
+    const fig = locFig(lang, norm(en));
+    if (word !== norm(en) || (fig !== null && fig !== norm(en))) {
+      el.textContent = word !== norm(en) ? word : fig!;
+      el.setAttribute('lang', lang);
+    } else {
+      el.textContent = en;
+      el.removeAttribute('lang');
+    }
   });
   document.querySelectorAll<HTMLElement>('[data-ne-ph]').forEach((el) => {
     if (!EN_PH.has(el)) EN_PH.set(el, el.getAttribute('data-en-ph') || el.getAttribute('placeholder') || '');
-    el.setAttribute('placeholder', lang === 'ne' ? (el.getAttribute('data-ne-ph') || '') : (EN_PH.get(el) || ''));
+    const en = EN_PH.get(el) || '';
+    const ph = lang === 'ne' ? (el.getAttribute('data-ne-ph') || '') : lang === 'en' ? en : trFn(lang, norm(en));
+    el.setAttribute('placeholder', ph && ph !== norm(en) ? ph : (lang === 'ne' ? en : ph || en));
   });
-  document.querySelectorAll<HTMLElement>('[data-pair] [data-lang]').forEach((el) => {
-    el.hidden = el.getAttribute('data-lang') !== (lang === 'ne' ? 'ne' : 'en');
+  document.querySelectorAll<HTMLElement>('[data-pair]').forEach((box) => {
+    const useNe = lang === 'ne' && Array.from(box.querySelectorAll<HTMLElement>('[data-lang="ne"]')).some((el) => norm(el.textContent || '') !== '');
+    box.querySelectorAll<HTMLElement>('[data-lang]').forEach((el) => {
+      el.hidden = el.getAttribute('data-lang') !== (useNe ? 'ne' : 'en');
+    });
   });
 }
 
@@ -143,17 +174,17 @@ export function EditionProvider({ children }: { children: React.ReactNode }) {
       const t = localStorage.getItem(THEME_KEY);
       setThemeState(t === 'dark' ? 'dark' : 'light');
       const l = localStorage.getItem(LANG_KEY);
-      if (l === 'ne' || l === 'hi' || l === 'ur') setLangState(l as Lang);
+      if (l && (LANG_CODES as string[]).includes(l) && l !== 'en') setLangState(l as Lang);
     } catch {}
   }, []);
 
   const applyDoc = useCallback((l: Lang, t: 'light' | 'dark') => {
     const root = document.documentElement;
     root.setAttribute('data-theme', t);
-    (['en', 'ne', 'hi', 'ur'] as Lang[]).forEach((code) => root.classList.remove(`lang-${code}`));
+    LANG_CODES.forEach((code) => root.classList.remove(`lang-${code}`));
     root.classList.add(`lang-${l}`);
     root.lang = l;
-    root.dir = l === 'ur' ? 'rtl' : 'ltr';
+    root.dir = 'ltr';
   }, []);
 
   useEffect(() => {
@@ -211,7 +242,7 @@ function locFig(lang: Lang, s: string): string | null {
   if (lang === 'en') return null;
   if (/^\d{1,2} [A-Za-z]{3,9} \d{4}$/.test(s)) return locDateFn(lang, s);
   if (/^\d[\d.,]*$/.test(s)) return locNumFn(lang, s);
-  if (/^\d[\d.,]*k$/.test(s)) return `${locNumFn(lang, s.slice(0, -1))} ${THOUSAND[lang]}`;
+  if (/^\d[\d.,]*k$/.test(s)) return `${locNumFn(lang, s.slice(0, -1))}${lang === 'zh' ? '' : ' '}${THOUSAND[lang]}`;
   if (/^\d[\d.,]*x$/i.test(s)) return locNumFn(lang, s);
   return null;
 }

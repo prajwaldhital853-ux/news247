@@ -1,6 +1,8 @@
 import data from '@/i18n/i18n.json';
 
-export type Lang = 'en' | 'ne' | 'hi' | 'ur';
+export type Lang = 'en' | 'ne' | 'hi' | 'zh' | 'es' | 'fr';
+
+export const LANG_CODES: Lang[] = ['en', 'ne', 'hi', 'zh', 'es', 'fr'];
 
 const NUM = data.i18n.numerals as {
   DIGITS: Partial<Record<Lang, string[]>>;
@@ -13,7 +15,9 @@ for (const [k, v] of Object.entries(MAPS.neFile || {})) NE[k] = v;
 const TABLES: Record<string, Record<string, string> | undefined> = {
   ne: NE,
   hi: MAPS.hi,
-  ur: MAPS.ur,
+  zh: MAPS.zh,
+  es: MAPS.es,
+  fr: MAPS.fr,
 };
 export { TABLES };
 
@@ -22,8 +26,8 @@ export const AFFAIRS = data.taxonomies.AFFAIRS as string[];
 export const CATS = data.taxonomies.CATS as string[];
 export const LABELS = data.taxonomies.LABELS as string[];
 
-/* The river's doors. The pair is [tag, label, nepali]: the attribute swap in Edition
-   renders the Nepali half the prototype printed, hi/ur keep the filed English. */
+/* The river's doors. The pair is [tag, label, nepali]: the Nepali half is the desk's
+   own label and the dictionary carries every other edition. */
 export const HOME_TAGS: [string, string, string?][] = [
   ['all', 'All', 'सबै'],
   ['breaking', 'Breaking', 'ब्रेकिङ'],
@@ -34,8 +38,8 @@ export const HOME_TAGS: [string, string, string?][] = [
 export const THOUSAND = (data.i18n.numerals as { THOUSAND: Record<string, string> }).THOUSAND;
 
 /* Chrome strings only: the desk wrote a Nepali pair for the pieces themselves, so
-   only `ne` reads the per-item half. Hindi and Urdu read the filed English until
-   the translation service carries the text across. */
+   only `ne` reads the per-item half. Other editions read the filed original until
+   a person files a linked edition of the piece. */
 export function tr(lang: Lang, s: string): string {
   const table = TABLES[lang];
   return (table && table[s]) || s;
@@ -64,17 +68,25 @@ export function locNum(lang: Lang, n: number | string): string {
   return s.replace(/\d/g, (d) => digits[Number(d)]);
 }
 
+const MONTH_ORDER = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
 export function locDate(lang: Lang, when: string): string {
   if (!when) return '';
   if (lang === 'en') return when;
-  const map = NUM.MONTHS[lang] || {};
   const m = /^(\d{1,2}) ([A-Za-z]{3,9}) (\d{4})$/.exec(when.trim());
   if (!m) return locNum(lang, when);
+  if (lang === 'zh') {
+    const at = MONTH_ORDER.indexOf(m[2].slice(0, 3));
+    if (at !== -1) return `${Number(m[3])}年${at + 1}月${Number(m[1])}日`;
+  }
+  const map = NUM.MONTHS[lang] || {};
   return `${locNum(lang, m[1])} ${map[m[2].slice(0, 3)] || m[2]} ${locNum(lang, m[3])}`;
 }
 
 export function fmtViews(lang: Lang, views: number): string {
   if (views < 1000 || lang === 'en') return String(views);
   const s = (views / 1000).toFixed(1).replace(/\.0$/, '');
-  return `${locNum(lang, s)} ${THOUSAND[lang]}`;
+  const unit = THOUSAND[lang];
+  if (!unit) return String(views);
+  return `${locNum(lang, s)}${lang === 'zh' ? '' : ' '}${unit}`;
 }

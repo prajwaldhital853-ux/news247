@@ -37,16 +37,15 @@ DEFAULT_SECTIONS = [
     ('cat:International', 'International', 'अन्तर्राष्ट्रिय', 'beat', 13, False, True),
     ('cat:Society', 'Society', 'समाज', 'beat', 14, False, True),
     ('cat:Sports', 'Sports', 'खेल', 'beat', 15, False, True),
+    ('sub:Sports', 'Sports', 'खेल', 'sub', 20, True, False),
 ]
 
 
 def ensure_sections():
-    if Section.objects.exists():
-        return
     Section.objects.bulk_create([
         Section(key=k, label=label, label_ne=ne, group=group, order=order, on=on, in_letter=letter)
         for k, label, ne, group, order, on, letter in DEFAULT_SECTIONS
-    ])
+    ], ignore_conflicts=True)
 
 
 def bust_home_cache():
@@ -68,12 +67,17 @@ def clock_in():
     if not cache.add(CACHE_CLOCK, 1, 10):
         return
     now = timezone.now()
+    due_ids = list(Piece.objects.filter(
+        published=False, published_at__lte=now, deleted_at__isnull=True).values_list('pk', flat=True))
     fired = Piece.objects.filter(
         published=False, published_at__lte=now, deleted_at__isnull=True).update(published=True)
     expired = Piece.objects.filter(published=True, expires_at__lte=now).update(
         published=False, published_at=None, archived=True)
     if fired or expired:
         bust_home_cache()
+    if fired:
+        from letter.delivery import trigger_letters
+        trigger_letters(due_ids)
 
 
 def ranked(filter_name, pool='all', scope='river'):
@@ -354,15 +358,24 @@ def subjects(request):
     if payload is not None:
         return Response(payload)
     ensure_sections()
-    subs = list(
+    filed = list(
         Piece.objects.filter(published=True, deleted_at__isnull=True, kind=Piece.KIND_NEWS)
         .exclude(section='')
         .order_by('section')
         .values_list('section', flat=True).distinct()
     )
     rows = list(Section.objects.all())
+    on_subs = [s.label for s in rows if s.group == 'sub' and s.on]
+    off_subs = {s.label for s in rows if s.group == 'sub' and not s.on}
+    ordered = (['Sports'] if 'Sports' in on_subs else []) + [x for x in on_subs if x != 'Sports'] + [
+        x for x in filed if x not in off_subs and x != 'Sports'
+    ]
+    subs = []
+    for name in ordered:
+        if name and name not in subs:
+            subs.append(name)
     payload = {
-        'letterSubjects': [s.label for s in rows if s.in_letter],
+        'letterSubjects': [s.label for s in rows if s.in_letter and s.group == 'beat'],
         'newsSubs': subs,
         'doors': [
             {'key': s.key, 'label': s.label, 'labelNe': s.label_ne, 'group': s.group}

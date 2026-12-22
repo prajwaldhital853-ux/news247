@@ -10,6 +10,12 @@ import { Pager } from './Pager';
 
 const STANDING = new Set(['all', 'breaking', 'affairs', 'news', 'article']);
 
+export const NEWS_TAGS: [string, string, string?][] = [
+  ['news', 'News', 'समाचार'],
+  ['breaking', 'Breaking', 'ब्रेकिङ'],
+  ['affairs', 'Current affairs', 'समसामयिक'],
+];
+
 function normalizeTag(raw: string | null, chips: [string, string, string?][]): string {
   if (!raw) return 'all';
   if (
@@ -35,6 +41,7 @@ export function River({
   pool = 'all',
   aside,
   lock,
+  initialTag,
 }: {
   endNote: string;
   authoredLead?: React.ReactNode;
@@ -51,9 +58,11 @@ export function River({
   /** A filter the page arrives with (a topic, a byline): the river opens on it and the
       chip row stays out, because the page is already standing in one of those rooms. */
   lock?: string;
+  /** A room that opens on one filter (News opens on news) when no ?tag= is in the URL. */
+  initialTag?: string;
 }) {
   const { ui } = useEdition();
-  const [active, setActive] = useState('all');
+  const [active, setActive] = useState(initialTag || 'all');
   const [ready, setReady] = useState(false);
   const [page, setPage] = useState(1);
   const [size, setSize] = useState(8);
@@ -72,7 +81,7 @@ export function River({
     void subjectsIndex().then((d) => {
       if (!on || !d) return;
       if (showSubs) setSubs(d.newsSubs || []);
-      setDoors((d.doors || []).map((x) => [x.key, x.label, x.labelNe] as [string, string, string]));
+      setDoors((d.doors || []).filter((x) => x.group !== 'sub').map((x) => [x.key, x.label, x.labelNe] as [string, string, string]));
     });
     void adsSlots().then((slots) => { if (on) setNative(slots['4'] || null); });
     return () => { on = false; };
@@ -85,7 +94,7 @@ export function River({
       setActive(lock);
     } else {
       const want = new URLSearchParams(window.location.search).get('tag');
-      setActive(normalizeTag(want, tags));
+      setActive(want ? normalizeTag(want, tags) : (initialTag || 'all'));
     }
     setPage(1);
     setReady(true);
@@ -173,44 +182,54 @@ export function River({
     </div>
   );
 
-  /* The desk's index once the API has one, the filed row until then. */
-  const index = doors.length ? doors : tags;
+  /* The desk's index once the API has one (never sub-sections on the main row),
+     or a page's own chip list where it brought one (Opinion brings its own). */
+  const index = tags !== HOME_TAGS ? tags : (doors.length ? doors : tags);
+  const inNews = active === 'news' || active.startsWith('sub:');
 
-  const tagChip = ([tag, label, ne]: [string, string, string?]) => (
-    <button
-      key={tag}
-      className={`tag${tag === 'breaking' ? ' tag--breaking' : ''}${active === tag ? ' is-on' : ''}`}
-      data-tag={tag}
-      type="button"
-      aria-current={active === tag ? 'true' : undefined}
-      onClick={() => switchTag(tag)}
-    >
-      <span data-ne={ne} data-en={label}>{ui(label)}</span>
-    </button>
-  );
+  const tagChip = ([tag, label, ne]: [string, string, string?]) => {
+    const on = tag === active || (tags === HOME_TAGS && tag === 'news' && active.startsWith('sub:'));
+    return (
+      <button
+        key={tag}
+        className={`tag${tag === 'breaking' ? ' tag--breaking' : ''}${on ? ' is-on' : ''}`}
+        data-tag={tag}
+        type="button"
+        aria-current={on ? 'true' : undefined}
+        onClick={() => switchTag(tag)}
+      >
+        <span data-ne={ne} data-en={label}>{ui(label)}</span>
+      </button>
+    );
+  };
+
+  /* Sub-sections belong inside News: they show once News is open, Sports first
+     and then every sub-section a news editor has opened on the desk. */
+  const newsSubBar = showSubs && inNews ? (
+    <div className="rail-subs" id="newsSubs" hidden={!subs.length}>
+      <span className="sub-lead">{ui('News')}</span>
+      {subs.map((s) => (
+        <button
+          key={s}
+          className={`tag tag--sub${active === `sub:${s}` ? ' is-on' : ''}`}
+          data-tag={`sub:${s}`}
+          type="button"
+          aria-current={active === `sub:${s}` ? 'true' : undefined}
+          onClick={() => switchTag(`sub:${s}`)}
+        >
+          <span>{ui(s)}</span>
+        </button>
+      ))}
+    </div>
+  ) : null;
 
   const rowRail = (
-    <div className="tagrail" id="tags">
-      {index.map(tagChip)}
-      {/* Filled by the desk: Sports plus any sub-section a news editor creates, and only
-          while it carries a published piece. */}
-      {showSubs && (
-        <div className="rail-subs" id="newsSubs" hidden={!subs.length}>
-          {subs.map((s) => (
-            <button
-              key={s}
-              className={`tag tag--sub${active === `sub:${s}` ? ' is-on' : ''}`}
-              data-tag={s}
-              type="button"
-              aria-current={active === `sub:${s}` ? 'true' : undefined}
-              onClick={() => switchTag(`sub:${s}`)}
-            >
-              <span>{ui(s)}</span>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
+    <>
+      <div className="tagrail" id="tags">
+        {index.map(tagChip)}
+      </div>
+      {newsSubBar}
+    </>
   );
 
   const body = (
@@ -223,6 +242,7 @@ export function River({
       )}
       {isFirst && !showLiveLead && !leadPending && authoredLead}
       {rail === 'row' && !lock && rowRail}
+      {rail === 'strip' && !lock && newsSubBar}
       {beforeTitle}
       {rail === 'strip' && <h2 className="section-title" data-ne="सबै कथाहरू">All stories</h2>}
       <div className="river" id="river" style={{ scrollMarginTop: '70px' }} aria-busy={loading}>

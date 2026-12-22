@@ -17,7 +17,7 @@ from alerts.models import AlertSetting, QueuedAlert
 from analytics.models import Hit
 from apps.adminpanel.journal import record
 from apps.adminpanel.models import AuditLog as Ledger, StaffAccount
-from letter.models import Subscriber
+from letter.models import LetterDelivery, Subscriber
 from pages.models import ContactMessage
 from publishing.models import EditLock, Note, Version
 from stories.models import Columnist, HomeSetting, HomeSlot, MenuItem, Piece, Section, Tag, with_tag
@@ -431,14 +431,13 @@ def piece_publish(request, piece_id):
     if not may_publish(role) or not can_touch(role, piece.kind):
         return Response({'detail': 'Your role cannot publish this piece.'}, status=403)
     action = request.data.get('action', 'publish')
+    was_live = piece.published
     if action == 'publish':
         piece.published = True
         piece.archived = False
         if piece.published_at is None or not request.data.get('keep_schedule'):
             piece.published_at = timezone.now()
         piece.save()
-        # Publishing is the trigger for the letter (6.1); the send job rides in
-        # with the letter milestone and reads in_letter + the piece's marks.
         audit(request.user, 'publish', piece.slug)
     else:
         # A pulled piece keeps its address and its history (9.3); its moment goes with
@@ -448,6 +447,9 @@ def piece_publish(request, piece_id):
         piece.save()
         audit(request.user, 'unpublish', piece.slug)
     bust_home_cache()
+    if action == 'publish' and not was_live:
+        from letter.delivery import trigger_letters
+        trigger_letters([piece.pk])
     return Response(piece_dict(piece))
 
 
@@ -537,9 +539,11 @@ def piece_bulk(request):
     if action in editors_only and not may_publish(role):
         return Response({'detail': 'Your role cannot do that to these pieces.'}, status=403)
     done = 0
+    newly_live = []
     for piece in Piece.objects.filter(pk__in=ids):
         if action not in owner_only and (not role or not can_touch(role, piece.kind)):
             continue
+        was_live = piece.published
         if action == 'publish':
             piece.published = True
             piece.archived = False
@@ -585,7 +589,12 @@ def piece_bulk(request):
         stamp(piece, request.user)
         audit(request.user, f'bulk_{action}', piece.slug)
         done += 1
+        if action == 'publish' and not was_live:
+            newly_live.append(piece.pk)
     bust_home_cache()
+    if newly_live:
+        from letter.delivery import trigger_letters
+        trigger_letters(newly_live)
     return Response({'ok': done})
 
 
@@ -617,6 +626,7 @@ def piece_approve(request, piece_id):
         return Response({'detail': 'Not found.'}, status=404)
     if not may_publish(role) or not can_touch(role, piece.kind):
         return Response({'detail': 'Your role cannot approve this piece.'}, status=403)
+    was_live = piece.published
     piece.submitted_at = None
     if request.data.get('action') == 'publish':
         piece.published = True
@@ -626,6 +636,11 @@ def piece_approve(request, piece_id):
     piece.save()
     stamp(piece, request.user)
     audit(request.user, 'approve', piece.slug)
+    if request.data.get('action') == 'publish':
+        bust_home_cache()
+        if not was_live:
+            from letter.delivery import trigger_letters
+            trigger_letters([piece.pk])
     return Response(piece_dict(piece))
 
 
@@ -827,29 +842,45 @@ def section_dict(row):
             'group': row.group, 'order': row.order, 'on': row.on, 'in_letter': row.in_letter}
 
 
+SUB_SECTION_ROLES = ('owner', 'editor', 'news')
+
+
 @api_view(['GET', 'POST'])
 @permission_classes([IsAuthenticated])
 def sections(request):
-    """The river's index and the letter's subjects, in one table (3.3, 6.3)."""
+    """The river's index and the letter's subjects, in one table (3.3, 6.3).
+    News editors and desk editors may open and tend sub-sections inside News;
+    modes and beats stay with the owner."""
     from stories.views import ensure_sections
     if request.method == 'GET':
         ensure_sections()
         return Response({'sections': [section_dict(s) for s in Section.objects.all()]})
-    if role_of(request.user) != 'owner':
+    role = role_of(request.user)
+    if role not in SUB_SECTION_ROLES:
         return Response({'detail': 'Your role cannot open this desk.'}, status=403)
-    key = (request.data.get('key') or '').strip()
     label = (request.data.get('label') or '').strip()
+    group = request.data.get('group') or 'beat'
+    if role != 'owner' or group not in ('mode', 'beat', 'sub'):
+        group = 'sub' if role != 'owner' else 'beat'
+    if group == 'sub':
+        label = label[:40]
+        key = f'sub:{label}'[:60]
+        label_ne = (request.data.get('label_ne') or '')[:40]
+        in_letter = False
+    else:
+        key = (request.data.get('key') or '').strip()[:60]
+        label = label[:60]
+        label_ne = (request.data.get('label_ne') or '')[:60]
+        in_letter = bool(request.data.get('in_letter', group == 'beat'))
     if not key or not label:
         return Response({'detail': 'A door needs a key and a label.'}, status=400)
     if Section.objects.filter(key=key).exists():
-        return Response({'detail': 'That key is already on the index.'}, status=400)
+        return Response({'detail': 'That key is already on the index.', 'code': 'duplicate_key'}, status=400)
     row = Section.objects.create(
-        key=key[:60], label=label[:60],
-        label_ne=(request.data.get('label_ne') or '')[:60],
-        group=request.data.get('group') or 'beat',
+        key=key, label=label, label_ne=label_ne, group=group,
         order=int(request.data.get('order') or 20),
         on=bool(request.data.get('on', True)),
-        in_letter=bool(request.data.get('in_letter', True)),
+        in_letter=in_letter,
     )
     bust_subjects_cache()
     audit(request.user, 'section_create', row.key)
@@ -859,21 +890,47 @@ def sections(request):
 @api_view(['PATCH', 'DELETE'])
 @permission_classes([IsAuthenticated])
 def section_edit(request, section_id):
-    if role_of(request.user) != 'owner':
-        return Response({'detail': 'Your role cannot open this desk.'}, status=403)
+    role = role_of(request.user)
     row = Section.objects.filter(pk=section_id).first()
     if not row:
         return Response({'detail': 'Not found.'}, status=404)
+    if role != 'owner' and (role not in SUB_SECTION_ROLES or row.group != 'sub'):
+        return Response({'detail': 'Your role cannot change this section.'}, status=403)
     if request.method == 'DELETE':
         key = row.key
+        label = row.label
+        group = row.group
         row.delete()
+        if group == 'sub':
+            Piece.objects.filter(kind=Piece.KIND_NEWS, section=label).update(section='')
         bust_subjects_cache()
         audit(request.user, 'section_delete', key)
         return Response({'ok': True})
-    for k in ['label', 'label_ne', 'group', 'order', 'on', 'in_letter']:
-        if k in request.data:
-            setattr(row, k, int(request.data[k]) if k == 'order' else request.data[k])
+    old_label = row.label
+    if 'label' in request.data:
+        lbl = str(request.data.get('label') or '').strip()
+        if not lbl:
+            return Response({'detail': 'A section needs a label.'}, status=400)
+        row.label = lbl[:40] if row.group == 'sub' else lbl[:60]
+    if 'label_ne' in request.data:
+        row.label_ne = str(request.data.get('label_ne') or '')[:60]
+    if role == 'owner' and 'group' in request.data and row.group != 'sub' and request.data['group'] in ('mode', 'beat', 'sub'):
+        row.group = request.data['group']
+    if 'order' in request.data:
+        row.order = int(request.data['order'])
+    if 'on' in request.data:
+        row.on = request.data['on'] if isinstance(request.data['on'], bool) else str(request.data['on']).lower() == 'true'
+    if role == 'owner' and 'in_letter' in request.data and row.group != 'sub':
+        row.in_letter = bool(request.data['in_letter'])
+    if row.group == 'sub':
+        row.in_letter = False
+        new_key = f'sub:{row.label}'[:60]
+        if Section.objects.filter(key=new_key).exclude(pk=row.pk).exists():
+            return Response({'detail': 'That key is already on the index.', 'code': 'duplicate_key'}, status=400)
+        row.key = new_key
     row.save()
+    if row.group == 'sub' and row.label != old_label:
+        Piece.objects.filter(kind=Piece.KIND_NEWS, section=old_label).update(section=row.label)
     bust_subjects_cache()
     audit(request.user, 'section_change', row.key)
     return Response(section_dict(row))
@@ -906,6 +963,11 @@ def readers(request):
             {'id': r.pk, 'email': r.email, 'subjects': r.subjects or [],
              'confirmed': r.confirmed, 'at': r.created_at.isoformat()}
             for r in rows
+        ],
+        'deliveries': [
+            {'id': d.pk, 'title': d.title, 'subject': d.subject, 'matched': d.matched,
+             'sent': d.sent, 'failed': d.failed, 'at': d.created_at.isoformat()}
+            for d in LetterDelivery.objects.order_by('-created_at', '-pk')[:10]
         ],
         'page': page,
         'size': size,

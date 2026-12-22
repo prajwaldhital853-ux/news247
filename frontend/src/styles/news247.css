@@ -196,9 +196,12 @@ p { margin: 0; }
 .tag--breaking { border-color: var(--accent); color: var(--accent); }
 .tag--breaking.is-on { background: var(--accent); border-color: var(--accent); color: #fff; }
 
-/* The sub-sections sit under the News chip in the row pages. */
-.rail-subs { display: contents; }
+/* The sub-sections sit under the News chip once News is open; they wrap rather than
+   scrolling sideways so no scrollbar is ever painted. */
+.rail-subs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -4px 0 14px; }
 .rail-subs[hidden] { display: none; }
+.rail-subs .sub-lead { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin-right: 2px; }
+.tag--sub { font-size: 12px; padding: 5px 11px; }
 @media (min-width: 900px) {
   .tagrail { flex-wrap: wrap; overflow: visible; }
 }
@@ -357,6 +360,7 @@ p { margin: 0; }
 .list li { padding: 9px 0; border-bottom: 1px solid var(--line); display: grid; gap: 2px; }
 .list li:last-child { border-bottom: 0; }
 .list a { font-family: var(--serif); font-size: 15.5px; line-height: 1.3; }
+.list .lt { font-family: var(--serif); font-size: 15.5px; line-height: 1.3; color: var(--ink); }
 .list a:hover { color: var(--accent); }
 .list span { font-size: 12px; color: var(--muted); }
 
@@ -569,6 +573,7 @@ figcaption cite { font-style: normal; color: #85878d; }
   color: var(--ink); text-decoration: none; background: var(--paper);
 }
 .sub:hover { border-color: var(--ink); }
+.sub.is-on { background: var(--ink); color: var(--paper); border-color: var(--ink); }
 
 .more { display: grid; gap: 0; }
 
@@ -708,9 +713,11 @@ figcaption cite { font-style: normal; color: #85878d; }
 .desk-subs:empty { display: none; }
 .desk-sub {
   border: 1px solid var(--line); border-radius: 3px; background: var(--field); color: var(--ink);
-  font-size: 12.5px; padding: 4px 9px;
+  font-size: 12.5px; padding: 4px 9px; cursor: pointer; font-family: inherit;
 }
 .desk-sub i { font-style: normal; color: var(--muted); margin-inline-start: 7px; font-size: 11.5px; }
+.desk-sub.is-on { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.desk-sub.is-on i { color: var(--paper); opacity: .8; }
 
 .block { border: 1px solid var(--line); padding: 16px; }
 .block > h3 { margin-bottom: 12px; }
@@ -724,18 +731,16 @@ figcaption cite { font-style: normal; color: #85878d; }
 .pv-title { font-family: var(--serif); font-size: var(--h-size); font-weight: var(--h-weight); line-height: 1.15; margin: 6px 0; }
 .pv-dek { color: var(--muted); font-size: 14px; }
 .pv-shot { aspect-ratio: 16 / 9; margin: 12px 0; }
-/* Devanagari needs its own stack: the serif headline face has no Nepali or Hindi glyphs, and a
-   browser that falls back mid-sentence produces mixed sizes inside one line. Urdu is nastaliq,
-   whose slanting joins need far more room, so it gets its own family and its own leading. */
+/* Devanagari and CJK need their own stacks: the serif headline face has neither Nepali/Hindi
+   nor Chinese glyphs, and a browser that falls back mid-sentence mixes sizes on one line. */
 [data-lang="ne"], [lang="ne"], [data-lang="hi"], [lang="hi"] {
   font-family: "Nirmala UI", "Kokila", "Noto Sans Devanagari", "Mangal", var(--serif);
 }
-[data-lang="ur"], [lang="ur"] {
-  font-family: "Noto Nastaliq Urdu", "Jameel Noori Nastaleeq", "Nafees Nastaleeq", "Segoe UI", var(--serif);
+[data-lang="zh"], [lang="zh"] {
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", "SimHei", var(--sans, sans-serif);
 }
-/* Wide tracking is the enemy of both scripts: a vowel sign is meant to sit on its consonant, and
-   letter-spacing slides it away, so the syllable reads as two. Every small label that is tracked
-   in Latin goes flat in the other editions. */
+/* Wide tracking is the enemy of non-Latin scripts: a vowel sign is meant to sit on its consonant
+   and Chinese characters carry their own spacing, so tracked Latin labels go flat. */
 .lang-ne .eyebrow, .lang-ne .rail-group, .lang-ne .section-title,
 .lang-ne .shot span, .lang-ne .kicker, .lang-ne .cat, .lang-ne .chip, .lang-ne .panel h4,
 .lang-ne .adtag, .lang-ne .label, .lang-ne .keypoints h4,
@@ -745,23 +750,22 @@ figcaption cite { font-style: normal; color: #85878d; }
 .lang-hi .shot span, .lang-hi .kicker, .lang-hi .cat, .lang-hi .chip, .lang-hi .panel h4,
 .lang-hi .adtag, .lang-hi .label, .lang-hi .keypoints h4,
 .lang-hi .toolbar-k, .lang-hi .sub-k, .lang-hi .views, .lang-hi .meta,
-.lang-ur .eyebrow, .lang-ur .rail-group, .lang-ur .section-title,
-.lang-ur .shot span, .lang-ur .kicker, .lang-ur .cat, .lang-ur .chip, .lang-ur .panel h4,
-.lang-ur .adtag, .lang-ur .label, .lang-ur .keypoints h4,
-.lang-ur .toolbar-k, .lang-ur .sub-k, .lang-ur .views, .lang-ur .meta,
-.lang-ur .table th, .lang-ur .footer h5, .lang-ur .dayblock h3, .lang-ur .pane h3 { letter-spacing: 0; }
+.lang-zh .eyebrow, .lang-zh .rail-group, .lang-zh .section-title,
+.lang-zh .shot span, .lang-zh .kicker, .lang-zh .cat, .lang-zh .chip, .lang-zh .panel h4,
+.lang-zh .adtag, .lang-zh .label, .lang-zh .keypoints h4,
+.lang-zh .toolbar-k, .lang-zh .sub-k, .lang-zh .views, .lang-zh .meta,
+.lang-zh .table th, .lang-zh .footer h5, .lang-zh .dayblock h3, .lang-zh .pane h3 { letter-spacing: 0; }
 /* 1.2 was cut for Latin, whose ascenders stop short. Devanagari stacks a mark above and below the
-   same line, and nastaliq descends into it, so both need the extra air or the marks touch. */
+   same line, so it needs the extra air or the marks touch. */
 .lang-ne h1, .lang-ne h2, .lang-ne h3, .lang-ne h4,
 .lang-hi h1, .lang-hi h2, .lang-hi h3, .lang-hi h4 { line-height: 1.32; }
-.lang-ur h1, .lang-ur h2, .lang-ur h3, .lang-ur h4 { line-height: 1.5; }
-.lang-ur .prose { line-height: 2.1; }
-.lang-ur .card .dek, .lang-ur .feature .dek, .lang-ur .authorbox p, .lang-ur .fine { line-height: 1.9; }
-/* A "first letter" is a whole conjunct in Devanagari and a joining shape in Urdu, and floating
-   either of them out of its word reads as a spelling mistake rather than a drop cap. */
+.lang-zh h1, .lang-zh h2, .lang-zh h3, .lang-zh h4 { line-height: 1.35; }
+.lang-zh .prose { line-height: 1.95; }
+/* A "first letter" is a whole conjunct in Devanagari, and a drop cap on one Han character
+   breaks the line rhythm, so both editions keep an even first line. */
 .lang-ne .prose p:first-of-type::first-letter,
 .lang-hi .prose p:first-of-type::first-letter,
-.lang-ur .prose p:first-of-type::first-letter {
+.lang-zh .prose p:first-of-type::first-letter {
   font-size: inherit; float: none; padding: 0; line-height: inherit; font-weight: inherit;
 }
 .pv-body { font-family: var(--serif); font-size: var(--b-size); line-height: 1.65; white-space: pre-line; }
@@ -2084,6 +2088,8 @@ svg.donut { width: 132px; height: 132px; flex: none; }
   background: var(--dk-card); border-color: var(--dk-line); border-top-color: var(--dk-accent);
 }
 [data-theme="dark"] .desk-shell .desk-sub { background: var(--dk-card); border-color: var(--dk-line); color: var(--dk-ink); }
+[data-theme="dark"] .desk-shell .desk-sub.is-on { background: var(--dk-ink); border-color: var(--dk-ink); color: var(--dk-card); }
+[data-theme="dark"] .desk-shell .desk-sub.is-on i { color: var(--dk-card); }
 [data-theme="dark"] .desk-shell .switch { background: #33333a; border-color: #33333a; }
 [data-theme="dark"] .desk-shell .switch::after { background: #d4d4dc; }
 [data-theme="dark"] .desk-shell .switch:checked { background: var(--dk-accent); border-color: var(--dk-accent); }

@@ -100,4 +100,18 @@ class Command(CoreCommand):
                 self.style.MIGRATE_HEADING('Reconciled the recorded history:')
                 + ' ' + ', '.join(f'{app}.{name}' for app, name in targets)
             )
-        return super().handle(*args, **options)
+        result = super().handle(*args, **options)
+        if not options.get('dry_run') and not options.get('check') and options.get('database', 'default') == 'default':
+            try:
+                from stories.views import ensure_sections
+                ensure_sections()
+            except Exception as exc:
+                self.stderr.write(f'Section seed skipped: {exc}')
+            try:
+                from stories.sample_news import seed_sample_news
+                added = seed_sample_news()
+                if added:
+                    self.stdout.write(f'Seeded {added} sample news items on the empty news desk.')
+            except Exception as exc:
+                self.stderr.write(f'Sample news seed skipped: {exc}')
+        return result
