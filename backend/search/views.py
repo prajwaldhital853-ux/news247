@@ -1,3 +1,4 @@
+from django.core.cache import cache
 from django.db.models import Q
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
@@ -8,18 +9,27 @@ from stories.serializers import PieceSerializer
 KIND_MAP = {'article': Piece.KIND_ARTICLE, 'news': Piece.KIND_NEWS}
 
 
+def _int_arg(raw, default, low, high):
+    try:
+        return min(high, max(low, int(raw)))
+    except (TypeError, ValueError):
+        return default
+
+
 @api_view(['GET'])
 def search(request):
     """One search box: author, subject and keyword, articles and news in one
-    index (11.1)."""
+    index (11.1). SQL-paged so a big archive never ships every hit at once."""
     q = (request.GET.get('q') or '').strip()
     author = (request.GET.get('author') or '').strip()
     cat = (request.GET.get('cat') or '').strip()
     kind = (request.GET.get('kind') or '').strip()
+    page = _int_arg(request.GET.get('page'), 1, 1, 1000000)
+    size = _int_arg(request.GET.get('size'), 20, 1, 50)
 
-    # The prototype searches ARTICLES.concat(NEWS); the archive shelf (rank >= 90)
-    # stays out of the index like it stays out of every reader river.
-    qs = Piece.objects.filter(published=True).exclude(rank__gte=90)
+    # The archive shelf (rank >= 90) stays out of the index like it stays out of
+    # every reader river.
+    qs = Piece.objects.filter(published=True, deleted_at__isnull=True).exclude(rank__gte=90)
     if q:
         qs = qs.filter(
             Q(title__icontains=q)
@@ -34,4 +44,24 @@ def search(request):
         qs = qs.filter(subject=cat)
     if kind in KIND_MAP:
         qs = qs.filter(kind=KIND_MAP[kind])
-    return Response({'items': PieceSerializer(list(qs.order_by('rank', '-published_at')), many=True).data})
+    qs = qs.defer('body').order_by('-published_at', '-pk')
+    total = qs.count()
+    start = (page - 1) * size
+    items = list(qs[start:start + size])
+
+    authors = cache.get('search:authors:v1')
+    if authors is None:
+        authors = list(
+            Piece.objects.filter(published=True, deleted_at__isnull=True)
+            .exclude(author='').order_by('author')
+            .values_list('author', flat=True).distinct()[:200]
+        )
+        cache.set('search:authors:v1', authors, 60)
+    return Response({
+        'items': PieceSerializer(items, many=True).data,
+        'total': total,
+        'page': page,
+        'size': size,
+        'hasMore': start + size < total,
+        'authors': authors,
+    })

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useEdition } from './Edition';
 import { Piece, apiUrl, imgSrc, pieceHref } from '@/lib/config';
 
@@ -63,52 +63,99 @@ export function useHome(): HomeConfig | null {
  */
 export function useMenu(place: string, filed: [string, string][]): [string, string][] {
   const cfg = useHome();
-  const rows = (cfg?.menu || []).filter((m) => m.place === place);
-  if (!rows.length) return filed;
-  return [...rows]
-    .sort((a, b) => a.order - b.order)
-    .map((m) => [m.href, m.label] as [string, string]);
+  return useMemo(() => {
+    const rows = (cfg?.menu || []).filter((m) => m.place === place);
+    if (!rows.length) return filed;
+    return [...rows]
+      .sort((a, b) => a.order - b.order)
+      .map((m) => [m.href, m.label] as [string, string]);
+  }, [cfg, place, filed]);
 }
 
 /* The register, keyed the way a piece names it: the mark on a card, the byline under one.
    A name the desk never registered simply has no entry, so it stays plain text. */
 export function useTopics(): Record<string, string> {
   const cfg = useHome();
-  const map: Record<string, string> = {};
-  for (const t of cfg?.topics || []) map[t.name] = t.slug;
-  return map;
+  return useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const t of cfg?.topics || []) map[t.name] = t.slug;
+    return map;
+  }, [cfg]);
 }
 
 export function useBylines(): Record<string, string> {
   const cfg = useHome();
-  const map: Record<string, string> = {};
-  for (const c of cfg?.columnists || []) map[c.name.toLowerCase()] = c.slug;
-  return map;
+  return useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const c of cfg?.columnists || []) map[c.name.toLowerCase()] = c.slug;
+    return map;
+  }, [cfg]);
 }
 
-function dedupe(list: Piece[]): Piece[] {
-  const seen = new Set<string>();
-  const out: Piece[] = [];
-  for (const p of list) {
-    if (p && !seen.has(p.slug)) { seen.add(p.slug); out.push(p); }
+/* The live bands share one poll for the whole page: one request every 15 seconds while
+   the tab is visible, an immediate refresh when the reader comes back to the tab, and
+   nothing at all while the tab sits in the background. */
+interface LiveBands {
+  mostRead: Piece[];
+  inBrief: Piece[];
+}
+
+let liveCache: LiveBands | null = null;
+let liveInflight: Promise<LiveBands | null> | null = null;
+let liveTimer: number | null = null;
+const liveSubs = new Set<(b: LiveBands) => void>();
+
+function readLive(): Promise<LiveBands | null> {
+  if (typeof window === 'undefined') return Promise.resolve(null);
+  if (!liveInflight) {
+    liveInflight = fetch(apiUrl('/api/home/live/'))
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { mostRead?: Piece[]; inBrief?: Piece[] } | null) => {
+        if (d && Array.isArray(d.mostRead) && Array.isArray(d.inBrief)) {
+          liveCache = { mostRead: d.mostRead, inBrief: d.inBrief };
+        }
+        return liveCache;
+      })
+      .catch(() => liveCache)
+      .finally(() => { liveInflight = null; });
   }
-  return out;
+  return liveInflight;
 }
 
-function useRiverPages(query: string, pages: number): Piece[] {
-  const [items, setItems] = useState<Piece[]>([]);
+function broadcastLive(b: LiveBands | null) {
+  if (!b) return;
+  liveSubs.forEach((fn) => fn(b));
+}
+
+function pollLive() {
+  if (typeof document !== 'undefined' && document.hidden) return;
+  void readLive().then(broadcastLive);
+}
+
+function onLiveVisibility() {
+  if (typeof document !== 'undefined' && !document.hidden) pollLive();
+}
+
+function useLiveBands(): LiveBands | null {
+  const [live, setLive] = useState<LiveBands | null>(null);
   useEffect(() => {
-    let cancelled = false;
-    Promise.all(
-      Array.from({ length: pages }, (_, i) =>
-        fetch(apiUrl(`/api/pieces/?${query}&page=${i + 1}`)).then((r) => r.json()).catch(() => ({})))
-    ).then((ds) => {
-      if (cancelled) return;
-      setItems(dedupe(ds.flatMap((d) => [d.lead, ...(d.items || [])].filter(Boolean) as Piece[])));
-    });
-    return () => { cancelled = true; };
-  }, [query, pages]);
-  return items;
+    const listener = (b: LiveBands) => setLive(b);
+    liveSubs.add(listener);
+    if (liveSubs.size === 1) {
+      void readLive().then(broadcastLive);
+      liveTimer = window.setInterval(pollLive, 15000);
+      document.addEventListener('visibilitychange', onLiveVisibility);
+    }
+    return () => {
+      liveSubs.delete(listener);
+      if (liveSubs.size === 0 && liveTimer !== null) {
+        window.clearInterval(liveTimer);
+        liveTimer = null;
+        document.removeEventListener('visibilitychange', onLiveVisibility);
+      }
+    };
+  }, []);
+  return live;
 }
 
 /* The running line. It stays off until the desk types a line and throws the switch on the
@@ -132,12 +179,10 @@ export function Ticker() {
 export function MostReadBand() {
   const { ui, txt, fmtViews } = useEdition();
   const cfg = useHome();
-  const pins = cfg?.slots?.most_read || [];
-  const items = useRiverPages('filter=all&pool=all', 3);
+  const live = useLiveBands();
   if (cfg && !cfg.bands.most_read) return null;
   const deep = cfg ? cfg.counts.most_read : 5;
-  const rankedItems = [...items].sort((a, b) => b.views - a.views);
-  const top = dedupe([...pins, ...rankedItems]).slice(0, deep);
+  const top = (live ? live.mostRead : cfg?.slots?.most_read || []).slice(0, deep);
   if (top.length < 3) return null;
   return (
     <section className="band">
@@ -152,7 +197,7 @@ export function MostReadBand() {
             </div>
             {p.img && (
               <span className="band-shot" aria-hidden="true">
-                <img src={imgSrc(p.img) || ''} alt="" loading="lazy" />
+                <img src={imgSrc(p.img) || ''} alt="" loading="lazy" decoding="async" />
               </span>
             )}
           </li>
@@ -165,11 +210,10 @@ export function MostReadBand() {
 export function InBriefBand() {
   const { ui, txt } = useEdition();
   const cfg = useHome();
-  const pins = cfg?.slots?.in_brief || [];
-  const items = useRiverPages('filter=all&pool=news', 1);
+  const live = useLiveBands();
   if (cfg && !cfg.bands.in_brief) return null;
   const deep = cfg ? cfg.counts.in_brief : 5;
-  const top = dedupe([...pins, ...items]).slice(0, deep);
+  const top = (live ? live.inBrief : cfg?.slots?.in_brief || []).slice(0, deep);
   if (!top.length) return null;
   return (
     <section className="band">
@@ -181,7 +225,7 @@ export function InBriefBand() {
             <span className="brief-w">{p.when}</span>
             {p.img && (
               <span className="band-shot" aria-hidden="true">
-                <img src={imgSrc(p.img) || ''} alt="" loading="lazy" />
+                <img src={imgSrc(p.img) || ''} alt="" loading="lazy" decoding="async" />
               </span>
             )}
           </li>

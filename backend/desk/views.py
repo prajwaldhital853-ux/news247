@@ -1,7 +1,9 @@
 from datetime import datetime, timedelta
 import re
 
+from django.core.cache import cache
 from django.db.models import Count, Q, Sum
+from django.db.models.functions import TruncDate, Upper
 from django.utils import timezone
 from django.utils.dateparse import parse_date
 from django.utils.text import slugify
@@ -20,7 +22,7 @@ from pages.models import ContactMessage
 from publishing.models import EditLock, Note, Version
 from stories.models import Columnist, HomeSetting, HomeSlot, MenuItem, Piece, Section, Tag, with_tag
 from stories.serializers import pair_rows, piece_status
-from stories.views import clock_in
+from stories.views import bust_home_cache, bust_subjects_cache, clock_in
 from .clean import clean_body
 from .models import Seat
 from .notices import mark as mark_notices
@@ -52,7 +54,10 @@ def moment(raw):
     """A desk clock reading ('2026-12-20T10:30') stored as one absolute moment."""
     if not raw:
         return None
-    when = datetime.fromisoformat(raw)
+    try:
+        when = raw if isinstance(raw, datetime) else datetime.fromisoformat(str(raw))
+    except (ValueError, TypeError):
+        return None
     return when if when.tzinfo else timezone.make_aware(when)
 
 
@@ -90,31 +95,71 @@ def piece_dict(piece):
     data['rank'] = piece.rank
     data['in_letter'] = piece.in_letter
     data['scheduled_at'] = piece.published_at.isoformat() if piece.published_at else ''
+    data['scheduled_input'] = (
+        timezone.localtime(piece.published_at).strftime('%Y-%m-%dT%H:%M')
+        if piece.published_at else ''
+    )
     data['status'] = piece_status(piece)
     return data
 
 
+def page_params(request, default_size=20, max_size=100):
+    try:
+        page = max(1, int(request.GET.get('page', '1') or 1))
+    except (TypeError, ValueError):
+        page = 1
+    try:
+        size = min(max_size, max(1, int(request.GET.get('size', str(default_size)) or default_size)))
+    except (TypeError, ValueError):
+        size = default_size
+    return page, size
+
+
 def stamp(piece, user):
-    Version.objects.create(piece=piece, actor=user.get_username(), snapshot=piece_dict(piece))
+    snap = piece_dict(piece)
+    snap['body'] = piece.body
+    Version.objects.create(piece=piece, actor=user.get_username(), snapshot=snap)
+    bust_home_cache()
+    cache.delete('desk:sync_notices')
 
 
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def queue(request):
-    """The publish queue: scheduled pieces first, drafts under them (9.1)."""
+    """The publish queue: scheduled pieces first, drafts under them (9.1).
+    Paged so a desk with thousands of drafts never pulls them all in one go."""
     clock_in()
-    scheduled = list(
+    page, size = page_params(request, default_size=50, max_size=200)
+    try:
+        draft_page = max(1, int(request.GET.get('draft_page', '1') or 1))
+    except (TypeError, ValueError):
+        draft_page = 1
+    sched_qs = (
         Piece.objects.filter(deleted_at__isnull=True, archived=False)
-        .exclude(published=True).filter(published_at__isnull=False).order_by('published_at')
+        .exclude(published=True).filter(published_at__isnull=False)
+        .order_by('-updated_at', '-pk')
     )
-    drafts = list(
+    draft_qs = (
         Piece.objects.filter(deleted_at__isnull=True, archived=False, published=False,
                              published_at__isnull=True)
-        .order_by('-updated_at')
+        .order_by('-updated_at', '-pk')
     )
+    total = sched_qs.count()
+    draft_total = draft_qs.count()
+    start = (page - 1) * size
+    dstart = (draft_page - 1) * size
+    scheduled = list(sched_qs.defer('body')[start:start + size])
+    drafts = list(draft_qs.defer('body')[dstart:dstart + size])
     return Response({
         'scheduled': [piece_dict(p) for p in scheduled],
         'drafts': [piece_dict(p) for p in drafts],
+        'page': page,
+        'size': size,
+        'total': total,
+        'hasMore': start + size < total,
+        'draftPage': draft_page,
+        'draftTotal': draft_total,
+        'draftHasMore': dstart + size < draft_total,
     })
 
 
@@ -128,8 +173,14 @@ def library(request):
     pool = request.GET.get('pool', 'all')
     q = request.GET.get('q', '').strip()
     sort = request.GET.get('sort', 'new')
-    page = max(1, int(request.GET.get('page', '1') or 1))
-    size = 20
+    try:
+        page = max(1, int(request.GET.get('page', '1') or 1))
+    except (TypeError, ValueError):
+        page = 1
+    try:
+        size = min(100, max(5, int(request.GET.get('size', '20') or 20)))
+    except (TypeError, ValueError):
+        size = 20
     qs = Piece.objects.all()
     # The trash is its own state; every other list leaves it out (2).
     if state == 'trash':
@@ -170,27 +221,34 @@ def library(request):
     if q:
         qs = qs.filter(Q(title__icontains=q) | Q(dek__icontains=q) | Q(author__icontains=q)
                        | Q(slug__icontains=q) | Q(section__icontains=q))
-    sorts = {'new': '-published_at', 'old': 'published_at', 'views': '-views',
-             'rank': 'rank', 'title': 'title', 'fresh': '-updated_at'}
-    qs = qs.order_by(sorts.get(sort, '-published_at'))
+    sorts = {
+        'new': ('-published_at', '-pk'), 'old': ('published_at', 'pk'),
+        'views': ('-views', '-pk'), 'rank': ('rank', '-published_at', '-pk'),
+        'title': ('title', '-pk'), 'fresh': ('-updated_at', '-pk'),
+    }
+    qs = qs.order_by(*sorts.get(sort, ('-published_at', '-pk')))
     total = qs.count()
     start = (page - 1) * size
-    rows = list(qs[start:start + size])
-    live = Piece.objects.filter(deleted_at__isnull=True)
-    counts = {
-        'all': live.count(),
-        'live': live.filter(published=True).count(),
-        'draft': live.filter(published=False, published_at__isnull=True, archived=False).count(),
-        'scheduled': live.filter(published=False, archived=False).exclude(published_at__isnull=True).count(),
-        'pending': live.filter(published=False, archived=False, published_at__isnull=True,
-                              submitted_at__isnull=False).count(),
-        'archived': live.filter(archived=True).count(),
-        'archive': live.filter(rank__gte=90).count(),
-        'breaking': with_tag(live, 'breaking').count(),
-        'sponsored': live.filter(sponsored=True).count(),
-        'featured': live.filter(featured=True).count(),
-        'trash': Piece.objects.filter(deleted_at__isnull=False).count(),
-    }
+    rows = list(qs.defer('body')[start:start + size])
+    # The state-tab badges come from one conditional aggregate instead of 11 COUNTs.
+    not_trash = Q(deleted_at__isnull=True)
+    agg = Piece.objects.aggregate(
+        all=Count('pk', filter=not_trash),
+        live=Count('pk', filter=Q(deleted_at__isnull=True, published=True)),
+        draft=Count('pk', filter=Q(deleted_at__isnull=True, published=False,
+                                  published_at__isnull=True, archived=False)),
+        scheduled=Count('pk', filter=Q(deleted_at__isnull=True, published=False,
+                                       archived=False) & ~Q(published_at__isnull=True)),
+        pending=Count('pk', filter=Q(deleted_at__isnull=True, published=False, archived=False,
+                                     published_at__isnull=True, submitted_at__isnull=False)),
+        archived=Count('pk', filter=Q(deleted_at__isnull=True, archived=True)),
+        archive=Count('pk', filter=Q(deleted_at__isnull=True, rank__gte=90)),
+        sponsored=Count('pk', filter=Q(deleted_at__isnull=True, sponsored=True)),
+        featured=Count('pk', filter=Q(deleted_at__isnull=True, featured=True)),
+        trash=Count('pk', filter=Q(deleted_at__isnull=False)),
+    )
+    counts = dict(agg)
+    counts['breaking'] = with_tag(Piece.objects.filter(not_trash), 'breaking').count()
     return Response({
         'items': [piece_dict(p) for p in rows],
         'counts': counts,
@@ -264,14 +322,18 @@ def piece_create(request):
     # Every filed address is slugified and de-duplicated here, so a typed or stale
     # address can never collide with a piece already on the floor.
     base = slugify(fields.get('slug') or '') or slugify(fields.get('title') or '') or 'piece'
-    taken = set(Piece.objects.values_list('slug', flat=True))
     slug, n = base, 2
-    while slug in taken:
+    while Piece.objects.filter(slug=slug).exists():
         slug = f'{base}-{n}'
         n += 1
     fields['slug'] = slug
     fields['translation_of_id'] = link_id(request.data)
     fields['expires_at'] = moment(request.data.get('expires_at'))
+    # A piece filed onto the clock carries its firing moment from birth: published_at
+    # holds when it goes live and published stays False until the clock fires it.
+    scheduled_for = moment(request.data.get('scheduled_at'))
+    if scheduled_for is not None:
+        fields['published_at'] = scheduled_for
     piece = Piece.objects.create(published=False, **fields)
     settle_mins(piece)
     piece.save(update_fields=['mins'])
@@ -301,10 +363,14 @@ def piece_edit(request, piece_id):
         doomed.published = False
         doomed.published_at = None
         doomed.save()
+        bust_home_cache()
         audit(request.user, 'trash', doomed.slug)
         return Response(piece_dict(doomed))
     role = role_of(request.user)
-    piece = Piece.objects.filter(pk=piece_id).first()
+    piece = (
+        Piece.objects.select_related('translation_of', 'edit_lock')
+        .prefetch_related('translations').filter(pk=piece_id).first()
+    )
     if not piece:
         return Response({'detail': 'Not found.'}, status=404)
     if not role:
@@ -341,6 +407,8 @@ def piece_edit(request, piece_id):
         piece.expires_at = moment(request.data.get('expires_at'))
     if 'scheduled_at' in request.data:
         piece.published_at = moment(request.data.get('scheduled_at'))
+        if piece.published_at is not None:
+            piece.published = False
     if request.data.get('status') == 'draft':
         # Back to the drawer: the moment goes with the pull, so the publish clock can
         # never put an unscheduled piece back on the floor by itself.
@@ -379,6 +447,7 @@ def piece_publish(request, piece_id):
         piece.published_at = None
         piece.save()
         audit(request.user, 'unpublish', piece.slug)
+    bust_home_cache()
     return Response(piece_dict(piece))
 
 
@@ -391,10 +460,20 @@ def piece_history(request, piece_id):
         return Response({'detail': 'Not found.'}, status=404)
     if not role or not can_touch(role, piece.kind):
         return Response({'detail': 'Your role cannot open this history.'}, status=403)
-    return Response({'versions': [
-        {'id': v.pk, 'actor': v.actor, 'at': v.at.isoformat(), 'snapshot': v.snapshot}
-        for v in piece.versions.all()
-    ]})
+    page, size = page_params(request, default_size=20, max_size=100)
+    qs = piece.versions.order_by('-at', '-pk')
+    total = qs.count()
+    start = (page - 1) * size
+    return Response({
+        'versions': [
+            {'id': v.pk, 'actor': v.actor, 'at': v.at.isoformat(), 'snapshot': v.snapshot}
+            for v in qs[start:start + size]
+        ],
+        'total': total,
+        'page': page,
+        'size': size,
+        'hasMore': start + size < total,
+    })
 
 
 @api_view(['POST'])
@@ -436,6 +515,7 @@ def piece_restore(request, piece_id):
         return Response({'detail': 'Not found.'}, status=404)
     piece.deleted_at = None
     piece.save()
+    bust_home_cache()
     audit(request.user, 'restore', piece.slug)
     return Response(piece_dict(piece))
 
@@ -505,6 +585,7 @@ def piece_bulk(request):
         stamp(piece, request.user)
         audit(request.user, f'bulk_{action}', piece.slug)
         done += 1
+    bust_home_cache()
     return Response({'ok': done})
 
 
@@ -654,6 +735,7 @@ def ads_slot(request, slot_no):
         if k in request.data:
             setattr(slot, k, request.data[k])
     slot.save()
+    cache.delete('ads:public:v1')
     audit(request.user, 'ad_slot_change', f'slot {slot_no}')
     return Response({'ok': True})
 
@@ -670,12 +752,14 @@ def ads_slots_edit(request, slot_no=None):
         if not slot:
             return Response({'detail': 'Not found.'}, status=404)
         slot.delete()
+        cache.delete('ads:public:v1')
         audit(request.user, 'ad_slot_delete', f'slot {slot_no}')
         return Response({'ok': True})
     highest = AdSlot.objects.order_by('-slot').values_list('slot', flat=True).first() or 0
     slot = AdSlot.objects.create(slot=int(request.data.get('slot') or highest + 1),
                                  position=request.data.get('position', 'under_lead'),
                                  state=request.data.get('state', 'closed'))
+    cache.delete('ads:public:v1')
     audit(request.user, 'ad_slot_create', f'slot {slot.slot}')
     return Response({'slot': slot.slot}, status=201)
 
@@ -767,6 +851,7 @@ def sections(request):
         on=bool(request.data.get('on', True)),
         in_letter=bool(request.data.get('in_letter', True)),
     )
+    bust_subjects_cache()
     audit(request.user, 'section_create', row.key)
     return Response(section_dict(row), status=201)
 
@@ -782,12 +867,14 @@ def section_edit(request, section_id):
     if request.method == 'DELETE':
         key = row.key
         row.delete()
+        bust_subjects_cache()
         audit(request.user, 'section_delete', key)
         return Response({'ok': True})
     for k in ['label', 'label_ne', 'group', 'order', 'on', 'in_letter']:
         if k in request.data:
             setattr(row, k, int(request.data[k]) if k == 'order' else request.data[k])
     row.save()
+    bust_subjects_cache()
     audit(request.user, 'section_change', row.key)
     return Response(section_dict(row))
 
@@ -795,21 +882,34 @@ def section_edit(request, section_id):
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def readers(request):
-    """The letter list (6.2): how many, how many confirmed, and what they asked for."""
-    rows = list(Subscriber.objects.order_by('-created_at'))
-    by_subject = {}
-    for row in rows:
-        for mark in (row.subjects or []):
-            by_subject[mark] = by_subject.get(mark, 0) + 1
+    """The letter list (6.2): how many, how many confirmed, and what they asked for.
+    `recent` is one page of subscribers; totals stay whole-list counts."""
+    page, size = page_params(request, default_size=20, max_size=100)
+    base = Subscriber.objects.all()
+    total = base.count()
+    confirmed = base.filter(confirmed=True).count()
+    start = (page - 1) * size
+    rows = list(base.order_by('-created_at', '-pk')[start:start + size])
+    by_subject = cache.get('desk:reader_subjects:v1')
+    if by_subject is None:
+        by_subject = {}
+        stream = Subscriber.objects.values_list('subjects', flat=True).iterator(chunk_size=2000)
+        for subjects in stream:
+            for mark in (subjects or []):
+                by_subject[mark] = by_subject.get(mark, 0) + 1
+        cache.set('desk:reader_subjects:v1', by_subject, 60)
     return Response({
-        'total': len(rows),
-        'confirmed': sum(1 for r in rows if r.confirmed),
+        'total': total,
+        'confirmed': confirmed,
         'bySubject': by_subject,
         'recent': [
             {'id': r.pk, 'email': r.email, 'subjects': r.subjects or [],
              'confirmed': r.confirmed, 'at': r.created_at.isoformat()}
-            for r in rows[:60]
+            for r in rows
         ],
+        'page': page,
+        'size': size,
+        'hasMore': start + size < total,
     })
 
 
@@ -822,6 +922,7 @@ def reader_edit(request, reader_id):
     if request.method == 'DELETE':
         email = row.email
         row.delete()
+        cache.delete('desk:reader_subjects:v1')
         audit(request.user, 'reader_remove', email)
         return Response({'ok': True})
     if 'confirmed' in request.data:
@@ -829,6 +930,7 @@ def reader_edit(request, reader_id):
     if 'subjects' in request.data:
         row.subjects = request.data['subjects']
     row.save()
+    cache.delete('desk:reader_subjects:v1')
     audit(request.user, 'reader_change', row.email)
     return Response({'ok': True})
 
@@ -839,17 +941,24 @@ def inbox(request):
     """Mail from the contact page (13.8). A rightsholder expects a quick answer, so the
     desk sees the open count before it sees anything else."""
     only_open = request.GET.get('state') == 'open'
-    qs = ContactMessage.objects.order_by('-created_at')
-    if only_open:
-        qs = qs.filter(handled=False)
+    page, size = page_params(request, default_size=20, max_size=100)
+    base = ContactMessage.objects.all()
+    qs = base.filter(handled=False) if only_open else base
+    filtered = qs.count()
+    open_count = base.filter(handled=False).count() if not only_open else filtered
+    start = (page - 1) * size
     return Response({
-        'open': ContactMessage.objects.filter(handled=False).count(),
-        'total': ContactMessage.objects.count(),
+        'open': open_count,
+        'total': base.count(),
+        'filtered': filtered,
+        'page': page,
+        'size': size,
+        'hasMore': start + size < filtered,
         'items': [
             {'id': m.pk, 'name': m.name, 'email': m.email, 'subject': m.subject,
              'message': m.message, 'handled': m.handled,
              'at': m.created_at.isoformat()}
-            for m in qs[:80]
+            for m in qs.order_by('-created_at', '-pk')[start:start + size]
         ],
     })
 
@@ -863,6 +972,7 @@ def inbox_edit(request, msg_id):
     msg.handled = bool(request.data.get('handled', not msg.handled))
     msg.handled_at = timezone.now() if msg.handled else None
     msg.save()
+    cache.delete('desk:sync_notices')
     audit(request.user, 'message_close' if msg.handled else 'message_open', msg.email)
     return Response({'ok': True, 'handled': msg.handled})
 
@@ -887,23 +997,37 @@ def bell_read(request):
 @permission_classes([IsAuthenticated])
 def activity(request):
     """Who did what to the site, newest first (8.10)."""
-    rows = Ledger.objects.select_related('actor').order_by('-created_at')[:80]
-    return Response({'items': [
-        {'id': r.pk, 'actor': r.actor.get_username() if r.actor else 'the platform itself',
-         'action': r.action, 'target': r.target, 'at': r.created_at.isoformat()}
-        for r in rows
-    ]})
+    page, size = page_params(request, default_size=20, max_size=100)
+    base = Ledger.objects.all()
+    total = base.count()
+    start = (page - 1) * size
+    rows = base.select_related('actor').order_by('-created_at', '-pk')[start:start + size]
+    return Response({
+        'items': [
+            {'id': r.pk, 'actor': r.actor.get_username() if r.actor else 'the platform itself',
+             'action': r.action, 'target': r.target, 'at': r.created_at.isoformat()}
+            for r in rows
+        ],
+        'total': total,
+        'page': page,
+        'size': size,
+        'hasMore': start + size < total,
+    })
 
 
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def analytics(request):
-    """The desk's dashboard. Every number is read off the live tables at the moment
-    it is asked for, so the dashboard is a report on the site, never a mock-up."""
+    """The desk's dashboard. Read off the live tables, grouped by the database and
+    held for 30 seconds so a busy desk does not re-run a dozen scans on every visit."""
     role = role_of(request.user)
     # A filing seat writes for the desk; it does not read the house's numbers (5).
     if not role or role in ('reporter', 'contributor'):
         return Response({'detail': 'Your role cannot open this desk.'}, status=403)
+
+    payload = cache.get('desk:analytics:v1')
+    if payload is not None:
+        return Response(payload)
 
     today = timezone.localdate()
     since30 = today - timedelta(days=29)
@@ -913,11 +1037,19 @@ def analytics(request):
 
     def day_counts(qs, field, start):
         counts = {}
-        for d in qs.filter(**{f'{field}__date__gte': start}).values_list(f'{field}__date', flat=True):
-            counts[d] = counts.get(d, 0) + 1
+        grouped = (
+            qs.filter(**{f'{field}__date__gte': start})
+            .annotate(d=TruncDate(field)).values('d').annotate(n=Count('pk'))
+        )
+        for row in grouped:
+            d = row['d']
+            if isinstance(d, str):
+                d = parse_date(d)
+            if d is not None:
+                counts[d] = row['n']
         return counts
 
-    pub_days = day_counts(Piece.objects.filter(published=True), 'published_at', since30)
+    pub_days = day_counts(Piece.objects.filter(published=True, deleted_at__isnull=True), 'published_at', since30)
     reader_days = day_counts(Subscriber.objects.all(), 'created_at', since30)
     mail_days = day_counts(ContactMessage.objects.all(), 'created_at', since30)
     # The reads a day drew, off the hit log rather than off the running counter (14).
@@ -932,22 +1064,21 @@ def analytics(request):
     ]
 
     def week(start, end):
+        in_pub = pieces.filter(published=True, published_at__date__gte=start, published_at__date__lte=end)
         return {
-            'published': pieces.filter(published=True, published_at__date__gte=start,
-                                       published_at__date__lte=end).count(),
+            'published': in_pub.count(),
             'drafts': pieces.filter(created_at__date__gte=start, created_at__date__lte=end).count(),
             'readers': Subscriber.objects.filter(created_at__date__gte=start,
                                                  created_at__date__lte=end).count(),
             'mail': ContactMessage.objects.filter(created_at__date__gte=start,
                                                   created_at__date__lte=end).count(),
-            'reads': pieces.filter(published=True, published_at__date__gte=start,
-                                   published_at__date__lte=end).aggregate(s=Sum('views'))['s'] or 0,
+            'reads': in_pub.aggregate(s=Sum('views'))['s'] or 0,
         }
 
     by_kind = list(pieces.values('kind').annotate(n=Count('id'), reads=Sum('views')))
     by_subject = list(pieces.values('subject').annotate(n=Count('id'), reads=Sum('views')).order_by('-n'))
     top = [{'title': p.title, 'kind': p.kind, 'subject': p.subject, 'slug': p.slug, 'views': p.views}
-           for p in pieces.filter(views__gt=0).order_by('-views')[:10]]
+           for p in pieces.filter(views__gt=0).only('title', 'kind', 'subject', 'slug', 'views').order_by('-views')[:10]]
     live = pieces.filter(published=True)
 
     # Where the reads came from and what they were read on (14), off the hit log.
@@ -962,20 +1093,29 @@ def analytics(request):
     # The work an editor still owes (1): filed for review, not yet given a word.
     waiting = pieces.filter(published=False, submitted_at__isnull=False).order_by('-submitted_at')
     reviews = [{'id': p.pk, 'title': p.title, 'author': p.author, 'kind': p.kind,
-                'at': p.submitted_at.isoformat()} for p in waiting[:6]]
+                'at': p.submitted_at.isoformat()}
+               for p in waiting.only('title', 'author', 'kind', 'submitted_at')[:6]]
 
-    return Response({
+    piece_totals = pieces.aggregate(
+        live=Count('pk', filter=Q(published=True)),
+        drafts=Count('pk', filter=Q(published=False, published_at__isnull=True)),
+        scheduled=Count('pk', filter=Q(published=False, published_at__isnull=False)),
+        reads=Sum('views'),
+    )
+    sub_totals = Subscriber.objects.aggregate(
+        readers=Count('pk'), confirmed=Count('pk', filter=Q(confirmed=True)))
+    payload = {
         'totals': {
-            'live': live.count(),
-            'drafts': pieces.filter(published=False, published_at__isnull=True).count(),
-            'scheduled': pieces.filter(published=False, published_at__isnull=False).count(),
+            'live': piece_totals['live'],
+            'drafts': piece_totals['drafts'],
+            'scheduled': piece_totals['scheduled'],
             'pending': waiting.count(),
-            'reads': pieces.aggregate(s=Sum('views'))['s'] or 0,
+            'reads': piece_totals['reads'] or 0,
             'todayReads': Hit.objects.filter(at__date=today).count(),
             'monthReads': hits30.count(),
             'trash': Piece.objects.filter(deleted_at__isnull=False).count(),
-            'readers': Subscriber.objects.count(),
-            'confirmed': Subscriber.objects.filter(confirmed=True).count(),
+            'readers': sub_totals['readers'],
+            'confirmed': sub_totals['confirmed'],
             'mailOpen': ContactMessage.objects.filter(handled=False).count(),
             'breaking': with_tag(live, 'breaking').count(),
             'alerts': QueuedAlert.objects.filter(sent=False).count(),
@@ -991,8 +1131,10 @@ def analytics(request):
         'topPieces': top,
         'recent': [{'actor': r.actor.get_username() if r.actor else 'the platform itself',
                     'action': r.action, 'target': r.target, 'at': r.created_at.isoformat()}
-                   for r in Ledger.objects.select_related('actor').order_by('-created_at')[:8]],
-    })
+                   for r in Ledger.objects.select_related('actor').order_by('-created_at', '-pk')[:8]],
+    }
+    cache.set('desk:analytics:v1', payload, 30)
+    return Response(payload)
 
 
 @api_view(['PATCH', 'DELETE'])
@@ -1108,10 +1250,11 @@ def homepage(request):
                 setattr(row, name, value)
                 moved.append(name)
         row.save()
+        bust_home_cache()
         audit(request.user, 'home_settings', 'front page',
               ', '.join(moved) if moved else 'saved with nothing moved')
     pieces = (Piece.objects.filter(published=True, deleted_at__isnull=True)
-              .order_by('-published_at')[:80])
+              .defer('body').order_by('-published_at', '-pk')[:80])
     return Response({
         'settings': home_dict(row),
         'slots': [slot_dict(s) for s in HomeSlot.objects.select_related('piece')],
@@ -1138,6 +1281,7 @@ def home_slot(request):
         band=band, piece=piece, order=int(request.data.get('order') or 10),
         note=str(request.data.get('note') or '')[:160],
     )
+    bust_home_cache()
     audit(request.user, 'home_pin', f'{band}/{piece.slug}', row.note)
     return Response(slot_dict(row), status=201)
 
@@ -1153,6 +1297,7 @@ def home_slot_edit(request, slot_id):
     if request.method == 'DELETE':
         where = f'{row.band}/{row.piece.slug}'
         row.delete()
+        bust_home_cache()
         audit(request.user, 'home_unpin', where)
         return Response({'ok': True})
     if 'order' in request.data:
@@ -1160,6 +1305,7 @@ def home_slot_edit(request, slot_id):
     if 'note' in request.data:
         row.note = str(request.data['note'])[:160]
     row.save()
+    bust_home_cache()
     audit(request.user, 'home_pin', f'{row.band}/{row.piece.slug}', f'order={row.order}')
     return Response(slot_dict(row))
 
@@ -1174,7 +1320,8 @@ def tag_counts():
     filter is worse than a screen with no numbers.
     """
     counts = {}
-    for marks in Piece.objects.filter(published=True, deleted_at__isnull=True).values_list('tags', flat=True):
+    stream = Piece.objects.filter(published=True, deleted_at__isnull=True).values_list('tags', flat=True).iterator(chunk_size=2000)
+    for marks in stream:
         for mark in (marks or []):
             counts[mark] = counts.get(mark, 0) + 1
     return counts
@@ -1193,13 +1340,18 @@ def wear_tags(name, value):
     because sqlite and Postgres store a JSON list differently and neither dialect of
     in-place list edit runs on both."""
     moved = 0
-    for piece in list(Piece.objects.filter(published=True)):
-        marks = list(piece.tags or [])
-        if name not in marks:
-            continue
-        piece.tags = [value if m == name else m for m in marks]
-        piece.save(update_fields=['tags'])
+    batch = []
+    stream = with_tag(Piece.objects.filter(published=True), name).only('pk', 'tags').iterator(chunk_size=500)
+    for piece in stream:
+        piece.tags = [value if m == name else m for m in (piece.tags or [])]
+        batch.append(piece)
         moved += 1
+        if len(batch) >= 500:
+            Piece.objects.bulk_update(batch, ['tags'])
+            batch = []
+    if batch:
+        Piece.objects.bulk_update(batch, ['tags'])
+    bust_home_cache()
     return moved
 
 
@@ -1291,12 +1443,14 @@ def tag_edit(request, tag_id):
     return Response(tag_dict(row, tag_counts()))
 
 
-def columnist_dict(row):
+def columnist_dict(row, count=None):
+    if count is None:
+        count = Piece.objects.filter(author__iexact=row.name, published=True).count()
     return {
         'id': row.pk, 'name': row.name, 'slug': row.slug, 'role': row.role,
         'bio': row.bio, 'bio_ne': row.bio_ne, 'photo': row.photo, 'credit': row.credit,
         'beats': row.beats or [], 'email': row.email, 'on': row.on,
-        'pieces': Piece.objects.filter(author__iexact=row.name, published=True).count(),
+        'pieces': count,
     }
 
 
@@ -1305,7 +1459,15 @@ def columnist_dict(row):
 def columnists(request):
     """The bylines with a page of their own, and how much each has run (10.3)."""
     if request.method == 'GET':
-        return Response({'columnists': [columnist_dict(row) for row in Columnist.objects.all()]})
+        counts = {
+            r['name']: r['n']
+            for r in Piece.objects.filter(published=True)
+            .values(name=Upper('author')).annotate(n=Count('pk'))
+        }
+        return Response({'columnists': [
+            columnist_dict(row, counts.get(row.name.upper(), 0))
+            for row in Columnist.objects.all()
+        ]})
     if role_of(request.user) not in ('owner', 'editor'):
         return Response({'detail': 'Your role cannot open this desk.'}, status=403)
     name = str(request.data.get('name') or '').strip()[:80]
@@ -1391,6 +1553,7 @@ def menu(request):
         place=data_place(request.data.get('place')),
         order=int(request.data.get('order') or 10), on=bool(request.data.get('on', True)),
     )
+    bust_home_cache()
     audit(request.user, 'menu_create', f'{row.place}/{row.label}')
     return Response(menu_dict(row), status=201)
 
@@ -1410,6 +1573,7 @@ def menu_edit(request, item_id):
     if request.method == 'DELETE':
         where = f'{row.place}/{row.label}'
         row.delete()
+        bust_home_cache()
         audit(request.user, 'menu_delete', where)
         return Response({'ok': True})
     data = request.data or {}
@@ -1429,5 +1593,6 @@ def menu_edit(request, item_id):
     if 'on' in data:
         row.on = bool(data['on'])
     row.save()
+    bust_home_cache()
     audit(request.user, 'menu_change', f'{row.place}/{row.label}')
     return Response(menu_dict(row))

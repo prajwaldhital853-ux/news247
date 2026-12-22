@@ -62,6 +62,8 @@ MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
     # gunicorn serves no files itself; WhiteNoise serves the collected statics.
     'whitenoise.middleware.WhiteNoiseMiddleware',
+    # Compresses JSON and HTML responses (streaming file responses are skipped).
+    'django.middleware.gzip.GZipMiddleware',
     'corsheaders.middleware.CorsMiddleware',
     'apps.common.security.SecurityHeadersMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
@@ -116,7 +118,8 @@ STATIC_URL = '/static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 MEDIA_URL = '/media/'
 # backend/media is the media app's package; uploaded photos must not land inside it.
-MEDIA_ROOT = BASE_DIR / 'mediafiles'
+# Point MEDIA_ROOT at a mounted persistent disk on Render so covers survive deploys.
+MEDIA_ROOT = Path(os.getenv('MEDIA_ROOT') or str(BASE_DIR / 'mediafiles'))
 
 CORS_ALLOWED_ORIGINS = _env_list('CORS_ALLOWED_ORIGINS', 'http://localhost:3000')
 # The desk is served on its own admin. host, so the reader's origin list does not

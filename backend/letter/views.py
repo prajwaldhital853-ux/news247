@@ -1,3 +1,4 @@
+from django.core.cache import cache
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
@@ -18,4 +19,5 @@ def subscribe(request):
         email=email,
         defaults={'subjects': list(picked)},
     )
+    cache.delete('desk:reader_subjects:v1')
     return Response({'ok': True, 'email': sub.email, 'subjects': sub.subjects})

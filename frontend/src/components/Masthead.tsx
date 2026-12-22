@@ -25,6 +25,7 @@ export const LINKS: [string, string][] = [
 /* The desk's section index, read once per page and shared by the river and the index door. */
 export interface SubjectsIndex {
   newsSubs?: string[];
+  letterSubjects?: string[];
   doors?: { key: string; label: string; labelNe: string; group: string }[];
 }
 

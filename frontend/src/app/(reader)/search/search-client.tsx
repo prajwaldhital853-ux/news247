@@ -4,24 +4,37 @@ import { useEffect, useRef, useState } from 'react';
 import { useEdition } from '@/components/Edition';
 import { AdTall } from '@/components/aside';
 import { Card } from '@/components/pieces';
-import { AdCreative, Piece, apiUrl } from '@/lib/config';
+import { Pager } from '@/components/Pager';
+import { AdCreative, Piece, adsSlots, apiUrl } from '@/lib/config';
 import { CATS } from '@/lib/i18n';
 
 interface SearchResponse {
   items: Piece[];
+  total?: number;
+  page?: number;
+  size?: number;
+  authors?: string[];
 }
 
-async function fetchResults(query: string, who: string, subject: string, which: string): Promise<Piece[]> {
+const PAGE_SIZE = 20;
+
+async function fetchResults(
+  query: string,
+  who: string,
+  subject: string,
+  which: string,
+  page: number,
+): Promise<SearchResponse> {
   const params = new URLSearchParams();
   if (query.trim()) params.set('q', query.trim());
   if (who) params.set('author', who);
   if (subject) params.set('cat', subject);
   if (which) params.set('kind', which);
-  const qs = params.toString();
-  const res = await fetch(apiUrl('/api/search/' + (qs ? `?${qs}` : '')));
+  params.set('size', String(PAGE_SIZE));
+  params.set('page', String(page));
+  const res = await fetch(apiUrl(`/api/search/?${params.toString()}`));
   if (!res.ok) throw new Error('search');
-  const d = (await res.json()) as SearchResponse;
-  return d.items || [];
+  return (await res.json()) as SearchResponse;
 }
 
 export default function SearchClient({ initialQuery = '' }: { initialQuery?: string }) {
@@ -30,43 +43,44 @@ export default function SearchClient({ initialQuery = '' }: { initialQuery?: str
   const [author, setAuthor] = useState('');
   const [cat, setCat] = useState('');
   const [kind, setKind] = useState('');
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
   const [authors, setAuthors] = useState<string[]>([]);
   const [items, setItems] = useState<Piece[] | null>(null);
   const [slot3, setSlot3] = useState<AdCreative | null>(null);
   const seq = useRef(0);
 
   useEffect(() => {
-    fetch(apiUrl('/api/search/'))
-      .then((r) => r.json())
-      .then((d: SearchResponse) => {
-        const names: string[] = [];
-        (d.items || []).forEach((it) => {
-          if (it.author && names.indexOf(it.author) === -1) names.push(it.author);
-        });
-        setAuthors(names);
-      })
-      .catch(() => {});
-    fetch(apiUrl('/api/ads/'))
-      .then((r) => r.json())
-      .then((d) => setSlot3(d.slots['3'] || null))
-      .catch(() => {});
+    let on = true;
+    void adsSlots().then((slots) => { if (on) setSlot3(slots['3'] || null); });
+    return () => { on = false; };
   }, []);
 
   /* Every control answers through the same short delay; a late reply never paints over a
-     newer one. */
+     newer one. The first reply also carries the byline dropdown's names, so there is no
+     second bare search just to harvest authors. */
   useEffect(() => {
     const t = setTimeout(() => {
       const ticket = ++seq.current;
-      fetchResults(q, author, cat, kind)
-        .then((rows) => { if (seq.current === ticket) setItems(rows); })
-        .catch(() => { if (seq.current === ticket) setItems([]); });
+      fetchResults(q, author, cat, kind, page)
+        .then((d) => {
+          if (seq.current !== ticket) return;
+          setItems(d.items || []);
+          setTotal(typeof d.total === 'number' ? d.total : (d.items || []).length);
+          if (Array.isArray(d.authors) && d.authors.length) setAuthors(d.authors);
+        })
+        .catch(() => {
+          if (seq.current !== ticket) return;
+          setItems([]);
+          setTotal(0);
+        });
     }, 200);
     return () => clearTimeout(t);
-  }, [q, author, cat, kind]);
+  }, [q, author, cat, kind, page]);
 
   const count = items === null
     ? ''
-    : `${locNum(items.length)} ${ui(items.length === 1 ? 'result' : 'results')}`;
+    : `${locNum(total)} ${ui(total === 1 ? 'result' : 'results')}`;
 
   return (
     <main className="wrap" id="main">
@@ -88,7 +102,7 @@ export default function SearchClient({ initialQuery = '' }: { initialQuery?: str
                 placeholder="water, remittance, census, coalition"
                 data-ne-ph="पानी, विप्रेषण, जनगणना, गठबन्धन"
                 value={q}
-                onChange={(e) => setQ(e.target.value)}
+                onChange={(e) => { setQ(e.target.value); setPage(1); }}
               />
             </div>
             <div className="grid-2">
@@ -98,7 +112,7 @@ export default function SearchClient({ initialQuery = '' }: { initialQuery?: str
                   className="select"
                   id="authorSel"
                   value={author}
-                  onChange={(e) => setAuthor(e.target.value)}
+                  onChange={(e) => { setAuthor(e.target.value); setPage(1); }}
                 >
                   <option value="">{ui('Any author')}</option>
                   {authors.map((n) => <option key={n} value={n}>{n}</option>)}
@@ -110,7 +124,7 @@ export default function SearchClient({ initialQuery = '' }: { initialQuery?: str
                   className="select"
                   id="catSel"
                   value={cat}
-                  onChange={(e) => setCat(e.target.value)}
+                  onChange={(e) => { setCat(e.target.value); setPage(1); }}
                 >
                   <option value="">{ui('Any subject')}</option>
                   {CATS.map((c) => <option key={c} value={c}>{ui(c)}</option>)}
@@ -126,7 +140,7 @@ export default function SearchClient({ initialQuery = '' }: { initialQuery?: str
               id="kindSel"
               style={{ maxWidth: '220px' }}
               value={kind}
-              onChange={(e) => setKind(e.target.value)}
+              onChange={(e) => { setKind(e.target.value); setPage(1); }}
             >
               <option value="" data-ne="लेख र समाचार">Articles and news</option>
               <option value="article" data-ne="केवल लेख">Articles only</option>
@@ -135,13 +149,22 @@ export default function SearchClient({ initialQuery = '' }: { initialQuery?: str
           </div>
 
           <p className="meta" id="resultCount" style={{ margin: '6px 0 10px' }}>{count}</p>
-          <div className="river" id="results">
+          <div className="river" id="results" style={{ scrollMarginTop: '70px' }}>
             {items === null && <div className="skeleton"><i></i><i></i><i></i></div>}
             {items !== null && (items.length
               ? items.map((item) => <Card key={item.slug} item={item} />)
               : <p className="empty">{ui('Nothing under that word yet. Try an author, a subject, or a shorter phrase.')}</p>
             )}
           </div>
+          <Pager
+            page={page}
+            total={total}
+            size={PAGE_SIZE}
+            onPage={(p) => {
+              setPage(p);
+              document.getElementById('results')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }}
+          />
 
           <p className="hint" style={{ marginTop: '18px' }}>
             <span data-ne="अहिले बढी पढिएका:">Popular just now:</span>{' '}

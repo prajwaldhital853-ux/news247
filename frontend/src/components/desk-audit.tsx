@@ -43,6 +43,7 @@ export function AuditPane({ seated }: { seated: boolean }) {
   const [actor, setActor] = useState('');
   const [action, setAction] = useState('');
   const [q, setQ] = useState('');
+  const [qInput, setQInput] = useState('');
   const [since, setSince] = useState('');
   const [until, setUntil] = useState('');
   const [banner, setBanner] = useState<string | null>(null);
@@ -80,6 +81,11 @@ export function AuditPane({ seated }: { seated: boolean }) {
       if (seq.current === mine) setBusy(false);
     }
   }, [fetchPage, noteGate, seated]);
+
+  useEffect(() => {
+    const t = setTimeout(() => setQ(qInput), 300);
+    return () => clearTimeout(t);
+  }, [qInput]);
 
   useEffect(() => {
     load();
@@ -151,8 +157,8 @@ export function AuditPane({ seated }: { seated: boolean }) {
       <div className="audit-bar">
         <input
           className="input"
-          value={q}
-          onChange={(event) => setQ(event.target.value)}
+          value={qInput}
+          onChange={(event) => setQInput(event.target.value)}
           placeholder="Search the target or the reason"
           aria-label="Search the audit log"
         />

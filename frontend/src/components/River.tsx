@@ -1,13 +1,29 @@
 'use client';
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useEdition } from './Edition';
-import { AdCreative, Piece, RiverResponse, apiUrl } from '@/lib/config';
+import { AdCreative, Piece, RiverResponse, adsSlots, apiUrl } from '@/lib/config';
 import { HOME_TAGS } from '@/lib/i18n';
 import { Card, Feature, NativeAd } from './pieces';
 import { subjectsIndex } from './Masthead';
+import { Pager } from './Pager';
 
-const RIVER_LIMIT = 24;
+const STANDING = new Set(['all', 'breaking', 'affairs', 'news', 'article']);
+
+function normalizeTag(raw: string | null, chips: [string, string, string?][]): string {
+  if (!raw) return 'all';
+  if (
+    STANDING.has(raw) ||
+    raw.startsWith('sub:') ||
+    raw.startsWith('cat:') ||
+    raw.startsWith('tag:') ||
+    raw.startsWith('author:')
+  ) {
+    return raw;
+  }
+  if (chips.some(([t]) => t === raw)) return raw;
+  return `sub:${raw}`;
+}
 
 export function River({
   endNote,
@@ -17,7 +33,6 @@ export function River({
   rail = 'row',
   showSubs = true,
   pool = 'all',
-  moreLabel = 'Older pieces',
   aside,
   lock,
 }: {
@@ -39,135 +54,98 @@ export function River({
 }) {
   const { ui } = useEdition();
   const [active, setActive] = useState('all');
+  const [ready, setReady] = useState(false);
+  const [page, setPage] = useState(1);
+  const [size, setSize] = useState(8);
+  const [total, setTotal] = useState(0);
   const [subs, setSubs] = useState<string[]>([]);
   const [doors, setDoors] = useState<[string, string, string][]>([]);
   const [lead, setLead] = useState<Piece | null>(null);
-  const [shown, setShown] = useState<Piece[]>([]);
-  const [hasMore, setHasMore] = useState(true);
+  const [items, setItems] = useState<Piece[]>([]);
   const [loading, setLoading] = useState(false);
-  const [exhausted, setExhausted] = useState(false);
   const [native, setNative] = useState<AdCreative | null>(null);
   const [booted, setBooted] = useState(false);
-  const pageRef = useRef(1);
-  const sentinelRef = useRef<HTMLDivElement>(null);
-  const loadingRef = useRef(false);
 
   useEffect(() => {
+    let on = true;
     void subjectsIndex().then((d) => {
-      if (!d) return;
-      setSubs(d.newsSubs || []);
+      if (!on || !d) return;
+      if (showSubs) setSubs(d.newsSubs || []);
       setDoors((d.doors || []).map((x) => [x.key, x.label, x.labelNe] as [string, string, string]));
     });
-    fetch(apiUrl('/api/ads/'))
-      .then((r) => r.json())
-      .then((d) => setNative(d.slots['4'] || null))
-      .catch(() => {});
-  }, []);
+    void adsSlots().then((slots) => { if (on) setNative(slots['4'] || null); });
+    return () => { on = false; };
+  }, [showSubs]);
 
-  const want = typeof window !== 'undefined'
-    ? new URLSearchParams(window.location.search).get('tag')
-    : null;
+  /* The first filter is read straight off the address inside the first effect so the
+     river never spends a request on 'all' before narrowing to the door's filter. */
+  useEffect(() => {
+    if (lock) {
+      setActive(lock);
+    } else {
+      const want = new URLSearchParams(window.location.search).get('tag');
+      setActive(normalizeTag(want, tags));
+    }
+    setPage(1);
+    setReady(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lock]);
 
-  const loadPage = useCallback(async (tag: string, page: number) => {
-    const res = await fetch(apiUrl(`/api/pieces/?filter=${encodeURIComponent(tag)}&pool=${encodeURIComponent(pool)}&page=${page}`));
+  const loadPage = useCallback(async (tag: string, p: number) => {
+    const res = await fetch(
+      apiUrl(`/api/pieces/?filter=${encodeURIComponent(tag)}&pool=${encodeURIComponent(pool)}&page=${p}`),
+    );
     if (!res.ok) throw new Error('river');
     return (await res.json()) as RiverResponse;
   }, [pool]);
 
+  useEffect(() => {
+    if (!ready) return;
+    let cancelled = false;
+    setLoading(true);
+    loadPage(active, page)
+      .then((d) => {
+        if (cancelled) return;
+        setLead(d.lead);
+        setItems(d.items || []);
+        setTotal(typeof d.total === 'number' ? d.total : (d.items || []).length);
+        setSize(d.size || 8);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setItems([]);
+        setTotal(0);
+      })
+      .finally(() => {
+        if (cancelled) return;
+        setLoading(false);
+        setBooted(true);
+      });
+    return () => { cancelled = true; };
+  }, [active, page, ready, loadPage]);
+
   const switchTag = useCallback((tag: string) => {
     setActive(tag);
-    pageRef.current = 1;
-    setShown([]);
-    setExhausted(false);
-    setHasMore(true);
-    setLoading(true);
-    loadPage(tag, 1)
-      .then((d) => {
-        setLead(d.lead);
-        setShown(d.items);
-        setHasMore(d.hasMore);
-        if (!d.items.length) setExhausted(true);
-      })
-      .catch(() => setExhausted(true))
-      .finally(() => { setLoading(false); setBooted(true); });
-  }, [loadPage]);
-
-  const [auto, setAuto] = useState(false);
-  useEffect(() => {
-    setAuto(typeof IntersectionObserver !== 'undefined');
+    setPage(1);
   }, []);
 
-  useEffect(() => {
-    if (lock) {
-      switchTag(lock);
-      return;
+  const goPage = useCallback((next: number) => {
+    setPage(next);
+    if (typeof document !== 'undefined') {
+      document.getElementById('river')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
-    let cancelled = false;
-    /* A door arrives as a query, so the river opens already filtered instead of showing
-       everything for a frame and then narrowing. A sub-section door arrives namespaced,
-       the way the index files it, so the name behind the namespace is what is looked up. */
-    void subjectsIndex().then((d) => {
-      if (cancelled) return;
-      const list = d?.newsSubs || [];
-      setSubs(showSubs ? list : []);
-      const plain = (want || '').replace(/^sub:/, '');
-      const known = tags.some(([t]) => t === want) || list.includes(plain);
-      switchTag(known ? (want as string) : 'all');
-    });
-    return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  const fill = useCallback(async () => {
-    if (loadingRef.current || exhausted || shown.length >= RIVER_LIMIT) return;
-    loadingRef.current = true;
-    setLoading(true);
-    try {
-      const next = pageRef.current + 1;
-      const d = await loadPage(active, next);
-      pageRef.current = next;
-      if (!d.items.length) {
-        setExhausted(true);
-        setHasMore(false);
-      } else {
-        setShown((prev) => {
-          const held = new Set(prev.map((p) => p.slug));
-          const fresh = d.items.filter((p) => !held.has(p.slug));
-          const merged = [...prev, ...fresh];
-          if (merged.length >= RIVER_LIMIT) setHasMore(false);
-          return merged;
-        });
-        setHasMore(d.hasMore);
-      }
-    } catch {
-      setExhausted(true);
-    } finally {
-      loadingRef.current = false;
-      setLoading(false);
-    }
-  }, [active, exhausted, shown.length, loadPage]);
-
-  useEffect(() => {
-    const sentinel = sentinelRef.current;
-    if (!sentinel || typeof IntersectionObserver === 'undefined') return;
-    const io = new IntersectionObserver((rows) => {
-      if (rows[0].isIntersecting) fill();
-    }, { rootMargin: '400px 0px' });
-    io.observe(sentinel);
-    return () => io.disconnect();
-  }, [fill]);
 
   /* A filter always paints the desk's pick over the page's own front story. On the
      default view only a page with a front-story slot takes it: an opinion editor who
-     features an article means the top of the Opinion page, not the top of a chip. */
-  const showLiveLead = lead !== null && (active !== 'all' || authoredLead !== undefined);
-  /* Until the first read lands, the page's own front story is a photograph of what led
-     the paper yesterday. The slot keeps its shape and stays empty instead, so the reader
-     never watches an old hero sit there over the new one. */
-  const leadPending = !showLiveLead && !booted;
-  const adAt = 4;
-  const endVisible = exhausted || (shown.length > 0 && !hasMore) || shown.length >= RIVER_LIMIT;
-  const moreVisible = !auto && !endVisible && shown.length > 0;
+     features an article means the top of the Opinion page, not the top of a chip.
+     The hero only sits on page 1, and its card is lifted out of the grid so the story
+     never prints twice on the same page. */
+  const isFirst = page === 1;
+  const showLiveLead = isFirst && lead !== null && (active !== 'all' || authoredLead !== undefined);
+  const leadPending = isFirst && !showLiveLead && !booted;
+  const cards = showLiveLead && lead ? items.filter((p) => p.slug !== lead.slug) : items;
+  const atEnd = booted && !loading && total > 0 && (page * size >= total);
 
   /* The desk's index once the API has one, the filed row until then. */
   const index = doors.length ? doors : tags;
@@ -217,34 +195,23 @@ export function River({
           <div className="shot" />
         </div>
       )}
-      {!showLiveLead && !leadPending && authoredLead}
+      {isFirst && !showLiveLead && !leadPending && authoredLead}
       {rail === 'row' && !lock && rowRail}
       {beforeTitle}
       {rail === 'strip' && <h2 className="section-title" data-ne="सबै कथाहरू">All stories</h2>}
-      <div className="river" id="river">
-        {shown.map((item, i) => (
+      <div className="river" id="river" style={{ scrollMarginTop: '70px' }}>
+        {cards.map((item, i) => (
           <React.Fragment key={item.slug}>
             <Card item={item} />
-            {native && i + 1 === adAt && <NativeAd ad={native} />}
+            {native && i + 1 === 4 && <NativeAd ad={native} />}
           </React.Fragment>
         ))}
       </div>
 
-      <div className="skeleton" id="skeleton" hidden={!loading}><i></i><i></i><i></i></div>
-      <div className="sentinel" id="sentinel" ref={sentinelRef}></div>
-      <p className="pager-note" id="riverEnd" hidden={!endVisible}>
+      <div className="skeleton" id="skeleton" hidden={!loading || items.length > 0}><i></i><i></i><i></i></div>
+      <Pager page={page} total={total} size={size} onPage={goPage} busy={loading} />
+      <p className="pager-note" id="riverEnd" hidden={!atEnd}>
         {ui(endNote)}
-      </p>
-      <p className="pager-note">
-        <button
-          className="btn btn--ghost btn--sm"
-          id="riverMore"
-          type="button"
-          hidden={!moreVisible}
-          onClick={fill}
-        >
-          {ui(moreLabel)}
-        </button>
       </p>
     </>
   );

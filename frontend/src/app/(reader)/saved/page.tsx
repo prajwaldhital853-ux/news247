@@ -3,30 +3,35 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useEdition } from '@/components/Edition';
 import { Card } from '@/components/pieces';
+import { Pager } from '@/components/Pager';
 import { Piece, RiverResponse, apiUrl } from '@/lib/config';
 import { savedIds } from '@/lib/store';
 
-/* The saved list stores titles, not slugs (the prototype mechanism), so the whole pool is
-   read the same way the archive reads it — pages until hasMore=false, capped at 24 — and
-   the rows are matched by title against what this device holds now. */
-const POOL_PAGE_CAP = 24;
+/* The saved list stores titles, not slugs (the prototype mechanism), so a bounded pool is
+   read once and matched by title on this device; the pager slices the matched rows. */
+const POOL_PAGE_CAP = 10;
+const POOL_SIZE = 48;
+const PAGE_SIZE = 12;
 
 export default function SavedPage() {
   const { ui, toast } = useEdition();
   const [ids, setIds] = useState<string[]>([]);
   const [pool, setPool] = useState<Piece[] | null>(null);
+  const [page, setPage] = useState(1);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
+      const seen = new Set<string>();
       const all: Piece[] = [];
-      for (let page = 1; page <= POOL_PAGE_CAP; page++) {
+      for (let p = 1; p <= POOL_PAGE_CAP; p++) {
         try {
-          const res = await fetch(apiUrl(`/api/pieces/?filter=all&page=${page}`));
+          const res = await fetch(apiUrl(`/api/pieces/?filter=all&size=${POOL_SIZE}&page=${p}`));
           if (!res.ok) break;
           const d = (await res.json()) as RiverResponse;
-          if (page === 1 && d.lead) all.push(d.lead);
-          all.push(...d.items);
+          for (const item of d.items || []) {
+            if (!seen.has(item.slug)) { seen.add(item.slug); all.push(item); }
+          }
           if (!d.hasMore) break;
         } catch {
           break;
@@ -44,6 +49,7 @@ export default function SavedPage() {
     if (!pool) return null;
     return pool.filter((it) => ids.indexOf(it.title) !== -1);
   }, [pool, ids]);
+  const shownRows = rows ? rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE) : null;
 
   const alertClick = () => {
     if (typeof window === 'undefined' || !('Notification' in window)) {
@@ -75,10 +81,10 @@ export default function SavedPage() {
 
       <div className="layout layout--2">
         <section>
-          <div className="river" id="savedList">
-            {rows === null && <div className="skeleton"><i></i><i></i><i></i></div>}
-            {rows !== null && (rows.length
-              ? rows.map((item) => <Card key={item.slug} item={item} />)
+          <div className="river" id="savedList" style={{ scrollMarginTop: '70px' }}>
+            {shownRows === null && <div className="skeleton"><i></i><i></i><i></i></div>}
+            {shownRows !== null && (shownRows.length
+              ? shownRows.map((item) => <Card key={item.slug} item={item} />)
               : <p className="empty">
                   {ui('Nothing saved yet. Open any article and press')}{' '}
                   <em>{ui('Save for later')}</em>.{' '}
@@ -86,6 +92,15 @@ export default function SavedPage() {
                 </p>
             )}
           </div>
+          <Pager
+            page={page}
+            total={rows ? rows.length : 0}
+            size={PAGE_SIZE}
+            onPage={(p) => {
+              setPage(p);
+              document.getElementById('savedList')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }}
+          />
           <p className="pager-note">
             <a className="btn btn--ghost btn--sm" href="/stories" data-ne="धारा फर्कनुहोस्">Back to the river</a>
           </p>

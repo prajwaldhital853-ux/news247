@@ -54,15 +54,18 @@ export function ConfirmButton({
 
   const answer = async (ok: boolean) => {
     if (!ok) {
-      setOpen(false);
+      if (!busy) setOpen(false);
       return;
     }
+    if (busy) return;
+    /* The sheet closes on Yes and the button that asked the question wears the
+       working mark while the job runs, never a spinner inside the answer. */
+    setOpen(false);
     setBusy(true);
     try {
       await onConfirm();
     } finally {
       setBusy(false);
-      setOpen(false);
     }
   };
 
@@ -107,10 +110,10 @@ export function ConfirmButton({
               <button
                 className="btn btn--sm"
                 type="button"
-                title="Yes. Goes ahead with what the question asks, with a working mark on the button until it is done."
+                title="Yes. Goes ahead with what the question asks; the button that opened this shows the working mark until it is done."
+                disabled={busy}
                 onClick={() => void answer(true)}
               >
-                {busy && <i className="spin" aria-hidden="true" />}
                 Yes
               </button>
             </div>

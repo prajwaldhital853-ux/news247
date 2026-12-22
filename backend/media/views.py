@@ -5,8 +5,10 @@ seat's machine and the preview could only guess at a folder. This is the door th
 actually goes through: one upload, one read, and the address the piece carries is the
 address the reader is served.
 """
+import io
 import secrets
 
+from PIL import Image, ImageChops
 from django.conf import settings
 from django.http import FileResponse, Http404
 from rest_framework.decorators import api_view, permission_classes
@@ -44,6 +46,47 @@ def safe_stem(name):
     return kept or 'cover'
 
 
+def lossless_bytes(raw, ext):
+    """Shrink the container, never the picture.
+
+    PNG's optimize pass and lossless WebP only change reversible coding, and every
+    candidate is checked pixel for pixel against the decoded original before it is
+    accepted. JPEG is never re-saved here: re-encoding an already-lossy JPEG rounds
+    its pixels a second time, so JPEG bytes pass through untouched. Animated files
+    and anything Pillow cannot read cleanly pass through byte for byte too."""
+    if ext not in ('png', 'webp') or len(raw) < 256:
+        return raw
+    try:
+        im = Image.open(io.BytesIO(raw))
+        if getattr(im, 'is_animated', False):
+            return raw
+        im.load()
+        icc = im.info.get('icc_profile')
+        exif = im.info.get('exif')
+        buf = io.BytesIO()
+        if ext == 'png':
+            kw = {'format': 'PNG', 'optimize': True}
+        else:
+            kw = {'format': 'WEBP', 'lossless': True, 'quality': 100, 'method': 6, 'exact': True}
+        if icc:
+            kw['icc_profile'] = icc
+        if exif:
+            kw['exif'] = exif
+        im.save(buf, **kw)
+        out = buf.getvalue()
+        if not (0 < len(out) < len(raw)):
+            return raw
+        check = Image.open(io.BytesIO(out))
+        check.load()
+        if check.size != im.size:
+            return raw
+        if ImageChops.difference(im.convert('RGBA'), check.convert('RGBA')).getbbox() is not None:
+            return raw
+        return out
+    except Exception:
+        return raw
+
+
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def upload(request):
@@ -64,12 +107,14 @@ def upload(request):
     if ext is None:
         return Response({'detail': 'That file is not a JPEG, PNG, GIF or WebP picture.'}, status=400)
 
+    raw = blob.read()
+    data = lossless_bytes(raw, ext)
+
     name = f'{safe_stem(blob.name)}-{secrets.token_hex(3)}{("." + ext)}'
     folder = settings.MEDIA_ROOT / 'covers'
     folder.mkdir(parents=True, exist_ok=True)
     with open(folder / name, 'wb') as out:
-        for chunk in blob.chunks():
-            out.write(chunk)
+        out.write(data)
 
     return Response({'url': f'{settings.MEDIA_URL}covers/{name}', 'name': name})
 
@@ -92,6 +137,6 @@ def serve(request, name):
         headers={
             'X-Content-Type-Options': 'nosniff',
             'Content-Disposition': f'inline; filename="{path.name}"',
-            'Cache-Control': 'public, max-age=86400',
+            'Cache-Control': 'public, max-age=31536000, immutable',
         },
     )

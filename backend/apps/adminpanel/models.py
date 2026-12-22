@@ -188,6 +188,7 @@ class AuditLog(models.Model):
             models.Index(fields=['-created_at'], name='audit_newest'),
             models.Index(fields=['action', '-created_at'], name='audit_action_recent'),
             models.Index(fields=['target'], name='audit_target'),
+            models.Index(fields=['-created_at', '-id'], name='audit_created_pk_idx'),
         ]
 
     def __str__(self):

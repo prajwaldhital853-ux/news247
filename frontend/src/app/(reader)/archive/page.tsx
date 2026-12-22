@@ -4,7 +4,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useEdition } from '@/components/Edition';
 import { AdTall } from '@/components/aside';
 import { Card } from '@/components/pieces';
-import { AdCreative, Piece, RiverResponse, apiUrl } from '@/lib/config';
+import { Pager } from '@/components/Pager';
+import { AdCreative, Piece, RiverResponse, adsSlots, apiUrl } from '@/lib/config';
 
 interface ArchiveRow {
   month: number;
@@ -16,15 +17,16 @@ const MONTH_NAMES = [
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
 
-/* The archive endpoint carries no month filter, so the whole published pool is read once
-   (page 1 adds its lead piece back, then pages run until hasMore=false, capped at 24) and
-   a picked month is cut out of it client-side by the date_iso prefix. */
-const POOL_PAGE_CAP = 24;
+const MONTH_SIZE = 12;
 
+/* The archive asks the database for the picked month one page at a time instead of
+   pulling the whole published pool into the browser and slicing it by date string. */
 export default function ArchivePage() {
   const { ui, locNum } = useEdition();
   const [years, setYears] = useState<Record<string, ArchiveRow[]>>({});
-  const [pool, setPool] = useState<Piece[] | null>(null);
+  const [items, setItems] = useState<Piece[] | null>(null);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
   const [picked, setPicked] = useState<{ year: string; month: number } | null>(null);
   const [slot3, setSlot3] = useState<AdCreative | null>(null);
 
@@ -40,35 +42,43 @@ export default function ArchivePage() {
         const first = top ? table[top][0] : undefined;
         if (top && first) setPicked({ year: top, month: first.month });
       })
-      .catch(() => {});
-    fetch(apiUrl('/api/ads/'))
-      .then((r) => r.json())
-      .then((d) => { if (!cancelled) setSlot3(d.slots['3'] || null); })
-      .catch(() => {});
-    (async () => {
-      const all: Piece[] = [];
-      for (let page = 1; page <= POOL_PAGE_CAP; page++) {
-        try {
-          const res = await fetch(apiUrl(`/api/pieces/?filter=all&scope=all&page=${page}`));
-          if (!res.ok) break;
-          const d = (await res.json()) as RiverResponse;
-          if (page === 1 && d.lead) all.push(d.lead);
-          all.push(...d.items);
-          if (!d.hasMore) break;
-        } catch {
-          break;
-        }
-      }
-      if (!cancelled) setPool(all);
-    })();
+      .catch(() => { if (!cancelled) setItems([]); });
+    void adsSlots().then((slots) => { if (!cancelled) setSlot3(slots['3'] || null); });
     return () => { cancelled = true; };
   }, []);
+
+  useEffect(() => {
+    if (!picked) return;
+    let cancelled = false;
+    setItems(null);
+    const m = `${picked.year}-${String(picked.month).padStart(2, '0')}`;
+    fetch(apiUrl(`/api/pieces/?filter=all&scope=all&month=${m}&page=${page}&size=${MONTH_SIZE}`))
+      .then((r) => (r.ok ? r.json() : { items: [], total: 0 }))
+      .then((d: RiverResponse) => {
+        if (cancelled) return;
+        setItems(d.items || []);
+        setTotal(typeof d.total === 'number' ? d.total : 0);
+      })
+      .catch(() => {
+        if (!cancelled) { setItems([]); setTotal(0); }
+      });
+    return () => { cancelled = true; };
+  }, [picked, page]);
 
   const monthName = (m: number) => MONTH_NAMES[m - 1] || '';
 
   const pick = (year: string, month: number) => (e: React.MouseEvent<HTMLAnchorElement>) => {
     e.preventDefault();
+    setPage(1);
     setPicked({ year, month });
+  };
+
+  const goPage = (next: number) => {
+    setPage(next);
+    if (picked) {
+      const el = document.getElementById(`month-${picked.year}-${picked.month}`);
+      el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
   };
 
   const sortedYears = useMemo(
@@ -78,9 +88,8 @@ export default function ArchivePage() {
 
   const days = useMemo(() => {
     const byDay = new Map<number, Piece[]>();
-    if (pool && picked) {
-      const prefix = `${picked.year}-${String(picked.month).padStart(2, '0')}`;
-      pool.filter((p) => (p.date_iso || '').startsWith(prefix)).forEach((p) => {
+    if (items) {
+      items.forEach((p) => {
         const day = Number((p.date_iso || '').slice(8, 10)) || 0;
         const held = byDay.get(day);
         if (held) held.push(p);
@@ -88,7 +97,7 @@ export default function ArchivePage() {
       });
     }
     return Array.from(byDay.entries()).sort((a, b) => b[0] - a[0]);
-  }, [pool, picked]);
+  }, [items]);
 
   return (
     <main className="wrap" id="main">
@@ -123,19 +132,23 @@ export default function ArchivePage() {
                 </details>
 
                 {picked && picked.year === year && (
-                  <div className="yearband" id={`month-${year}-${picked.month}`}>
+                  <div className="yearband" id={`month-${year}-${picked.month}`} style={{ scrollMarginTop: '70px' }}>
                     <h3 style={{ fontSize: '13px', fontFamily: 'var(--sans)', letterSpacing: '.1em', textTransform: 'uppercase', color: 'var(--muted)' }}>
                       {ui(monthName(picked.month))} {locNum(Number(year))}
                     </h3>
-                    {pool === null && <div className="skeleton"><i></i><i></i><i></i></div>}
-                    {pool !== null && days.map(([day, items]) => (
+                    {items === null && <div className="skeleton"><i></i><i></i><i></i></div>}
+                    {items !== null && days.length === 0 && (
+                      <p className="empty">{ui('Nothing under that month yet.')}</p>
+                    )}
+                    {items !== null && days.map(([day, dayItems]) => (
                       <div className="dayblock" key={day}>
                         <h3>{locNum(day)} {ui(monthName(picked.month))}</h3>
                         <div className="river" style={{ paddingTop: '4px' }}>
-                          {items.map((item) => <Card key={item.slug} item={item} />)}
+                          {dayItems.map((item) => <Card key={item.slug} item={item} />)}
                         </div>
                       </div>
                     ))}
+                    <Pager page={page} total={total} size={MONTH_SIZE} onPage={goPage} />
                   </div>
                 )}
               </React.Fragment>

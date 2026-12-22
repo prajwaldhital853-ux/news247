@@ -14,5 +14,11 @@ class ContactMessage(models.Model):
     handled_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
+    class Meta:
+        indexes = [
+            models.Index(fields=['handled', '-created_at'], name='msg_handled_created_idx'),
+            models.Index(fields=['-created_at'], name='msg_created_idx'),
+        ]
+
     def __str__(self):
         return f'{self.subject} <{self.email}>'

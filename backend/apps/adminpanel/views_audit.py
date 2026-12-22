@@ -9,10 +9,14 @@ The facets come back with every page on purpose. `families()` carries the famili
 that have never been used as `n: 0` rows, because "coin approvals are not logged" and
 "there were no coin approvals this month" look identical in an empty filter list, and
 the difference is exactly what somebody auditing the platform is trying to find out.
+They and the summary lines are held in the short-lived cache for 20 seconds so paging
+through ten thousand rows does not re-run a dozen whole-table aggregates per click.
 """
 
 from datetime import datetime
+import hashlib
 
+from django.core.cache import cache
 from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime
 from rest_framework.decorators import api_view, permission_classes
@@ -53,6 +57,14 @@ def _moment(raw, end=False):
     return stamp, None
 
 
+def _cached(key, build, ttl=20):
+    value = cache.get(key)
+    if value is None:
+        value = build()
+        cache.set(key, value, ttl)
+    return value
+
+
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 @rbac.staff_only('activity')
@@ -77,11 +89,16 @@ def audit_trail(request):
     paginator.page_size = PAGE
     page = paginator.paginate_queryset(rows, request)
     response = paginator.get_paginated_response([audit.line(item) for item in page])
+
+    fkey = '|'.join(params.get(k) or '' for k in ('actor', 'family', 'action', 'q', 'since', 'until'))
+    fhash = hashlib.md5(fkey.encode()).hexdigest()
     response.data.update({
         'generated_at': timezone.now(),
-        'facets': {'families': audit.families(), 'actors': audit.actors(), 'actions': audit.actions()},
-        'summary': audit.summary(rows),
-        'whole': audit.summary(),
+        'facets': _cached('audit:facets:v1', lambda: {
+            'families': audit.families(), 'actors': audit.actors(), 'actions': audit.actions(),
+        }),
+        'summary': _cached(f'audit:sum:v1:{fhash}', lambda: audit.summary(rows)),
+        'whole': _cached('audit:whole:v1', audit.summary),
         'filters': {
             'actor': params.get('actor') or '', 'family': params.get('family') or '',
             'action': params.get('action') or '', 'q': params.get('q') or '',

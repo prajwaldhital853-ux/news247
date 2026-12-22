@@ -57,6 +57,7 @@ class Notice(models.Model):
 
     class Meta:
         ordering = ['-at']
+        indexes = [models.Index(fields=['-at'], name='notice_at_idx')]
 
     def __str__(self):
         return f'{self.kind}: {self.text}'

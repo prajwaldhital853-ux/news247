@@ -4,6 +4,7 @@ import "../../styles/news247.css";
 import { EditionProvider } from "@/components/Edition";
 import { Masthead } from "@/components/Masthead";
 import { Footer } from "@/components/Footer";
+import { TranslatePrompt } from "@/components/TranslatePrompt";
 
 export const metadata: Metadata = {
   title: "News247. Opinion first, news beside it.",
@@ -46,6 +47,7 @@ export default function ReaderLayout({ children }: { children: React.ReactNode }
           <Masthead />
           {children}
           <Footer />
+          <TranslatePrompt />
         </EditionProvider>
       </body>
     </html>

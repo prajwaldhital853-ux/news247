@@ -60,7 +60,7 @@ export function Card({ item }: { item: Piece }) {
   return (
     <article className={`card card--${item.kind}`} lang={langAttr}>
       <a className={`shot shot--${item.kind}`} href={href} aria-label={s.title}>
-        {src && <img key={src} src={src} alt={item.alt || s.title} loading="lazy" onError={(e) => e.currentTarget.remove()} />}
+        {src && <img key={src} src={src} alt={item.alt || s.title} loading="lazy" decoding="async" onError={(e) => e.currentTarget.remove()} />}
         <span>{ui(item.subject)}</span>
       </a>
       <div className="card-body">
@@ -121,7 +121,7 @@ export function Feature({ item }: { item: Piece }) {
         {/* Keyed on the source: a swapped src on the same node keeps the old decoded
             frame on screen until the new picture arrives, so the reader watches the
             last hero sit there over this one. */}
-        {src && <img key={src} src={src} alt={item.alt || s.title} onError={(e) => e.currentTarget.remove()} />}
+        {src && <img key={src} src={src} alt={item.alt || s.title} loading="eager" fetchPriority="high" decoding="async" onError={(e) => e.currentTarget.remove()} />}
         <span lang={langAttr}>{ui(item.subject)}</span>
       </a>
       <p className="foot-row">
@@ -141,7 +141,7 @@ export function NativeAd({ ad }: { ad: AdCreative }) {
       <p className="adtag"><i>{ui('Ad')}</i> {ui('Sponsored')}</p>
       <a className="ad-native" href="#" data-ad={ad.ad_note}>
         <span className="ph">
-          {src && <img src={src} alt={ad.alt_text} loading="lazy" onError={(e) => e.currentTarget.remove()} />}
+          {src && <img src={src} alt={ad.alt_text} loading="lazy" decoding="async" onError={(e) => e.currentTarget.remove()} />}
         </span>
         <span className="tx">
           <span className="kicker-row">

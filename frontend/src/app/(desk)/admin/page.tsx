@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { Suspense } from 'react';
 import { Desk } from '@/components/desk';
 
 /* The desk is staff-only and lives on its own surface: no reader page links to it, the
@@ -12,5 +13,9 @@ export const metadata: Metadata = {
 };
 
 export default function DeskPage() {
-  return <Desk />;
+  return (
+    <Suspense fallback={null}>
+      <Desk />
+    </Suspense>
+  );
 }

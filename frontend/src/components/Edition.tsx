@@ -21,7 +21,6 @@ interface EditionCtx {
   fmtViews: (n: number) => string;
   nl: () => string;
   toast: (text: string) => void;
-  refreshKey: number;
 }
 
 const Ctx = createContext<EditionCtx | null>(null);
@@ -122,17 +121,16 @@ function runFilePass(lang: Lang) {
 /* Mounted from the route template, which remounts on every navigation, so the pass runs
    after each page's tree has hydrated and after every client-side route change. */
 export function FilePass() {
-  const { lang, refreshKey } = useEdition();
+  const { lang } = useEdition();
   useEffect(() => {
     runFilePass(lang);
-  }, [lang, refreshKey]);
+  }, [lang]);
   return null;
 }
 
 export function EditionProvider({ children }: { children: React.ReactNode }) {
   const [lang, setLangState] = useState<Lang>('en');
   const [theme, setThemeState] = useState<'light' | 'dark'>('light');
-  const [refreshKey, setRefreshKey] = useState(0);
   const [pairLinks, setPairLinksState] = useState<Record<string, string>>({});
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -160,7 +158,6 @@ export function EditionProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     applyDoc(lang, theme);
-    setRefreshKey((k) => k + 1);
   }, [lang, theme, applyDoc]);
 
   const setLang = useCallback((l: Lang) => {
@@ -203,8 +200,7 @@ export function EditionProvider({ children }: { children: React.ReactNode }) {
     fmtViews: (n) => fmtViewsFn(lang, n),
     nl: () => (lang === 'en' ? '' : ` lang="${lang}"`),
     toast,
-    refreshKey,
-  }), [lang, theme, setLang, setTheme, pairLinks, setPairLinks, toast, refreshKey]);
+  }), [lang, theme, setLang, setTheme, pairLinks, setPairLinks, toast]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

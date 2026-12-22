@@ -14,6 +14,7 @@ class Version(models.Model):
 
     class Meta:
         ordering = ['-at']
+        indexes = [models.Index(fields=['piece', '-at'], name='version_piece_at_idx')]
 
     def __str__(self):
         return f'v{self.pk} of {self.piece.slug}'

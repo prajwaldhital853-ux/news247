@@ -1,14 +1,28 @@
-from django.db.models import F, Q
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from django.core.cache import cache
+from django.db.models import Count, F, Q
+from django.db.models.functions import TruncMonth
 from django.utils import timezone
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
+from analytics.models import Hit
 from analytics.services import log_hit
 
 from .models import Columnist, HomeSetting, HomeSlot, MenuItem, Piece, Section, Tag, with_tag
 from .serializers import PieceDetailSerializer, PieceSerializer
 
 AFFAIRS_SUBJECTS = ['Politics', 'Economics', 'International', 'Society']
+LOCAL_TZ = ZoneInfo('Asia/Kathmandu')
+
+CACHE_HOME = 'stories:home:v1'
+CACHE_HOME_LIVE = 'stories:home_live:v1'
+CACHE_HOME_SETTING = 'stories:home_setting:v1'
+CACHE_SHELVES = 'stories:shelves:v1'
+CACHE_SUBJECTS = 'stories:subjects:v1'
+CACHE_CLOCK = 'stories:clock_in'
 
 # The index the prototype shipped with. The desk owns this table now, so the rows are
 # written into Section on first read and every door after that is a database edit.
@@ -35,24 +49,38 @@ def ensure_sections():
     ])
 
 
+def bust_home_cache():
+    cache.delete_many([CACHE_HOME, CACHE_HOME_LIVE, CACHE_HOME_SETTING, CACHE_SHELVES])
+
+
+def bust_subjects_cache():
+    cache.delete(CACHE_SUBJECTS)
+
+
 def clock_in():
     """The publish clock, read off every river call: a scheduled piece steps onto the
     floor the moment its time comes (even after the host slept through it), and a
     notice past its shelf life steps off into the drawer as archived. A pulled piece
-    carries no moment at all, so the clock can never put it back (1.1)."""
+    carries no moment at all, so the clock can never put it back (1.1).
+
+    Runs at most once every ten seconds per process: without that guard every river
+    and home poll wrote two UPDATEs against Postgres on every request."""
+    if not cache.add(CACHE_CLOCK, 1, 10):
+        return
     now = timezone.now()
-    Piece.objects.filter(published=False, published_at__lte=now, deleted_at__isnull=True).update(published=True)
-    Piece.objects.filter(published=True, expires_at__lte=now).update(
+    fired = Piece.objects.filter(
+        published=False, published_at__lte=now, deleted_at__isnull=True).update(published=True)
+    expired = Piece.objects.filter(published=True, expires_at__lte=now).update(
         published=False, published_at=None, archived=True)
+    if fired or expired:
+        bust_home_cache()
 
 
 def ranked(filter_name, pool='all', scope='river'):
-    """The one ranking the rail reads from: the desk's featured pick leads inside a
-    filter (the opinion editor's discretion), breaking stands next, then the desk's
-    rank order. Published pieces only. Rank 90 and above is the archive shelf (3.11) —
-    the prototype's river pools are ARTICLES.concat(NEWS), never ARCHIVE, so shelf
-    pieces stay out of every reader river; the archive page asks with scope=all when it
-    wants the whole floor."""
+    """The one ordering the river reads from. Newest published moment first, so every
+    new news item or opinion opens at the top of Home and All stories the moment it
+    is published even when it carries no breaking tag. Published pieces only; rank
+    90 and above is the archive shelf, left out unless scope=all is asked for."""
     qs = Piece.objects.filter(published=True, deleted_at__isnull=True)
     if scope != 'all':
         qs = qs.exclude(rank__gte=90)
@@ -82,83 +110,94 @@ def ranked(filter_name, pool='all', scope='river'):
     elif filter_name.startswith('author:'):
         # A byline page (10.3) prints everything that name ever filed, registered or not.
         qs = qs.filter(author__iexact=filter_name[len('author:'):])
-    return list(qs.order_by('-featured', 'rank', '-published_at'))
+    return qs.order_by('-published_at', '-pk')
+
+
+def _int_arg(raw, default, low, high):
+    try:
+        return min(high, max(low, int(raw)))
+    except (TypeError, ValueError):
+        return default
+
+
+def _month_bounds(raw):
+    text = str(raw or '').strip()
+    if len(text) != 7 or text[4] != '-':
+        return None
+    try:
+        year, month = int(text[:4]), int(text[5:])
+        start = datetime(year, month, 1, tzinfo=LOCAL_TZ)
+        end = datetime(year + 1, 1, 1, tzinfo=LOCAL_TZ) if month == 12 else datetime(year, month + 1, 1, tzinfo=LOCAL_TZ)
+        return start, end
+    except ValueError:
+        return None
 
 
 @api_view(['GET'])
 def piece_list(request):
+    """One page of the river. `items` is the exact page slice (lead included) so a
+    numbered pager never skips or repeats a piece across pages; `lead` names the
+    story that opens page 1 for screens that paint a hero above the grid."""
     clock_in()
     filter_name = request.GET.get('filter', 'all')
     pool = request.GET.get('pool', 'all')
     scope = request.GET.get('scope', 'river')
-    page = max(1, int(request.GET.get('page', '1')))
-    size = HomeSetting.load().river_page
-    pieces = ranked(filter_name, pool, scope)
-    # The prototype's paintLead picks the filter's first breaking piece before falling
-    # back to list[0]. The desk's featured pick stands above that: an opinion editor who
-    # features an article means it, not a tag. On the front page the desk's own rule from
-    # the Front page screen stands above both.
-    lead = None
-    if pieces:
-        if filter_name == 'all':
-            lead = front_lead(pieces)
-        else:
-            featured = [p for p in pieces if p.featured]
-            breaking = [p for p in pieces if 'breaking' in (p.tags or [])]
-            lead = featured[0] if featured else (breaking[0] if breaking else pieces[0])
-    rest = [p for p in pieces if p.pk != (lead.pk if lead else 0)]
+    row = HomeSetting.load()
+    page = _int_arg(request.GET.get('page'), 1, 1, 1000000)
+    size = _int_arg(request.GET.get('size'), row.river_page or 8, 1, 48)
+    base = ranked(filter_name, pool, scope).defer('body')
+    bounds = _month_bounds(request.GET.get('month'))
+    if bounds is not None:
+        base = base.filter(published_at__gte=bounds[0], published_at__lt=bounds[1])
+    total = base.count()
     start = (page - 1) * size
-    items = rest[start:start + size]
+    items = list(base[start:start + size])
+    lead = None
+    if page == 1 and total:
+        if filter_name == 'all':
+            lead = front_lead(base)
+        else:
+            lead = base.filter(featured=True).first() or with_tag(base, 'breaking').first() or items[0]
     return Response({
         'lead': PieceSerializer(lead).data if lead else None,
         'items': PieceSerializer(items, many=True).data,
         'page': page,
-        'hasMore': start + size < len(rest),
-        'total': len(rest),
+        'size': size,
+        'hasMore': start + size < total,
+        'total': total,
     })
 
 
-def front_lead(pieces):
+def front_lead(qs):
     """Which story opens the front page, by the rule the desk set (10.1).
 
-    A pin wins over the rule: the desk put that piece there on purpose, and the ranking
-    is what stands when nobody has. A pinned piece that has since been pulled or moved to
-    the shelf is skipped rather than printed, because a lead the desk took off the floor
-    should not come back through the front door.
+    A pin wins over the rule: the desk put that piece there on purpose. A pinned piece
+    that has since been pulled or moved to the shelf is skipped rather than printed.
     """
-    standing = [p for p in pieces if p.published and not p.deleted_at]
-    for slot in HomeSlot.objects.filter(band='lead').select_related('piece').order_by('order', 'pk'):
+    standing = qs.filter(published=True, deleted_at__isnull=True)
+    for slot in HomeSlot.objects.filter(band='lead').select_related('piece').order_by('order', 'pk')[:10]:
         if slot.piece.published and not slot.piece.deleted_at:
             return slot.piece
     row = HomeSetting.load()
     if row.lead_mode == HomeSetting.LEAD_BREAKING:
-        for piece in standing:
-            if 'breaking' in (piece.tags or []):
-                return piece
+        found = with_tag(standing, 'breaking').first()
+        if found is not None:
+            return found
     if row.lead_mode == HomeSetting.LEAD_PINNED:
-        for slot in HomeSlot.objects.select_related('piece').order_by('order', 'pk'):
+        for slot in HomeSlot.objects.select_related('piece').order_by('order', 'pk')[:20]:
             if slot.piece.published and not slot.piece.deleted_at:
                 return slot.piece
-    return standing[0] if standing else None
+    return standing.first()
 
 
-@api_view(['GET'])
-def home(request):
-    """The front page's own arrangement, in one read (10.1, 10.3, 10.4).
-
-    The river answers piece by piece; this answers the shape around it: whether the
-    ticker line is up, which bands run and how deep, what the desk pinned into each slot,
-    what the menu is allowed to say, and which bylines have a page of their own. One call
-    because the page needs all of it before it paints, and a band that appears a second
-    later is a band the reader watches arrive.
-    """
+def _home_payload():
     row = HomeSetting.load()
     slots = {}
-    for slot in HomeSlot.objects.select_related('piece').all():
+    for slot in HomeSlot.objects.select_related('piece').defer('piece__body').all():
         if slot.piece.published and not slot.piece.deleted_at:
             slots.setdefault(slot.band, []).append(PieceSerializer(slot.piece).data)
     topics = {t.name: t for t in Tag.objects.all()}
-    return Response({
+    return {
         'ticker': {'on': row.ticker_on, 'text': row.ticker_text},
         'bands': {'most_read': row.most_read_on, 'in_brief': row.in_brief_on, 'aside': row.aside_on},
         'counts': {'most_read': row.most_read_count, 'in_brief': row.in_brief_count,
@@ -172,13 +211,108 @@ def home(request):
                         'photo': c.photo, 'credit': c.credit, 'beats': c.beats or []}
                        for c in Columnist.objects.filter(on=True)],
         'topics': [{'name': t.name, 'slug': t.slug} for t in topics.values() if t.on],
-    })
+    }
+
+
+@api_view(['GET'])
+def home(request):
+    """The front page's own arrangement, in one read (10.1, 10.3, 10.4)."""
+    payload = cache.get(CACHE_HOME)
+    if payload is None:
+        payload = _home_payload()
+        cache.set(CACHE_HOME, payload, 15)
+    return Response(payload)
+
+
+def _pins_for(band):
+    out = []
+    for slot in HomeSlot.objects.filter(band=band).select_related('piece').defer('piece__body').order_by('order', 'pk')[:12]:
+        if slot.piece.published and not slot.piece.deleted_at:
+            out.append(slot.piece)
+    return out
+
+
+def _dedupe_cap(rows, count):
+    seen = set()
+    out = []
+    for p in rows:
+        if p.pk in seen:
+            continue
+        seen.add(p.pk)
+        out.append(p)
+        if len(out) >= count:
+            break
+    return out
+
+
+def _live_bands_payload():
+    """Most read today and In brief off the live tables, not a 3-page scrape.
+
+    Most read ranks today's pieces by reads logged since local midnight (lifetime
+    views break a tie), filling any spare seat on a quiet day from the all-time
+    leaders. In brief lists today's news and signed opinion, newest first, filled
+    from the latest earlier ones when the day is young. Desk pins still lead their
+    own band."""
+    clock_in()
+    row = HomeSetting.load()
+    need_most = max(1, min(12, row.most_read_count or 5))
+    need_brief = max(1, min(12, row.in_brief_count or 5))
+    day_start = timezone.localtime(timezone.now()).replace(hour=0, minute=0, second=0, microsecond=0)
+
+    river_pool = Piece.objects.filter(
+        published=True, deleted_at__isnull=True).exclude(rank__gte=90)
+    tallies = list(
+        Hit.objects.filter(at__gte=day_start, piece__in=river_pool)
+        .values('piece_id').annotate(n=Count('pk')).order_by('-n')[:60]
+    )
+    today_reads = {t['piece_id']: t['n'] for t in tallies}
+    by_id = {
+        p.pk: p for p in river_pool.filter(pk__in=list(today_reads)).defer('body')
+    }
+    ranked_today = sorted(
+        by_id.values(), key=lambda p: (today_reads.get(p.pk, 0), p.views), reverse=True)
+    if len(ranked_today) < need_most:
+        have = {p.pk for p in ranked_today}
+        fillers = list(
+            river_pool.exclude(pk__in=have).defer('body').order_by('-views', '-published_at', '-pk')[:need_most])
+        ranked_today.extend(fillers)
+    most_read = _dedupe_cap(_pins_for('most_read') + ranked_today, need_most)
+
+    brief_pool = river_pool.filter(
+        Q(kind=Piece.KIND_NEWS) | Q(kind=Piece.KIND_ARTICLE, label='Opinion')).defer('body')
+    brief_today = list(
+        brief_pool.filter(published_at__gte=day_start).order_by('-published_at', '-pk')[:need_brief])
+    if len(brief_today) < need_brief:
+        have = {p.pk for p in brief_today}
+        brief_today.extend(list(
+            brief_pool.exclude(pk__in=have).order_by('-published_at', '-pk')[:need_brief - len(brief_today)]))
+    in_brief = _dedupe_cap(_pins_for('in_brief') + brief_today, need_brief)
+
+    return {
+        'mostRead': PieceSerializer(most_read, many=True).data,
+        'inBrief': PieceSerializer(in_brief, many=True).data,
+        'counts': {'most_read': need_most, 'in_brief': need_brief},
+        'at': timezone.now().isoformat(),
+    }
+
+
+@api_view(['GET'])
+def home_live(request):
+    """Lightweight poll for the two home bands that move with reads and filings."""
+    payload = cache.get(CACHE_HOME_LIVE)
+    if payload is None:
+        payload = _live_bands_payload()
+        cache.set(CACHE_HOME_LIVE, payload, 8)
+    return Response(payload)
 
 
 @api_view(['GET'])
 def piece_detail(request, slug):
     clock_in()
-    piece = Piece.objects.filter(slug=slug, published=True).first()
+    piece = (
+        Piece.objects.filter(slug=slug, published=True, deleted_at__isnull=True)
+        .select_related('translation_of').prefetch_related('translations').first()
+    )
     if piece is None:
         return Response({'detail': 'Not found.'}, status=404)
     # The counter is the only reason "most read" exists, so it moves on the read
@@ -195,51 +329,68 @@ def piece_detail(request, slug):
 def shelves(request):
     """The side column: opinion this week, the archive shelf (3.11). How deep each runs is
     the desk's call on the Front page screen, not a number written into this file."""
+    payload = cache.get(CACHE_SHELVES)
+    if payload is not None:
+        return Response(payload)
     clock_in()
     row = HomeSetting.load()
-    opinion = ranked('article')[:row.aside_week]
+    opinion = list(ranked('article').defer('body')[:row.aside_week])
     shelf = list(
-        Piece.objects.filter(published=True, kind=Piece.KIND_ARTICLE, rank__gte=90)
-        .order_by('-published_at')[:row.shelf_count]
+        Piece.objects.filter(published=True, deleted_at__isnull=True, kind=Piece.KIND_ARTICLE, rank__gte=90)
+        .defer('body').order_by('-published_at', '-pk')[:row.shelf_count]
     )
-    return Response({
+    payload = {
         'opinionWeek': PieceSerializer(opinion, many=True).data,
         'archiveShelf': PieceSerializer(shelf, many=True).data,
-    })
+    }
+    cache.set(CACHE_SHELVES, payload, 20)
+    return Response(payload)
 
 
 @api_view(['GET'])
 def subjects(request):
     """Letter subjects are the granular marks (6.3); live news sub-sections (3.4)."""
+    payload = cache.get(CACHE_SUBJECTS)
+    if payload is not None:
+        return Response(payload)
     ensure_sections()
     subs = list(
-        Piece.objects.filter(published=True, kind=Piece.KIND_NEWS)
+        Piece.objects.filter(published=True, deleted_at__isnull=True, kind=Piece.KIND_NEWS)
         .exclude(section='')
         .order_by('section')
         .values_list('section', flat=True).distinct()
     )
     rows = list(Section.objects.all())
-    return Response({
+    payload = {
         'letterSubjects': [s.label for s in rows if s.in_letter],
         'newsSubs': subs,
         'doors': [
             {'key': s.key, 'label': s.label, 'labelNe': s.label_ne, 'group': s.group}
             for s in rows if s.on
         ],
-    })
+    }
+    cache.set(CACHE_SUBJECTS, payload, 60)
+    return Response(payload)
 
 
 @api_view(['GET'])
 def archive(request):
-    """Year and month pages kept in the background for Google (11.2)."""
+    """Year and month counts, grouped by the database instead of a row-by-row loop."""
     clock_in()
-    months = {}
-    for piece in Piece.objects.filter(published=True):
-        key = piece.published_at.strftime('%Y-%m')
-        months.setdefault(key, {'year': piece.published_at.year, 'month': piece.published_at.month, 'count': 0})
-        months[key]['count'] += 1
+    months = (
+        Piece.objects.filter(published=True, deleted_at__isnull=True, published_at__isnull=False)
+        .annotate(m=TruncMonth('published_at', tzinfo=LOCAL_TZ)).values('m')
+        .annotate(n=Count('pk')).order_by('-m')
+    )
     years = {}
-    for key in sorted(months, reverse=True):
-        m = months[key]
-        years.setdefault(str(m['year']), []).append({'month': m['month'], 'count': m['count']})
-    return Response({'years': years})
+    for row in months:
+        raw = row['m']
+        if raw is None:
+            continue
+        if isinstance(raw, str):
+            year, month = int(raw[:4]), int(raw[5:7])
+        else:
+            year, month = raw.year, raw.month
+        years.setdefault(str(year), []).append({'month': month, 'count': row['n']})
+    ordered = {k: years[k] for k in sorted(years, key=lambda y: int(y), reverse=True)}
+    return Response({'years': ordered})

@@ -1,4 +1,6 @@
+from django.core.cache import cache
 from django.db import connection, models
+from django.db.models.functions import Upper
 
 
 class Piece(models.Model):
@@ -93,6 +95,16 @@ class Piece(models.Model):
 
     class Meta:
         ordering = ['rank', '-published_at']
+        indexes = [
+            models.Index(fields=['published', '-published_at'], name='piece_pub_recent_idx'),
+            models.Index(fields=['published', 'kind', 'label'], name='piece_pool_kind_idx'),
+            models.Index(fields=['kind', 'section'], name='piece_news_section_idx'),
+            models.Index(fields=['subject', 'published'], name='piece_subj_pub_idx'),
+            models.Index(fields=['rank'], name='piece_rank_idx'),
+            models.Index(fields=['published', 'author'], name='piece_pub_author_idx'),
+            models.Index(fields=['published', '-updated_at'], name='piece_pub_updated_idx'),
+            models.Index(Upper('author'), name='piece_author_upper_idx'),
+        ]
 
     def __str__(self):
         return f'{self.kind}:{self.slug}'
@@ -176,8 +188,14 @@ class HomeSetting(models.Model):
 
     @classmethod
     def load(cls):
+        row = cache.get('stories:home_setting:v1')
+        if row is not None:
+            return row
         row = cls.objects.first()
-        return row if row else cls.objects.create()
+        if not row:
+            row = cls.objects.create()
+        cache.set('stories:home_setting:v1', row, 30)
+        return row
 
     def __str__(self):
         return f'front page ({self.lead_mode})'
@@ -211,6 +229,7 @@ class HomeSlot(models.Model):
     class Meta:
         ordering = ['band', 'order', 'pk']
         constraints = [models.UniqueConstraint(fields=['band', 'piece'], name='one_pin_per_band')]
+        indexes = [models.Index(fields=['band', 'order'], name='homeslot_band_order_idx')]
 
     def __str__(self):
         return f'{self.band}:{self.piece_id}'

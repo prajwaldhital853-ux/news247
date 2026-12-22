@@ -13,6 +13,7 @@ about the ones it was written the day of would quietly drop next month's verbs i
 a bucket nobody filters by.
 """
 
+from django.core.cache import cache
 from django.db.models import Count, Q
 
 from .models import AuditLog
@@ -69,7 +70,11 @@ def line(item):
 
 
 def _action_names():
-    return [item['action'] for item in AuditLog.objects.values('action').distinct()]
+    names = cache.get('audit:action_names:v1')
+    if names is None:
+        names = [item['action'] for item in AuditLog.objects.values('action').distinct()]
+        cache.set('audit:action_names:v1', names, 60)
+    return names
 
 
 def family_actions(family):
@@ -77,7 +82,8 @@ def family_actions(family):
 
 
 def queryset(actor='', family='', action='', q='', since=None, until=None):
-    rows = AuditLog.objects.select_related('actor')
+    rows = AuditLog.objects.select_related('actor').only(
+        'id', 'actor__username', 'action', 'target', 'detail', 'created_at')
     if actor:
         rows = rows.filter(actor__username__iexact=actor)
     if action:

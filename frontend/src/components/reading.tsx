@@ -2,15 +2,20 @@
 
 import React, { useEffect, useState } from 'react';
 import { useEdition } from './Edition';
-import { AdCreative, Piece, PieceDetail, RiverResponse, apiUrl, imgSrc, pieceHref } from '@/lib/config';
+import { AdCreative, Piece, PieceDetail, RiverResponse, adsSlots, apiUrl, imgSrc, pieceHref } from '@/lib/config';
 import { AFFAIRS, LANGS, locNum as locNumFn } from '@/lib/i18n';
 import { isSaved, letterPrefs, saveLetterPrefs, toggleSave } from '@/lib/store';
 import { PlainCard } from './pieces';
 import { AdBand, AdTall } from './aside';
+import { subjectsIndex } from './Masthead';
 
-interface SubjectsPayload {
-  newsSubs?: string[];
-  letterSubjects?: string[];
+function lazyImgs(html: string): string {
+  return html.replace(/<img\b[^>]*>/gi, (tag) => {
+    let next = tag;
+    if (!/\bloading\s*=/i.test(next)) next = next.replace(/<img\b/i, '<img loading="lazy"');
+    if (!/\bdecoding\s*=/i.test(next)) next = next.replace(/<img\b/i, '<img decoding="async"');
+    return next;
+  });
 }
 
 /* The body arrives as one filed text. Paragraphs are separated by blank lines; a block
@@ -88,12 +93,11 @@ function LetterLine() {
   const [email, setEmail] = useState('');
 
   useEffect(() => {
-    fetch(apiUrl('/api/subjects/'))
-      .then((r) => r.json())
-      .then((d: SubjectsPayload) => {
-        if (Array.isArray(d.letterSubjects) && d.letterSubjects.length) setSubjects(d.letterSubjects);
-      })
-      .catch(() => {});
+    let on = true;
+    void subjectsIndex().then((d) => {
+      if (on && d && Array.isArray(d.letterSubjects) && d.letterSubjects.length) setSubjects(d.letterSubjects);
+    });
+    return () => { on = false; };
   }, []);
 
   const toggle = (name: string) => {
@@ -185,9 +189,10 @@ export function ReadPage({ piece }: { piece: PieceDetail }) {
 
   /* The dateline rides at the head of the lead paragraph, as the desk filed it (1.1). */
   const dateline = piece.place ? `${piece.place.toUpperCase()} — ` : '';
+  const bodyHtml = lazyImgs(piece.body);
   const richBody = dateline
-    ? piece.body.replace(/<p(\s[^>]*)?>/, (m) => `${m}<span class="dateline">${dateline}</span>`)
-    : piece.body;
+    ? bodyHtml.replace(/<p(\s[^>]*)?>/, (m) => `${m}<span class="dateline">${dateline}</span>`)
+    : bodyHtml;
 
   /* initShare: the copy and native paths stay on the page, the nets open a share window. */
   const share = (net: string) => {
@@ -230,12 +235,9 @@ export function ReadPage({ piece }: { piece: PieceDetail }) {
   useEffect(() => {
     if (!isNews) return;
     let on = true;
-    fetch(apiUrl('/api/subjects/'))
-      .then((r) => r.json())
-      .then((d: SubjectsPayload) => {
-        if (on) setSubs(d.newsSubs || []);
-      })
-      .catch(() => {});
+    void subjectsIndex().then((d) => {
+      if (on && d) setSubs(d.newsSubs || []);
+    });
     return () => { on = false; };
   }, [isNews]);
 
@@ -246,15 +248,15 @@ export function ReadPage({ piece }: { piece: PieceDetail }) {
   const [slot3, setSlot3] = useState<AdCreative | null>(null);
   const [inAd, setInAd] = useState<AdCreative | null>(null);
   useEffect(() => {
-    fetch(apiUrl('/api/ads/'))
-      .then((r) => r.json())
-      .then((d) => {
-        setSlot3(d.slots['3'] || null);
-        /* The in-piece band is whatever creative the desk filed on an in-piece slot;
-           none filed, and the body reads with no break at all (10.1). */
-        setInAd((Object.values(d.slots || {}) as AdCreative[]).find((s) => s.position === 'in_piece') || null);
-      })
-      .catch(() => {});
+    let on = true;
+    void adsSlots().then((slots) => {
+      if (!on) return;
+      setSlot3(slots['3'] || null);
+      /* The in-piece band is whatever creative the desk filed on an in-piece slot;
+         none filed, and the body reads with no break at all (10.1). */
+      setInAd(Object.values(slots).find((s) => s.position === 'in_piece') || null);
+    });
+    return () => { on = false; };
   }, []);
   useEffect(() => {
     let on = true;
@@ -363,7 +365,7 @@ export function ReadPage({ piece }: { piece: PieceDetail }) {
       {src && (
         <figure>
           <div className={isNews ? 'shot shot--news' : 'shot'}>
-            <img src={src} alt={piece.alt || piece.title} onError={(e) => e.currentTarget.remove()} />
+            <img src={src} alt={piece.alt || piece.title} loading="eager" fetchPriority="high" decoding="async" onError={(e) => e.currentTarget.remove()} />
             <span lang={langAttr}>{ui(piece.subject)}</span>
           </div>
           {piece.credit && <figcaption className="credit">{piece.credit}</figcaption>}

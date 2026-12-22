@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { deskApi, PairRow, PUBLISHING_ROLES } from '@/lib/config';
 import { useEdition } from './Edition';
 import { ConfirmButton } from './desk-ask';
+import { Pager } from './Pager';
 
 /* Every pane the desk owns beyond the prototype's six. Each one reads and writes the
    Django API directly, so a control here is a control on the site: nothing is stored in
@@ -49,6 +50,7 @@ export interface DeskPiece {
   published: boolean;
   in_letter?: boolean;
   scheduled_at?: string;
+  scheduled_input?: string;
   when?: string;
   body?: string;
 }
@@ -136,10 +138,12 @@ export function TodayPane({
   seated,
   onOpen,
   onEdit,
+  tick = 0,
 }: {
   seated: boolean;
   onOpen: (tab: string) => void;
   onEdit: (p: DeskPiece) => void;
+  tick?: number;
 }) {
   const { toast } = useEdition();
   const [lib, setLib] = useState<{ counts: Record<string, number>; items: DeskPiece[] } | null>(null);
@@ -155,7 +159,7 @@ export function TodayPane({
         get<{ counts: Record<string, number>; items: DeskPiece[] }>('/api/desk/library/?state=all&sort=fresh'),
         get<{ total: number; confirmed: number }>('/api/desk/readers/'),
         get<{ open: number }>('/api/desk/inbox/'),
-        get<{ items: Act[] }>('/api/desk/activity/'),
+        get<{ items: Act[] }>('/api/desk/activity/?page=1&size=6'),
       ]);
       if (!alive) return;
       setLib(l);
@@ -166,7 +170,7 @@ export function TodayPane({
     return () => {
       alive = false;
     };
-  }, [seated]);
+  }, [seated, tick]);
 
   if (!seated) return <Offline />;
 
@@ -309,16 +313,19 @@ export function LibraryPane({
   onEdit,
   pool,
   onPoolChange,
+  refreshKey = 0,
 }: {
   seated: boolean;
   role: string;
   onEdit: (p: DeskPiece) => void;
   pool: string;
   onPoolChange: (v: string) => void;
+  refreshKey?: number;
 }) {
   const { toast } = useEdition();
   const [state, setState] = useState('all');
   const [sort, setSort] = useState('new');
+  const [qInput, setQInput] = useState('');
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
   const [data, setData] = useState<{ items: DeskPiece[]; counts: Record<string, number>; total: number; hasMore: boolean } | null>(null);
@@ -330,6 +337,15 @@ export function LibraryPane({
   const [tick, setTick] = useState(0);
 
   const range = spanRange(span, anchor);
+
+  /* Typing in the search box does not fire a request per keystroke. */
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setQ((prev) => (prev === qInput.trim() ? prev : qInput.trim()));
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [qInput]);
 
   useEffect(() => {
     if (!seated) return;
@@ -348,12 +364,14 @@ export function LibraryPane({
     get<{ items: DeskPiece[]; counts: Record<string, number>; total: number; hasMore: boolean }>(
       `/api/desk/library/?${params.toString()}`
     ).then((d) => {
-      if (alive) setData(d);
+      if (!alive) return;
+      setData(d);
+      if (d && page > 1 && d.items.length === 0 && (d.total || 0) > 0) setPage(1);
     });
     return () => {
       alive = false;
     };
-  }, [seated, state, sort, pool, q, page, span, anchor, tick]);
+  }, [seated, state, sort, pool, q, page, span, anchor, tick, refreshKey]);
 
   if (!seated) return <Offline />;
 
@@ -500,11 +518,8 @@ export function LibraryPane({
           <input
             className="input"
             placeholder="Headline, dek, author or address"
-            value={q}
-            onChange={(e) => {
-              setQ(e.target.value);
-              setPage(1);
-            }}
+            value={qInput}
+            onChange={(e) => setQInput(e.target.value)}
           />
           <select
             className="select"
@@ -757,17 +772,7 @@ export function LibraryPane({
         </tbody>
       </table>
 
-      <div className="actions">
-        <button className="btn btn--ghost btn--sm" type="button" title="Goes back to the newer page of the library." disabled={page === 1} onClick={() => setPage((n) => n - 1)}>
-          Newer page
-        </button>
-        <span className="hint">
-          {data?.total || 0} pieces · page {page}
-        </span>
-        <button className="btn btn--ghost btn--sm" type="button" title="Goes on to the older page of the library." disabled={!data?.hasMore} onClick={() => setPage((n) => n + 1)}>
-          Older page
-        </button>
-      </div>
+      <Pager page={page} total={data?.total || 0} size={20} onPage={setPage} unit="pieces" />
     </>
   );
 }
@@ -942,26 +947,39 @@ export function ReadersPane({ seated }: { seated: boolean }) {
   const [data, setData] = useState<{ total: number; confirmed: number; bySubject: Record<string, number>; recent: Reader[] } | null>(
     null
   );
+  const [page, setPage] = useState(1);
 
   useEffect(() => {
     if (!seated) return;
     let alive = true;
-    get<{ total: number; confirmed: number; bySubject: Record<string, number>; recent: Reader[] }>('/api/desk/readers/').then(
-      (d) => {
-        if (alive) setData(d);
-      }
-    );
+    get<{ total: number; confirmed: number; bySubject: Record<string, number>; recent: Reader[] }>(
+      `/api/desk/readers/?page=${page}&size=20`
+    ).then((d) => {
+      if (alive && d) setData(d);
+    });
     return () => {
       alive = false;
     };
-  }, [seated]);
+  }, [seated, page]);
 
   if (!seated) return <Offline />;
 
   const drop = async (r: Reader) => {
     const ok = await send(`/api/desk/readers/${r.id}/`, 'DELETE');
     toast(ok ? `${r.email} is off the list.` : 'The desk API refused that.');
-    if (ok) setData((d) => (d ? { ...d, recent: d.recent.filter((x) => x.id !== r.id), total: d.total - 1 } : d));
+    if (ok) {
+      setData((d) =>
+        d
+          ? {
+              ...d,
+              recent: d.recent.filter((x) => x.id !== r.id),
+              total: Math.max(0, d.total - 1),
+              confirmed: Math.max(0, d.confirmed - (r.confirmed ? 1 : 0)),
+            }
+          : d
+      );
+      if (page > 1 && data && data.recent.length <= 1) setPage(page - 1);
+    }
   };
 
   const confirm = async (r: Reader) => {
@@ -1055,6 +1073,7 @@ export function ReadersPane({ seated }: { seated: boolean }) {
           )}
         </tbody>
       </table>
+      <Pager page={page} total={data?.total || 0} size={20} onPage={setPage} unit="readers" />
     </>
   );
 }
@@ -1063,24 +1082,30 @@ export function ReadersPane({ seated }: { seated: boolean }) {
 
 export function InboxPane({ seated }: { seated: boolean }) {
   const { toast } = useEdition();
-  const [data, setData] = useState<{ open: number; total: number; items: Mail[] } | null>(null);
+  const [data, setData] = useState<{ open: number; total: number; filtered: number; items: Mail[] } | null>(null);
   const [onlyOpen, setOnlyOpen] = useState(false);
+  const [page, setPage] = useState(1);
 
-  const load = async () => {
-    const d = await get<{ open: number; total: number; items: Mail[] }>(`/api/desk/inbox/${onlyOpen ? '?state=open' : ''}`);
-    if (d) setData(d);
-  };
+  const load = useCallback(async (p: number, openOnly: boolean) => {
+    const qs = new URLSearchParams({ page: String(p), size: '20' });
+    if (openOnly) qs.set('state', 'open');
+    const d = await get<{ open: number; total: number; filtered?: number; items: Mail[] }>(`/api/desk/inbox/?${qs.toString()}`);
+    if (d) setData({ ...d, filtered: typeof d.filtered === 'number' ? d.filtered : d.total });
+  }, []);
 
   useEffect(() => {
-    if (seated) void load();
-  }, [seated, onlyOpen]);
+    if (seated) void load(page, onlyOpen);
+  }, [seated, page, onlyOpen, load]);
 
   if (!seated) return <Offline />;
 
   const close = async (m: Mail) => {
     const ok = await send(`/api/desk/inbox/${m.id}/`, 'PATCH', { handled: !m.handled });
     toast(ok ? (m.handled ? 'Reopened.' : 'Closed. The letter stays on file.') : 'The desk API refused that.');
-    if (ok) void load();
+    if (ok) {
+      if (onlyOpen && m.handled && page > 1 && data && data.items.length <= 1) setPage(page - 1);
+      else void load(page, onlyOpen);
+    }
   };
 
   return (
@@ -1091,10 +1116,10 @@ export function InboxPane({ seated }: { seated: boolean }) {
       </p>
 
       <div className="lib-chips">
-        <button type="button" className={`tag${!onlyOpen ? ' is-on' : ''}`} title="Shows every letter, handled or not." onClick={() => setOnlyOpen(false)}>
+        <button type="button" className={`tag${!onlyOpen ? ' is-on' : ''}`} title="Shows every letter, handled or not." onClick={() => { setOnlyOpen(false); setPage(1); }}>
           Everything
         </button>
-        <button type="button" className={`tag${onlyOpen ? ' is-on' : ''}`} title="Shows only the letters still waiting on an answer." onClick={() => setOnlyOpen(true)}>
+        <button type="button" className={`tag${onlyOpen ? ' is-on' : ''}`} title="Shows only the letters still waiting on an answer." onClick={() => { setOnlyOpen(true); setPage(1); }}>
           Still open
         </button>
       </div>
@@ -1128,6 +1153,7 @@ export function InboxPane({ seated }: { seated: boolean }) {
           </article>
         ))}
       </div>
+      <Pager page={page} total={onlyOpen ? (data?.filtered || 0) : (data?.total || 0)} size={20} onPage={setPage} unit="letters" />
     </>
   );
 }

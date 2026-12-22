@@ -120,6 +120,27 @@ export interface RiverResponse {
   lead: Piece | null;
   items: Piece[];
   page: number;
+  size?: number;
   hasMore: boolean;
   total: number;
+}
+
+export type AdsSlots = Record<string, AdCreative>;
+
+let adsRead: Promise<AdsSlots> | null = null;
+
+/* One read of the ad board per page: every band, rail and in-piece slot shares it
+   instead of each asking the API for the same four creatives. */
+export function adsSlots(): Promise<AdsSlots> {
+  if (typeof window === 'undefined') return Promise.resolve({});
+  if (!adsRead) {
+    adsRead = fetch(apiUrl('/api/ads/'))
+      .then((r) => (r.ok ? r.json() : { slots: {} }))
+      .then((d: { slots?: AdsSlots }) => d.slots || {})
+      .catch(() => {
+        adsRead = null;
+        return {};
+      });
+  }
+  return adsRead;
 }

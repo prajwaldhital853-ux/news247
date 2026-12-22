@@ -2,19 +2,37 @@
 
 import React, { useEffect, useState } from 'react';
 import { useEdition } from './Edition';
-import { AdCreative, Piece, apiUrl } from '@/lib/config';
+import { AdCreative, Piece, adsSlots, apiUrl, imgSrc } from '@/lib/config';
 import { useHome } from './home';
 import { PlainCard } from './pieces';
+
+interface ShelvesPayload {
+  opinionWeek?: Piece[];
+  archiveShelf?: Piece[];
+}
+
+let shelvesRead: Promise<ShelvesPayload | null> | null = null;
+
+/* The opinion week and the archive shelf ride in one payload; both rails share one read. */
+function shelvesData(): Promise<ShelvesPayload | null> {
+  if (typeof window === 'undefined') return Promise.resolve(null);
+  if (!shelvesRead) {
+    shelvesRead = fetch(apiUrl('/api/shelves/'))
+      .then((r) => (r.ok ? (r.json() as Promise<ShelvesPayload>) : null))
+      .catch(() => null);
+  }
+  return shelvesRead;
+}
 
 export function AdBand({ ad, slotLabel }: { ad: AdCreative | null; slotLabel: string }) {
   const { ui } = useEdition();
   if (!ad) return null;
-  const src = `/img/${ad.img}.jpg`;
+  const src = imgSrc(ad.img);
   return (
     <div className="adslot">
       <p className="adtag"><i>{ui('Ad')}</i> {slotLabel}</p>
       <div className="creative ad-band">
-        <span className="ph"><img src={src} alt={ad.alt_text} onError={(e) => e.currentTarget.remove()} /></span>
+        <span className="ph">{src && <img src={src} alt={ad.alt_text} loading="lazy" decoding="async" onError={(e) => e.currentTarget.remove()} />}</span>
         <span className="bd">
           <span className="ad-brand"><b>{ad.brand.charAt(0)}</b> {ad.brand}</span>
           <span className="ad-head">{ad.head}</span>
@@ -29,12 +47,12 @@ export function AdBand({ ad, slotLabel }: { ad: AdCreative | null; slotLabel: st
 export function AdTall({ ad, slotLabel }: { ad: AdCreative | null; slotLabel: string }) {
   const { ui } = useEdition();
   if (!ad) return null;
-  const src = `/img/${ad.img}.jpg`;
+  const src = imgSrc(ad.img);
   return (
     <div className="adslot">
       <p className="adtag"><i>{ui('Ad')}</i> {slotLabel}</p>
       <div className="creative ad-tall">
-        <span className="ph"><img src={src} alt={ad.alt_text} onError={(e) => e.currentTarget.remove()} /></span>
+        <span className="ph">{src && <img src={src} alt={ad.alt_text} loading="lazy" decoding="async" onError={(e) => e.currentTarget.remove()} />}</span>
         <span className="bd">
           <span className="ad-brand"><b>{ad.brand.charAt(0)}</b> {ad.brand}</span>
           <span className="ad-head">{ad.head}</span>
@@ -51,10 +69,9 @@ export function AdSlot1() {
   const { ui } = useEdition();
   const [ad, setAd] = useState<AdCreative | null>(null);
   useEffect(() => {
-    fetch(apiUrl('/api/ads/'))
-      .then((r) => r.json())
-      .then((d) => setAd(d.slots['1'] || null))
-      .catch(() => {});
+    let on = true;
+    void adsSlots().then((slots) => { if (on) setAd(slots['1'] || null); });
+    return () => { on = false; };
   }, []);
   return <AdBand ad={ad} slotLabel={ui('Slot 1, switchable from the desk.')} />;
 }
@@ -64,14 +81,10 @@ export function MostReadAside() {
   const [mostRead, setMostRead] = useState<Piece[]>([]);
   const [slot2, setSlot2] = useState<AdCreative | null>(null);
   useEffect(() => {
-    fetch(apiUrl('/api/shelves/'))
-      .then((r) => r.json())
-      .then((d) => setMostRead(d.opinionWeek || []))
-      .catch(() => {});
-    fetch(apiUrl('/api/ads/'))
-      .then((r) => r.json())
-      .then((d) => setSlot2(d.slots['2'] || null))
-      .catch(() => {});
+    let on = true;
+    void shelvesData().then((d) => { if (on && d) setMostRead(d.opinionWeek || []); });
+    void adsSlots().then((slots) => { if (on) setSlot2(slots['2'] || null); });
+    return () => { on = false; };
   }, []);
   return (
     <aside className="aside">
@@ -90,10 +103,9 @@ export function OpinionsAside() {
   const { ui } = useEdition();
   const [slot5, setSlot5] = useState<AdCreative | null>(null);
   useEffect(() => {
-    fetch(apiUrl('/api/ads/'))
-      .then((r) => r.json())
-      .then((d) => setSlot5(d.slots['5'] || null))
-      .catch(() => {});
+    let on = true;
+    void adsSlots().then((slots) => { if (on) setSlot5(slots['5'] || null); });
+    return () => { on = false; };
   }, []);
   return (
     <aside className="aside">
@@ -121,17 +133,14 @@ export function Aside({ archiveHref = '/archive' }: { archiveHref?: string }) {
   const [slot3, setSlot3] = useState<AdCreative | null>(null);
 
   useEffect(() => {
-    fetch(apiUrl('/api/shelves/'))
-      .then((r) => r.json())
-      .then((d) => {
-        setOpinionWeek(d.opinionWeek || []);
-        setShelf(d.archiveShelf || []);
-      })
-      .catch(() => {});
-    fetch(apiUrl('/api/ads/'))
-      .then((r) => r.json())
-      .then((d) => setSlot3(d.slots['3'] || null))
-      .catch(() => {});
+    let on = true;
+    void shelvesData().then((d) => {
+      if (!on || !d) return;
+      setOpinionWeek(d.opinionWeek || []);
+      setShelf(d.archiveShelf || []);
+    });
+    void adsSlots().then((slots) => { if (on) setSlot3(slots['3'] || null); });
+    return () => { on = false; };
   }, []);
 
   /* The whole column is the desk's call (10.1): closed, the river takes the page. */

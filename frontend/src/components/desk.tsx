@@ -9,6 +9,7 @@ import { AuditPane } from './desk-audit';
 import { ConfirmButton } from './desk-ask';
 import { HomepagePane, TaxonomyPane } from './desk-site';
 import { RichEditor } from './desk-editor';
+import { Pager } from './Pager';
 import DeskSignIn from './desk-signin';
 import { AccessPane } from './desk-access';
 import { useSession } from '@/lib/session';
@@ -351,13 +352,29 @@ const MOCK_ADS: AdSlotState[] = [
 
 /* ------------------------------------------------------------------ helpers */
 
-/* The schedule field is Nepal wall time and is stored as entered, so the desk prints
-   the stored moment back verbatim instead of running it through a zone conversion. */
+/* Kathmandu keeps one fixed clock (UTC+5:45, no daylight saving), so an ISO moment
+   with an offset is shifted by hand and a bare local string is printed as entered. */
 function fmtNpt(when: string): string {
+  if (!when) return 'Not set';
+  if (/^\d{4}-\d{2}-\d{2}[T ].*(Z|[+-]\d{2}:?\d{2})$/.test(when)) {
+    const t = new Date(when).getTime();
+    if (!Number.isNaN(t)) {
+      const npt = new Date(t + (5 * 60 + 45) * 60000);
+      const pad = (n: number) => String(n).padStart(2, '0');
+      return `${npt.getUTCDate()} ${MONTHS[npt.getUTCMonth()]} ${npt.getUTCFullYear()}, ${pad(npt.getUTCHours())}:${pad(npt.getUTCMinutes())} NPT`;
+    }
+  }
   const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(when);
   if (!m) return when;
   const [, y, mo, d, h = '00', mi = '00'] = m;
   return `${Number(d)} ${MONTHS[Number(mo) - 1]} ${y}, ${h}:${mi} NPT`;
+}
+
+/* The composer's default clock: an hour from now in local datetime-local form. */
+function nextHourLocal(): string {
+  const d = new Date(Date.now() + 60 * 60 * 1000);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 function snapshotText(snapshot: unknown): string {
@@ -378,21 +395,25 @@ function mapQueueRow(r: QueueApiRow, i: number): QueueRow {
     title: r.title || 'Untitled piece',
     line1: isNews ? 'News' : 'Article',
     line2: r.subject || r.label || '',
-    when: r.when ? fmtNpt(r.when) : 'Not set',
+    when: fmtNpt(r.scheduled_at || r.when || ''),
     setBy: r.set_by || 'Desk',
     sponsored: Boolean(r.sponsored),
     href: r.slug ? (isNews ? `/news/${r.slug}` : `/article/${r.slug}`) : '/stories',
   };
 }
 
-function mapVersionRow(v: HistoryApiVersion, i: number, total: number): VersionRow {
+const QUEUE_PAGE_SIZE = 50;
+const HISTORY_PAGE_SIZE = 20;
+
+function mapVersionRow(v: HistoryApiVersion, i: number, offset: number, total: number): VersionRow {
+  const pos = offset + i;
   return {
-    id: typeof v.id === 'number' ? v.id : -(i + 1),
-    label: `v${i + 1}`,
+    id: typeof v.id === 'number' ? v.id : -(pos + 1),
+    label: `v${Math.max(1, total - pos)}`,
     change: snapshotText(v.snapshot),
     when: v.at || '',
     by: v.actor || 'Desk',
-    live: i === total - 1,
+    live: pos === 0,
   };
 }
 
@@ -434,12 +455,15 @@ interface QueueApiRow {
   subject?: string;
   label?: string;
   when?: string;
+  scheduled_at?: string;
   set_by?: string;
   sponsored?: boolean;
 }
 interface QueueApiData {
   scheduled?: QueueApiRow[];
   drafts?: QueueApiRow[];
+  total?: number;
+  draftTotal?: number;
 }
 interface HistoryApiVersion {
   id?: number;
@@ -449,6 +473,7 @@ interface HistoryApiVersion {
 }
 interface HistoryApiData {
   versions?: HistoryApiVersion[];
+  total?: number;
 }
 interface SeatApiRow {
   id?: number;
@@ -542,6 +567,14 @@ export function Desk() {
   const [me, setMe] = useState<{ name: string; role: Role } | null>(null);
   const [role, setRole] = useState<Role>('owner');
   const [tab, setTab] = useState<TabName>('today');
+  const [visited, setVisited] = useState<TabName[]>([]);
+  useEffect(() => {
+    if (auth === 'checking') return;
+    setVisited((prev) => (prev.indexOf(tab) !== -1 ? prev : prev.concat(tab)));
+  }, [tab, auth]);
+  /* Bumped whenever the desk writes a piece, so open lists (Library, Today) ask again
+     without a page refresh. */
+  const [libTick, setLibTick] = useState(0);
   /* The News|Opinion line under the crumb: it filters the desk and drives the composer's kind. */
   const [mode, setMode] = useState<'all' | 'news' | 'article'>('all');
   const [full, setFull] = useState(false);
@@ -598,7 +631,7 @@ export function Desk() {
     adsEvery: '3',
     expires: '',
     publish: 'now',
-    when: '2026-12-17T07:30',
+    when: nextHourLocal(),
   });
   const [photoName, setPhotoName] = useState('No picture chosen. One image per piece, no gallery and no video.');
   const [uploading, setUploading] = useState(false);
@@ -708,11 +741,24 @@ export function Desk() {
   const [queueRows, setQueueRows] = useState<QueueRow[]>(MOCK_QUEUE);
   const [draftRows, setDraftRows] = useState<QueueRow[]>([]);
   const [queueSrc, setQueueSrc] = useState<Src>('idle');
-  const [history, setHistory] = useState<{ piece: string; id: number | null; rows: VersionRow[]; src: Src }>({
+  const [queuePage, setQueuePage] = useState(1);
+  const [draftPage, setDraftPage] = useState(1);
+  const [queueTotal, setQueueTotal] = useState(0);
+  const [draftTotal, setDraftTotal] = useState(0);
+  const [history, setHistory] = useState<{
+    piece: string;
+    id: number | null;
+    rows: VersionRow[];
+    src: Src;
+    total: number;
+    page: number;
+  }>({
     piece: MOCK_HISTORY_PIECE,
     id: null,
     rows: MOCK_VERSIONS.map((v) => ({ ...v })),
     src: 'idle',
+    total: MOCK_VERSIONS.length,
+    page: 1,
   });
   const [restored, setRestored] = useState<number[]>([]);
   const [seats, setSeats] = useState<SeatRow[]>(MOCK_SEATS);
@@ -750,7 +796,18 @@ export function Desk() {
     setQueueRows(MOCK_QUEUE.map((r) => ({ ...r })));
     setDraftRows([]);
     setQueueSrc('mock');
-    setHistory({ piece: MOCK_HISTORY_PIECE, id: null, rows: MOCK_VERSIONS.map((v) => ({ ...v })), src: 'mock' });
+    setQueuePage(1);
+    setDraftPage(1);
+    setQueueTotal(MOCK_QUEUE.length);
+    setDraftTotal(0);
+    setHistory({
+      piece: MOCK_HISTORY_PIECE,
+      id: null,
+      rows: MOCK_VERSIONS.map((v) => ({ ...v })),
+      src: 'mock',
+      total: MOCK_VERSIONS.length,
+      page: 1,
+    });
     setRestored([]);
     setSeats(MOCK_SEATS.map((s) => ({ ...s })));
     setSeatsSrc('mock');
@@ -759,87 +816,150 @@ export function Desk() {
     setAlertsSrc('mock');
   }, []);
 
-  const loadDesk = useCallback(async () => {
-    let firstPiece: { id: number | null; title: string } | null = null;
-
+  /* Only the clock queue: a schedule or draft write refreshes this alone so the seat
+     lands on Schedule already holding the new row, without reloading the whole desk. */
+  const loadQueue = useCallback(async (fallbackMock = false, qPage = 1, dPage = 1) => {
     try {
-      const res = await deskApi('/api/desk/queue/');
+      const res = await deskApi(
+        `/api/desk/queue/?page=${qPage}&draft_page=${dPage}&size=${QUEUE_PAGE_SIZE}`
+      );
       if (!res.ok) throw new Error('queue');
       const data: QueueApiData = await res.json();
       const scheduled = (data.scheduled || []).map(mapQueueRow);
       const drafts = (data.drafts || []).map(mapQueueRow);
       setQueueRows(scheduled);
       setDraftRows(drafts);
+      setQueueTotal(typeof data.total === 'number' ? data.total : scheduled.length);
+      setDraftTotal(typeof data.draftTotal === 'number' ? data.draftTotal : drafts.length);
+      setQueuePage(qPage);
+      setDraftPage(dPage);
       setQueueSrc('api');
-      const head = scheduled[0] || drafts[0];
-      if (head && head.id > 0) firstPiece = { id: head.id, title: head.title };
+      return scheduled[0] || drafts[0] || null;
     } catch {
-      setQueueRows(MOCK_QUEUE.map((r) => ({ ...r })));
-      setDraftRows([]);
-      setQueueSrc('mock');
-    }
-
-    try {
-      const res = await deskApi('/api/desk/seats/');
-      if (!res.ok) throw new Error('seats');
-      const data = await res.json();
-      const list: SeatApiRow[] = Array.isArray(data) ? data : data.seats || [];
-      setSeats(list.map(mapSeatRow));
-      setSeatsSrc('api');
-    } catch {
-      setSeats(MOCK_SEATS.map((s) => ({ ...s })));
-      setSeatsSrc('mock');
-    }
-
-    try {
-      const res = await deskApi('/api/desk/ads/');
-      if (!res.ok) throw new Error('ads');
-      const data: AdsApiData = await res.json();
-      setAds(mapAdsSlots(data.slots || {}));
-      setAdsSrc('api');
-    } catch {
-      setAds(MOCK_ADS.map((a) => ({ ...a })));
-      setAdsSrc('mock');
-    }
-
-    try {
-      const res = await deskApi('/api/desk/alerts/');
-      if (!res.ok) throw new Error('alerts');
-      const data: AlertsApiData = await res.json();
-      setPushWho((data.kinds || []).indexOf('opinion') !== -1 ? 'opinion' : 'breaking');
-      if (typeof data.max_per_day === 'number') setAlertsMax(data.max_per_day);
-      setAlertsSrc('api');
-    } catch {
-      setAlertsSrc('mock');
-    }
-
-    /* The bell carries the door badges too: its per-screen counts are what the drawer
-       numbers read, so opening a notice moves both counters together (5). */
-    await loadBell();
-
-    /* History hangs off a piece. The queue names the pieces the desk holds, so the
-       first one carries the version table; without it the demo rows stand in. */
-    if (firstPiece && firstPiece.id) {
-      try {
-        const res = await deskApi(`/api/desk/pieces/${firstPiece.id}/history/`);
-        if (!res.ok) throw new Error('history');
-        const data: HistoryApiData = await res.json();
-        const versions = data.versions || [];
-        setHistory({
-          piece: firstPiece.title,
-          id: firstPiece.id,
-          rows: versions.map((v, i) => mapVersionRow(v, i, versions.length)),
-          src: 'api',
-        });
-        setRestored([]);
-        return;
-      } catch {
-        /* fall through to the demo rows */
+      if (fallbackMock) {
+        setQueueRows(MOCK_QUEUE.map((r) => ({ ...r })));
+        setDraftRows([]);
+        setQueueTotal(MOCK_QUEUE.length);
+        setDraftTotal(0);
+        setQueuePage(1);
+        setDraftPage(1);
+        setQueueSrc('mock');
+        return MOCK_QUEUE[0] || null;
       }
+      return null;
     }
-    setHistory({ piece: MOCK_HISTORY_PIECE, id: null, rows: MOCK_VERSIONS.map((v) => ({ ...v })), src: 'mock' });
-    setRestored([]);
-  }, [loadBell]);
+  }, []);
+
+  const loadHistory = useCallback(async (id: number, title: string, page: number) => {
+    try {
+      const res = await deskApi(
+        `/api/desk/pieces/${id}/history/?page=${page}&size=${HISTORY_PAGE_SIZE}`
+      );
+      if (!res.ok) throw new Error('history');
+      const data: HistoryApiData = await res.json();
+      const versions = data.versions || [];
+      const total = typeof data.total === 'number' ? data.total : versions.length;
+      const offset = (page - 1) * HISTORY_PAGE_SIZE;
+      setHistory({
+        piece: title,
+        id,
+        rows: versions.map((v, i) => mapVersionRow(v, i, offset, total)),
+        src: 'api',
+        total,
+        page,
+      });
+      setRestored([]);
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
+
+  const loadDesk = useCallback(async () => {
+    /* The independent reads run side by side rather than one after another. */
+    await Promise.all([
+      loadQueue(true),
+      (async () => {
+        try {
+          const res = await deskApi('/api/desk/seats/');
+          if (!res.ok) throw new Error('seats');
+          const data = await res.json();
+          const list: SeatApiRow[] = Array.isArray(data) ? data : data.seats || [];
+          setSeats(list.map(mapSeatRow));
+          setSeatsSrc('api');
+        } catch {
+          setSeats(MOCK_SEATS.map((s) => ({ ...s })));
+          setSeatsSrc('mock');
+        }
+      })(),
+      (async () => {
+        try {
+          const res = await deskApi('/api/desk/ads/');
+          if (!res.ok) throw new Error('ads');
+          const data: AdsApiData = await res.json();
+          setAds(mapAdsSlots(data.slots || {}));
+          setAdsSrc('api');
+        } catch {
+          setAds(MOCK_ADS.map((a) => ({ ...a })));
+          setAdsSrc('mock');
+        }
+      })(),
+      (async () => {
+        try {
+          const res = await deskApi('/api/desk/alerts/');
+          if (!res.ok) throw new Error('alerts');
+          const data: AlertsApiData = await res.json();
+          setPushWho((data.kinds || []).indexOf('opinion') !== -1 ? 'opinion' : 'breaking');
+          if (typeof data.max_per_day === 'number') setAlertsMax(data.max_per_day);
+          setAlertsSrc('api');
+        } catch {
+          setAlertsSrc('mock');
+        }
+      })(),
+      /* The bell carries the door badges too: its per-screen counts are what the drawer
+         numbers read, so opening a notice moves both counters together (5). */
+      loadBell(),
+    ]);
+  }, [loadBell, loadQueue]);
+
+  /* History loads only when its tab is opened, so signing in never waits on versions. */
+  const histRequested = useRef(false);
+  useEffect(() => {
+    if (tab !== 'history' || auth !== 'in' || histRequested.current) return;
+    histRequested.current = true;
+    let alive = true;
+    (async () => {
+      let id: number | null = null;
+      let title = '';
+      try {
+        const res = await deskApi('/api/desk/library/?page=1&size=1');
+        if (res.ok) {
+          const d: { items?: { id: number; title: string }[] } = await res.json();
+          if (d.items && d.items[0]) {
+            id = d.items[0].id;
+            title = d.items[0].title;
+          }
+        }
+      } catch {
+        /* fall through to demo rows */
+      }
+      const ok = id != null ? await loadHistory(id, title, 1) : false;
+      if (!ok && alive) {
+        histRequested.current = false;
+        setHistory({
+          piece: MOCK_HISTORY_PIECE,
+          id: null,
+          rows: MOCK_VERSIONS.map((v) => ({ ...v })),
+          src: 'mock',
+          total: MOCK_VERSIONS.length,
+          page: 1,
+        });
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [tab, auth, loadHistory]);
 
   /* --------------------------------------------------------------- mount */
 
@@ -888,6 +1008,7 @@ export function Desk() {
         const r: Role = data.role && PERMS[data.role as Role] ? (data.role as Role) : 'owner';
         setMe({ name: data.name || 'Editor', role: r });
         setRole(r);
+        setTab(PERMS[r].indexOf('dashboard') !== -1 ? 'dashboard' : PERMS[r][0]);
         setAuth('in');
         void loadDesk();
       } catch {
@@ -1074,7 +1195,7 @@ export function Desk() {
       adsEvery: String(p.ads_every == null ? 3 : p.ads_every),
       expires: p.expires_at ? p.expires_at.slice(0, 16) : '',
       publish: p.published ? 'now' : p.scheduled_at ? 'later' : 'draft',
-      when: p.scheduled_at ? p.scheduled_at.slice(0, 16) : prev.when,
+      when: p.scheduled_input || prev.when,
     }));
     setPhotoName(p.img ? `${p.img} is the picture on file.` : 'No picture chosen.');
     setEditing(p.id);
@@ -1110,6 +1231,16 @@ export function Desk() {
 
   const submitComposer = async (mode: 'draft' | 'now' | 'later') => {
     setComposerNote('');
+    if (mode === 'later' && !c.when) {
+      toast('Pick the date and time for the schedule first.');
+      setComposerNote('Choose when this piece should publish before scheduling it.');
+      return;
+    }
+    if (mode === 'later' && new Date(c.when).getTime() < Date.now() - 60000) {
+      toast('That time has already passed. Pick a later time or choose Publish now.');
+      setComposerNote('The schedule time is in the past. Pick a time ahead of now, or choose Publish now.');
+      return;
+    }
     const marks = c.tags
       .split(',')
       .map((s) => s.trim())
@@ -1152,9 +1283,18 @@ export function Desk() {
       trending: c.trending,
       rank: PIN_RANK[c.pin],
     };
-    /* A new filing keeps the address the desk typed; an edit keeps the one it was given. */
-    const payload = editing == null ? Object.assign({ slug: c.url }, filed) : filed;
-    const schedule = mode === 'later' ? { scheduled_at: c.when } : {};
+    const schedule =
+      mode === 'later'
+        ? { scheduled_at: c.when }
+        : mode === 'draft'
+          ? { scheduled_at: null, status: 'draft' }
+          : {};
+    /* A new filing keeps the address the desk typed; an edit keeps the one it was given.
+       The schedule rides on both the create and the edit write. */
+    const payload =
+      editing == null
+        ? Object.assign({ slug: c.url }, filed, schedule)
+        : Object.assign({}, filed, schedule);
     const line = mode === 'draft' ? DRAFT_TOAST : mode === 'now' ? PUBLISH_TOAST : SCHEDULE_TOAST;
     if (auth === 'in') {
       try {
@@ -1163,7 +1303,7 @@ export function Desk() {
             ? await deskApi('/api/desk/pieces/', { method: 'POST', body: JSON.stringify(payload) })
             : await deskApi(`/api/desk/pieces/${editing}/`, {
                 method: 'PATCH',
-                body: JSON.stringify(Object.assign({}, payload, schedule)),
+                body: JSON.stringify(payload),
               });
         if (!res.ok) {
           /* A 409 names the seat already at the bench; the desk should read that, not a
@@ -1191,6 +1331,17 @@ export function Desk() {
         }
         setEditing(null);
         toast(editing == null ? line : `Saved. ${line.charAt(0).toLowerCase()}${line.slice(1)}`);
+        setLibTick((n) => n + 1);
+        if (mode === 'later') {
+          /* Land on Schedule already holding the row that was just filed, no reload. */
+          await loadQueue(false, 1, draftPage);
+          goTab('scheduled');
+          return;
+        }
+        if (mode === 'draft') {
+          await loadQueue(false, queuePage, 1);
+          return;
+        }
         /* A published piece belongs to the library now: the desk opens it rather than
            leaving the composer standing empty where the piece used to be. */
         if (mode === 'now') goTab('library');
@@ -1323,6 +1474,8 @@ export function Desk() {
       }
     }
     setReviewing(false);
+    setLibTick((n) => n + 1);
+    if (publish) void loadQueue(false, queuePage, draftPage);
     toast(publish ? PUBLISH_TOAST : 'Approved. The piece is off review; publish when you are ready.');
     if (publish) goTab('library');
   };
@@ -1339,6 +1492,8 @@ export function Desk() {
         if (!res.ok) throw new Error('unschedule');
         toast(UNPUBLISH_TOAST);
         setQueueRows((rows) => rows.filter((r) => r.id !== row.id));
+        setLibTick((n) => n + 1);
+        void loadQueue(false, queuePage > 1 && queueRows.length <= 1 ? queuePage - 1 : queuePage, draftPage);
         return;
       } catch {
         toast('The desk API refused that. The schedule is unchanged.');
@@ -1358,6 +1513,9 @@ export function Desk() {
         if (!res.ok) throw new Error('publish');
         toast(PUBLISH_TOAST);
         setDraftRows((rows) => rows.filter((r) => r.id !== row.id));
+        setQueueRows((rows) => rows.filter((r) => r.id !== row.id));
+        setLibTick((n) => n + 1);
+        void loadQueue(false, queuePage, draftPage > 1 && draftRows.length <= 1 ? draftPage - 1 : draftPage);
         return;
       } catch {
         toast('The desk API refused that. The draft is unchanged.');
@@ -1385,6 +1543,9 @@ export function Desk() {
     }
     toast(`Version ${n} restored as the live text. The old version stays in history.`);
     setRestored((ids) => (ids.indexOf(row.id) === -1 ? ids.concat(row.id) : ids));
+    if (auth === 'in' && history.id != null && history.id > 0) {
+      await loadHistory(history.id, history.piece, 1);
+    }
   };
 
   /* --------------------------------------------------------------- seats */
@@ -1774,16 +1935,26 @@ export function Desk() {
 
           {/* dashboard */}
           <section className="pane tabpane" id="pane-dashboard" hidden={tab !== 'dashboard'}>
+            {visited.indexOf('dashboard') !== -1 && (
+              <>
             <DashboardPane seated={auth === 'in'} onNew={() => goTab('new')} onOpenPiece={(id) => void openById(id)} />
+              </>
+            )}
           </section>
 
           {/* today */}
           <section className="pane tabpane" id="pane-today" hidden={tab !== 'today'}>
-            <TodayPane seated={auth === 'in'} onOpen={(t) => goTab(t as TabName)} onEdit={editPiece} />
+            {visited.indexOf('today') !== -1 && (
+              <>
+            <TodayPane seated={auth === 'in'} onOpen={(t) => goTab(t as TabName)} onEdit={editPiece} tick={libTick} />
+              </>
+            )}
           </section>
 
           {/* compose */}
           <section className="pane tabpane" id="pane-new" hidden={tab !== 'new'}>
+            {visited.indexOf('new') !== -1 && (
+              <>
             <div className="desk-editing">
               <ConfirmButton
                 className="btn btn--ghost btn--sm"
@@ -2571,21 +2742,30 @@ export function Desk() {
                 </div>
               </div>
             </div>
+              </>
+            )}
           </section>
 
           {/* library */}
           <section className="pane tabpane" id="pane-library" hidden={tab !== 'library'}>
+            {visited.indexOf('library') !== -1 && (
+              <>
             <LibraryPane
               seated={auth === 'in'}
               role={role}
               onEdit={editPiece}
               pool={mode}
               onPoolChange={(v) => setMode(v as 'all' | 'news' | 'article')}
+              refreshKey={libTick}
             />
+              </>
+            )}
           </section>
 
           {/* schedule */}
           <section className="pane tabpane" id="pane-scheduled" hidden={tab !== 'scheduled'}>
+            {visited.indexOf('scheduled') !== -1 && (
+              <>
             <h2>Scheduled</h2>
             <div className="note">
               Everything waiting on the clock, newest first. Nothing here is live yet, and an editor who created a row
@@ -2629,6 +2809,15 @@ export function Desk() {
                 ))}
               </tbody>
             </table>
+            {queueSrc === 'api' && (
+              <Pager
+                page={queuePage}
+                total={queueTotal}
+                size={QUEUE_PAGE_SIZE}
+                onPage={(p) => void loadQueue(false, p, draftPage)}
+                unit="scheduled"
+              />
+            )}
 
             {draftRows.length > 0 && (
               <div className="block">
@@ -2668,12 +2857,23 @@ export function Desk() {
                     ))}
                   </tbody>
                 </table>
+                <Pager
+                  page={draftPage}
+                  total={draftTotal}
+                  size={QUEUE_PAGE_SIZE}
+                  onPage={(p) => void loadQueue(false, queuePage, p)}
+                  unit="drafts"
+                />
               </div>
+            )}
+              </>
             )}
           </section>
 
           {/* history */}
           <section className="pane tabpane" id="pane-history" hidden={tab !== 'history'}>
+            {visited.indexOf('history') !== -1 && (
+              <>
             <h2>History and undo</h2>
             <div className="note">
               The published version stays addressable. Restoring an earlier version does not delete the newer one, and
@@ -2721,6 +2921,17 @@ export function Desk() {
                   ))}
                 </tbody>
               </table>
+              {history.src === 'api' && (
+                <Pager
+                  page={history.page}
+                  total={history.total}
+                  size={HISTORY_PAGE_SIZE}
+                  onPage={(p) => {
+                    if (history.id != null) void loadHistory(history.id, history.piece, p);
+                  }}
+                  unit="versions"
+                />
+              )}
             </div>
 
             <div className="block">
@@ -2748,25 +2959,41 @@ export function Desk() {
                 what happened to it instead of a dead page.
               </p>
             </div>
+              </>
+            )}
           </section>
 
           {/* sections */}
           <section className="pane tabpane" id="pane-sections" hidden={tab !== 'sections'}>
+            {visited.indexOf('sections') !== -1 && (
+              <>
             <SectionsPane seated={auth === 'in'} />
+              </>
+            )}
           </section>
 
           {/* front page */}
           <section className="pane tabpane" id="pane-homepage" hidden={tab !== 'homepage'}>
+            {visited.indexOf('homepage') !== -1 && (
+              <>
             <HomepagePane seated={auth === 'in'} />
+              </>
+            )}
           </section>
 
           {/* topics, bylines, menu */}
           <section className="pane tabpane" id="pane-taxonomy" hidden={tab !== 'taxonomy'}>
+            {visited.indexOf('taxonomy') !== -1 && (
+              <>
             <TaxonomyPane seated={auth === 'in'} owner={role === 'owner'} />
+              </>
+            )}
           </section>
 
           {/* seats */}
           <section className="pane tabpane" id="pane-editors" hidden={tab !== 'editors'}>
+            {visited.indexOf('editors') !== -1 && (
+              <>
             <h2>Seats</h2>
             <div className={`note${reqClass('editors')}`} data-requires="editors">
               Only the super admin creates or removes a seat. Three to five news editors is the plan, so no single
@@ -2927,10 +3154,14 @@ export function Desk() {
                 Switch the preview at the top of this page to see the desks a news editor cannot open go grey.
               </p>
             </div>
+              </>
+            )}
           </section>
 
           {/* ads */}
           <section className="pane tabpane" id="pane-ads" hidden={tab !== 'ads'}>
+            {visited.indexOf('ads') !== -1 && (
+              <>
             <h2>Ad slots</h2>
             <div className="note">
               Three positions, and the third one is only used by pages that have a column. A slot that is closed simply
@@ -3041,10 +3272,14 @@ export function Desk() {
                 </ConfirmButton>
               </div>
             </div>
+              </>
+            )}
           </section>
 
           {/* alerts */}
           <section className="pane tabpane" id="pane-alerts" hidden={tab !== 'alerts'}>
+            {visited.indexOf('alerts') !== -1 && (
+              <>
             <h2>Alerts</h2>
             <div className="desk-split">
               <div className="block">
@@ -3179,21 +3414,35 @@ export function Desk() {
                 out within a few minutes so one large list cannot delay another.
               </p>
             </div>
+              </>
+            )}
           </section>
 
           {/* readers */}
           <section className="pane tabpane" id="pane-readers" hidden={tab !== 'readers'}>
+            {visited.indexOf('readers') !== -1 && (
+              <>
             <ReadersPane seated={auth === 'in'} />
+              </>
+            )}
           </section>
 
           {/* inbox */}
           <section className="pane tabpane" id="pane-inbox" hidden={tab !== 'inbox'}>
+            {visited.indexOf('inbox') !== -1 && (
+              <>
             <InboxPane seated={auth === 'in'} />
+              </>
+            )}
           </section>
 
           {/* activity */}
           <section className="pane tabpane" id="pane-activity" hidden={tab !== 'activity'}>
+            {visited.indexOf('activity') !== -1 && (
+              <>
             <AuditPane seated={auth === 'in'} />
+              </>
+            )}
           </section>
           </>
         </main>

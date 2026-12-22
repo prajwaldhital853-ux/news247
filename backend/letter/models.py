@@ -10,5 +10,11 @@ class Subscriber(models.Model):
     confirmed = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
+    class Meta:
+        indexes = [
+            models.Index(fields=['-created_at'], name='sub_created_idx'),
+            models.Index(fields=['confirmed', '-created_at'], name='sub_conf_created_idx'),
+        ]
+
     def __str__(self):
         return self.email

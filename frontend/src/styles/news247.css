@@ -838,6 +838,69 @@ button[disabled] { cursor: progress; opacity: .72; }
 
 .pager-note { text-align: center; color: var(--muted); font-size: 13.5px; padding: 18px 0; }
 
+/* Numbered pagination, shared by the reader pages and the desk's long lists. Wraps
+   into lines rather than ever painting a horizontal scrollbar. */
+.pager {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+  gap: 6px; margin: 22px 0 8px;
+}
+.pager button, .pager a {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 34px; height: 34px; padding: 0 10px;
+  border: 1px solid var(--line); border-radius: 6px;
+  background: var(--paper); color: var(--ink);
+  font: inherit; font-size: 13px; font-weight: 600; text-decoration: none;
+  cursor: pointer;
+}
+.pager button:hover:not([disabled]), .pager a:hover { border-color: var(--accent); color: var(--accent); }
+.pager button.is-on, .pager a.is-on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.pager button[disabled] { opacity: .45; cursor: not-allowed; }
+.pager .pager-gap { color: var(--muted); padding: 0 2px; }
+.pager .pager-info { flex-basis: 100%; text-align: center; font-size: 12px; color: var(--muted); margin-top: 4px; }
+.desk-shell .pager { margin: 14px 0 4px; }
+.btn.is-busy { cursor: progress; }
+
+/* Auto-open Google Translate card on the reader pages: left-aligned, small, token-driven
+   so dark mode needs no override, and Google's own chrome kept out of the page flow. */
+.gt-card {
+  position: fixed; right: 16px; bottom: 16px; z-index: 65;
+  width: min(340px, calc(100vw - 32px));
+  padding: 14px 16px 12px;
+  background: var(--paper); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: 0 18px 44px rgba(10, 12, 16, .22);
+  text-align: left; direction: ltr;
+  animation: gtIn .24s cubic-bezier(.22, .61, .36, 1) both;
+}
+.gt-card.is-closing { animation: gtOut .18s ease forwards; }
+@keyframes gtIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes gtOut { from { opacity: 1; } to { opacity: 0; transform: translateY(8px); } }
+.gt-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.gt-kicker { font: 700 12px/1.2 var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+.gt-close {
+  width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent;
+  color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer;
+}
+.gt-close:hover { background: var(--surface); color: var(--ink); }
+.gt-sub { margin: 6px 0 10px; font: 400 12.5px/1.45 var(--sans); color: var(--ink); }
+.gt-langs { display: flex; flex-wrap: wrap; gap: 6px; }
+.gt-lang {
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+  border-radius: 999px; padding: 5px 11px; font: 600 12px/1.2 var(--sans); cursor: pointer;
+}
+.gt-lang:hover { border-color: var(--accent); color: var(--accent); }
+.gt-lang.is-on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.gt-fine { margin: 10px 0 0; font: 400 11px/1.4 var(--sans); color: var(--muted); }
+.gt-reopen {
+  position: fixed; right: 14px; bottom: 14px; z-index: 64;
+  border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px;
+  background: var(--paper); color: var(--accent); font: 700 11px/1 var(--sans); cursor: pointer;
+  box-shadow: 0 6px 18px rgba(10, 12, 16, .14);
+}
+.goog-te-banner-frame.skiptranslate, body > .skiptranslate iframe.goog-te-banner-frame { display: none !important; }
+body { top: 0px !important; }
+#goog-gt-tt, .goog-te-balloon-frame { display: none !important; }
+
 /* An action that worked is announced once, quietly, in one small dark pill: it must not
    push the page down or stay on the screen. The pill keeps a literal dark ground so the
    reader's flipped tokens never leave white words on a white pill. */
@@ -1117,11 +1180,12 @@ button[disabled] { cursor: progress; opacity: .72; }
   background: #fff; color: #1c1c21;
   border: 1px solid #e2e2e8; border-radius: 8px; padding: 18px;
   box-shadow: 0 24px 60px rgba(0, 0, 0, .45);
+  text-align: left; direction: ltr;
 }
 .ask::-webkit-scrollbar { display: none; }
-.ask-q { font-size: 15px; font-weight: 700; line-height: 1.45; margin: 0 0 6px; color: #1c1c21; }
-.ask-d { font-size: 12.5px; color: #5c5c66; line-height: 1.55; margin: 0; }
-.ask-r { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.ask-q { font-size: 15px; font-weight: 700; line-height: 1.45; margin: 0 0 6px; color: #1c1c21; text-align: left; }
+.ask-d { font-size: 12.5px; color: #5c5c66; line-height: 1.55; margin: 0; text-align: left; }
+.ask-r { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; text-align: left; }
 .ask .btn { background: #b63740; border-color: #b63740; color: #fff; }
 .ask .btn:hover { background: #972b33; border-color: #972b33; }
 .ask .btn--ghost { background: #fff; border-color: #d4d4da; color: #2a2a30; }

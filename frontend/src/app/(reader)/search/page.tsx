@@ -14,7 +14,7 @@ async function SearchResults({
 }) {
   const sp = await searchParams;
   const q = typeof sp.q === 'string' ? sp.q : '';
-  return <SearchClient initialQuery={q} />;
+  return <SearchClient key={q} initialQuery={q} />;
 }
 
 export default function SearchPage({

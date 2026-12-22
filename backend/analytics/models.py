@@ -16,6 +16,7 @@ class Hit(models.Model):
 
     class Meta:
         ordering = ['-at']
+        indexes = [models.Index(fields=['piece', '-at'], name='hit_piece_at_idx')]
 
     def __str__(self):
         return f'{self.source} / {self.device} / piece {self.piece_id}'
