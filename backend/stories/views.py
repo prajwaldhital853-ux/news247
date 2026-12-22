@@ -15,6 +15,7 @@ from .models import Columnist, HomeSetting, HomeSlot, MenuItem, Piece, Section, 
 from .serializers import PieceDetailSerializer, PieceSerializer
 
 AFFAIRS_SUBJECTS = ['Politics', 'Economics', 'International', 'Society']
+OPINION_LABELS = ['Opinion', 'Editorial', 'Commentary', 'Guest contribution']
 LOCAL_TZ = ZoneInfo('Asia/Kathmandu')
 
 CACHE_HOME = 'stories:home:v1'
@@ -93,9 +94,7 @@ def ranked(filter_name, pool='all', scope='river'):
     elif pool == 'news':
         qs = qs.filter(kind=Piece.KIND_NEWS)
     elif pool == 'opinion':
-        # The Opinion page carries signed opinion and nothing else (2.3): an editorial or
-        # a guest column wears its own label and does not pass for one.
-        qs = qs.filter(kind=Piece.KIND_ARTICLE, label='Opinion')
+        qs = qs.filter(kind=Piece.KIND_ARTICLE, label__in=OPINION_LABELS)
     if filter_name == 'breaking':
         qs = with_tag(qs, 'breaking')
     elif filter_name == 'affairs':

@@ -9,6 +9,14 @@ import { PlainCard } from './pieces';
 import { AdBand, AdTall } from './aside';
 import { subjectsIndex } from './Masthead';
 
+const OPINION_SUBJECT_TAGS: Record<string, string> = {
+  Politics: 'Opinion politics',
+  Economics: 'Opinion economics',
+  International: 'Opinion international affairs',
+  Society: 'Opinion society',
+  Sports: 'Opinion sports',
+};
+
 function lazyImgs(html: string): string {
   return html.replace(/<img\b[^>]*>/gi, (tag) => {
     let next = tag;
@@ -293,9 +301,17 @@ export function ReadPage({ piece }: { piece: PieceDetail }) {
     <div className="layout layout--2">
       <section className="read">
       <p className="kicker-row">
-        <span className={isNews ? 'kicker kicker--news' : 'kicker'}>{ui(piece.label)}</span>
+        {!isNews && OPINION_SUBJECT_TAGS[piece.subject] ? (
+          <a className="kicker" href={'/opinions?tag=' + encodeURIComponent('cat:' + piece.subject)}>
+            {ui(OPINION_SUBJECT_TAGS[piece.subject])}
+          </a>
+        ) : (
+          <span className={isNews ? 'kicker kicker--news' : 'kicker'}>{ui(piece.label)}</span>
+        )}
         {piece.kicker && <span className="chip chip--on">{piece.kicker}</span>}
-        <a className="cat" href={'/search?q=' + encodeURIComponent(piece.subject)}>{ui(piece.subject)}</a>
+        {(isNews || !OPINION_SUBJECT_TAGS[piece.subject]) && (
+          <a className="cat" href={'/search?q=' + encodeURIComponent(piece.subject)}>{ui(piece.subject)}</a>
+        )}
         {(piece.tags || []).map((t) => (
           t === 'breaking'
             ? <span key={t} className="chip chip--breaking">{ui(t)}</span>
