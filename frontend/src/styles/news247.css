@@ -936,12 +936,16 @@ button[disabled] { cursor: progress; opacity: .72; }
 [data-theme="dark"] .desk-shell {
   --paper: #101013; --ink: #f0f0ec; --muted: #9c9ca5; --line: #292930;
   --surface: #17171b; --field: #17171b; --accent: #e8425c; --body: #d3d3d8;
-  --accent-soft: rgba(232, 66, 92, .15); --btn-hover: #ffffff; --bar-bg: #0b0b0e;
+  --accent-soft: rgba(232, 66, 92, .15); --btn-hover: #c9354c; --bar-bg: #0b0b0e;
   --dk-line: #292930; --dk-bg: #101013; --dk-card: #17171b; --dk-ink: #f0f0ec;
   --dk-muted: #9c9ca5; --dk-navy: #e8425c; --dk-navy-2: #c9354c;
   --dk-accent: #e8425c; --dk-go: #e8425c;
   --dk-tint: rgba(255, 255, 255, .05);
   --dk-brand-tint: rgba(232, 66, 92, .12); --dk-brand-ring: rgba(232, 66, 92, .32);
+  /* Surfaces that sat on #f7f8fa paper in light mode take one dark step above the card
+     here, never a light grey, and hover borders stop short of the flipped near-white ink. */
+  --dk-subtle: #1d1d24; --dk-track: #26262f; --dk-edge: #4c4c58;
+  --dk-leaf: #d2d2da; --dk-quote: #d3d3d8; --dk-subtle-ink: #d4d4dc;
   color-scheme: dark;
 }
 
@@ -978,6 +982,7 @@ button[disabled] { cursor: progress; opacity: .72; }
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, 'Helvetica Neue', Arial, sans-serif;
   font-size: 13.5px;
   line-height: 1.45;
+  accent-color: var(--dk-accent);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -1324,18 +1329,8 @@ button[disabled] { cursor: progress; opacity: .72; }
 .desk-shell .btn--sm { padding: 4px 8px; font-size: 11.5px; }
 .desk-shell .btn[disabled] { opacity: .5; }
 
-/* A few faces of the ported desk carry their own light paint, and in the dark theme that
-   paint turns into a white card with near-white text sitting on it. Bring those faces to
-   the theme so nothing washes out (14.3). */
-[data-theme="dark"] .desk-shell .desk-flags { background: var(--dk-card); }
-[data-theme="dark"] .desk-shell .table tbody tr:hover { background: var(--dk-tint); }
-[data-theme="dark"] .desk-shell .preview {
-  /* The preview is the reader's page on paper, so it keeps its white sheet in the dark
-     theme and takes its own ink back: the words read there as they print. */
-  --ink: #1c1c21; --body: #2f2f37; --muted: #61616b; --line: #e2e2e8;
-  --accent: #b63740; --surface: #f2f2f5;
-  color: #1c1c21;
-}
+/* The dark theme's overrides for every ported face live together at the end of this
+   file, after the last light rule, so nothing above or below repaints them light. */
 
 /* audit log: the desk's one ledger, read only */
 
@@ -1972,3 +1967,170 @@ svg.donut { width: 132px; height: 132px; flex: none; }
 .dkey.is-deny em { color: var(--accent); }
 .dkey-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .dkey-actions .btn { width: auto; margin: 0; }
+
+/* ------------------------------------------------------------------ dark console: no white paint, no white lines */
+
+/* Every light fill, light hairline and dark-text-on-light pair left in the ported desk lives
+   below the light rules on purpose. Three things stay light by design and are not listed
+   here: the asking sheet (white on request), the QR code ground a phone scans, and the
+   literal colour swatches inside the text-colour picker. */
+[data-theme="dark"] .desk-shell .dleaf,
+[data-theme="dark"] .desk-shell .sdrawer-visit,
+[data-theme="dark"] .desk-shell .sdrawer-out,
+[data-theme="dark"] .desk-shell .dleaf.is-locked:hover,
+[data-theme="dark"] .desk-shell .desk-crumb b { color: var(--dk-leaf); }
+[data-theme="dark"] .desk-shell .dleaf.is-on,
+[data-theme="dark"] .desk-shell .dleaf.is-on .dleaf-ic { color: #fff; }
+[data-theme="dark"] .desk-shell .dleaf.is-on em { background: var(--dk-subtle); color: var(--dk-ink); }
+[data-theme="dark"] .desk-shell .sdrawer-avatar { color: var(--dk-accent); }
+
+[data-theme="dark"] .desk-shell .desk-jump { background: var(--dk-card); color: var(--dk-muted); }
+[data-theme="dark"] .desk-shell .icon-btn { color: var(--dk-muted); }
+[data-theme="dark"] .desk-shell .bell-tray-head { background: var(--dk-subtle); }
+[data-theme="dark"] .desk-shell .bell-tray { box-shadow: 0 12px 28px rgba(0, 0, 0, .45); }
+
+[data-theme="dark"] .desk-shell .btn--ghost:hover,
+[data-theme="dark"] .desk-shell .icon-btn:hover,
+[data-theme="dark"] .desk-shell .theme-btn:hover,
+[data-theme="dark"] .desk-shell .cat-chip:hover,
+[data-theme="dark"] .desk-shell .strip-arrow:hover,
+[data-theme="dark"] .desk-shell .tag:hover,
+[data-theme="dark"] .desk-shell .audit-chips .tag:hover,
+[data-theme="dark"] .desk-shell .dkey:hover { border-color: var(--dk-edge); }
+
+[data-theme="dark"] .desk-shell .tag { background: var(--dk-card); color: var(--dk-ink); border-color: var(--dk-line); }
+[data-theme="dark"] .desk-shell .tag.is-on,
+[data-theme="dark"] .desk-shell .tag.is-on:hover {
+  background: var(--dk-navy); border-color: var(--dk-navy); color: #fff;
+}
+[data-theme="dark"] .desk-shell .chip { background: var(--dk-subtle); border-color: var(--dk-line); color: var(--dk-subtle-ink); }
+[data-theme="dark"] .desk-shell .chip--sponsored,
+[data-theme="dark"] .desk-shell .chip--on { background: var(--dk-subtle); border-color: var(--dk-line); color: var(--dk-ink); }
+[data-theme="dark"] .desk-shell .chip--draft { background: transparent; border-color: var(--dk-line); color: var(--dk-muted); }
+[data-theme="dark"] .desk-shell .chip--live {
+  background: rgba(74, 222, 128, .12); border-color: rgba(74, 222, 128, .35); color: #4ade80;
+}
+[data-theme="dark"] .desk-shell .chip--clock {
+  background: rgba(251, 191, 36, .12); border-color: rgba(251, 191, 36, .35); color: #fbbf24;
+}
+
+[data-theme="dark"] .desk-shell .table { background: var(--dk-card); color: var(--dk-ink); }
+[data-theme="dark"] .desk-shell .table th {
+  background: var(--dk-subtle); color: var(--dk-muted); border-bottom-color: var(--dk-line);
+}
+[data-theme="dark"] .desk-shell .table td { border-color: var(--dk-line); }
+[data-theme="dark"] .desk-shell .table tbody tr:hover { background: var(--dk-subtle); }
+
+[data-theme="dark"] .desk-shell .block,
+[data-theme="dark"] .desk-shell .slot,
+[data-theme="dark"] .desk-shell .home-sheet,
+[data-theme="dark"] .desk-shell .desk-card { border-color: var(--dk-line); }
+[data-theme="dark"] .desk-shell .desk-flags,
+[data-theme="dark"] .desk-shell .note,
+[data-theme="dark"] .desk-shell .cover-prev { background: var(--dk-card); border-color: var(--dk-line); color: var(--dk-subtle-ink); }
+[data-theme="dark"] .desk-shell .note { background: var(--dk-subtle); }
+[data-theme="dark"] .desk-shell .letter { background: var(--dk-card); border-color: var(--dk-line); }
+[data-theme="dark"] .desk-shell .empty { border-color: var(--dk-line); }
+[data-theme="dark"] .desk-shell .stat {
+  background: var(--dk-card); border-color: var(--dk-line); border-top-color: var(--dk-accent);
+}
+[data-theme="dark"] .desk-shell .desk-sub { background: var(--dk-card); border-color: var(--dk-line); color: var(--dk-ink); }
+[data-theme="dark"] .desk-shell .switch { background: #33333a; border-color: #33333a; }
+[data-theme="dark"] .desk-shell .switch::after { background: #d4d4dc; }
+[data-theme="dark"] .desk-shell .switch:checked { background: var(--dk-accent); border-color: var(--dk-accent); }
+
+/* The preview is part of the console in the dark theme too: dark card, the theme's own
+   body and ink tokens, so its headline, dek and body all read without a white sheet. */
+[data-theme="dark"] .desk-shell .preview {
+  background: var(--dk-card); border-color: var(--dk-line); color: var(--dk-ink);
+}
+[data-theme="dark"] .desk-shell .preview .pv-title { color: var(--dk-ink); }
+[data-theme="dark"] .desk-shell .preview .pv-dek { color: var(--dk-muted); }
+[data-theme="dark"] .desk-shell .preview .pv-body { color: var(--body); }
+
+[data-theme="dark"] .desk-shell .rtb-b:hover { background: var(--dk-track); }
+[data-theme="dark"] .desk-shell .rtb-b.is-on { background: var(--dk-navy); color: #fff; }
+[data-theme="dark"] .desk-shell .rtb-sel { background: var(--dk-card); border-color: var(--dk-line); color: var(--dk-ink); }
+[data-theme="dark"] .desk-shell .rtb-pop { background: var(--dk-card); border-color: var(--dk-line); box-shadow: 0 10px 26px rgba(0, 0, 0, .45); }
+[data-theme="dark"] .desk-shell .rtb-pop button:hover { background: var(--dk-track); }
+[data-theme="dark"] .desk-shell .rt-field code,
+[data-theme="dark"] .desk-shell .pv-body code { background: var(--dk-track); color: var(--dk-ink); }
+[data-theme="dark"] .desk-shell .rt-field blockquote,
+[data-theme="dark"] .desk-shell .pv-body blockquote { color: var(--dk-quote); }
+[data-theme="dark"] .desk-shell .rt-field[data-empty='yes']::before { color: var(--dk-muted); }
+
+[data-theme="dark"] .desk-shell .audit-chips .tag,
+[data-theme="dark"] .desk-shell .audit-verb { background: var(--dk-card); color: var(--dk-subtle-ink); border-color: var(--dk-line); }
+[data-theme="dark"] .desk-shell .audit-verb { background: var(--dk-subtle); }
+[data-theme="dark"] .desk-shell .audit-verb--harm {
+  border-color: rgba(248, 113, 113, .35); background: rgba(228, 1, 4, .14); color: #f87171;
+}
+[data-theme="dark"] .desk-shell .audit-verb--well {
+  border-color: rgba(74, 222, 128, .35); background: rgba(74, 222, 128, .12); color: #4ade80;
+}
+[data-theme="dark"] .desk-shell .audit-bad {
+  background: rgba(228, 1, 4, .14); border-color: rgba(248, 113, 113, .35); color: #fca5a5;
+}
+[data-theme="dark"] .desk-shell .audit-totals .sep { background: var(--dk-edge); }
+[data-theme="dark"] .desk-shell .home-rule:hover { background: var(--dk-subtle); }
+
+[data-theme="dark"] .desk-shell .flow-guide { stroke: rgba(255, 255, 255, .2); }
+[data-theme="dark"] .desk-shell .flow-dot { stroke: var(--dk-card); }
+[data-theme="dark"] .desk-shell .flow-line--reads { stroke: #d4d4dc; }
+[data-theme="dark"] .desk-shell .flow-dot--reads { fill: #d4d4dc; }
+[data-theme="dark"] .desk-shell .flow-legend .lg--reads i { background: #d4d4dc; }
+[data-theme="dark"] .desk-shell .flow-line--readers { stroke: #6c8cff; }
+[data-theme="dark"] .desk-shell .flow-dot--readers { fill: #6c8cff; }
+[data-theme="dark"] .desk-shell .flow-legend .lg--readers i { background: #6c8cff; }
+[data-theme="dark"] .desk-shell .dash-bar-track,
+[data-theme="dark"] .desk-shell .dash-sub-track { background: var(--dk-track); }
+[data-theme="dark"] .desk-shell .donut-track { stroke: var(--dk-track); }
+[data-theme="dark"] .desk-shell .donut-seg.seg-news { stroke: #6c8cff; }
+[data-theme="dark"] .desk-shell .donut-legend .sw.seg-news { background: #6c8cff; }
+
+[data-theme="dark"] .desk-shell .dkey { background: var(--dk-card); border-color: var(--dk-line); color: var(--dk-ink); }
+[data-theme="dark"] .desk-shell .dkey.is-allow,
+[data-theme="dark"] .desk-shell .dkey.is-allow em { color: #4ade80; }
+[data-theme="dark"] .desk-shell .dkey.is-allow { border-color: rgba(74, 222, 128, .45); background: rgba(74, 222, 128, .08); }
+[data-theme="dark"] .desk-shell .daccess-ok { color: #4ade80; }
+[data-theme="dark"] .desk-shell .daccess-band { background: var(--dk-card); border-color: var(--dk-line); }
+
+/* Sign-in stands outside .desk-shell but is still the console's door, so in the dark
+   theme its room, card, inputs, waits and codes take the same dark palette. */
+[data-theme="dark"] .dlogin { background: #101013; color: #f0f0ec; color-scheme: dark; }
+[data-theme="dark"] .dlogin-side { background: #101013; }
+[data-theme="dark"] .dlogin-card {
+  background: #17171b; border-color: #292930; color: #f0f0ec;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .45);
+}
+[data-theme="dark"] .dlogin-card h1 { color: #f0f0ec; }
+[data-theme="dark"] .dlogin-sub,
+[data-theme="dark"] .dlogin-note,
+[data-theme="dark"] .dlogin-hint,
+[data-theme="dark"] .dlogin-dim,
+[data-theme="dark"] .qr-empty,
+[data-theme="dark"] .qr-manual { color: #9c9ca5; }
+[data-theme="dark"] .dlogin-hint b { color: #f0f0ec; }
+[data-theme="dark"] .dlogin-card .input { background: #1d1d24; border-color: #292930; color: #f0f0ec; }
+[data-theme="dark"] .dlogin-card .input:focus {
+  border-color: #e8425c; box-shadow: 0 0 0 3px rgba(232, 66, 92, .22);
+}
+[data-theme="dark"] .dlogin-card .btn {
+  background: #e8425c; border-color: #c9354c; color: #fff;
+}
+[data-theme="dark"] .dlogin-card .btn:hover { background: #c9354c; border-color: #c9354c; color: #fff; }
+[data-theme="dark"] .dlogin-err { background: rgba(228, 1, 4, .14); color: #fca5a5; }
+[data-theme="dark"] .dlogin-ok { background: rgba(74, 222, 128, .12); color: #4ade80; }
+[data-theme="dark"] .dlogin-warn { background: rgba(232, 66, 92, .12); color: #f87171; }
+[data-theme="dark"] .dlogin-card .link { color: #e8425c; }
+[data-theme="dark"] .dlogin-card .link:hover { color: #f26b80; }
+[data-theme="dark"] .dlogin-card .link[disabled] { color: #6b6b76; }
+[data-theme="dark"] .dlogin-wait span {
+  background: linear-gradient(90deg, #1d1d24 0%, #2a2a33 40%, #1d1d24 80%);
+  background-size: 220% 100%;
+}
+[data-theme="dark"] .qr-img { border-color: #292930; }
+[data-theme="dark"] .qr-manual code { background: #1d1d24; color: #f0f0ec; }
+[data-theme="dark"] .qr-manual dt { color: #9c9ca5; }
+[data-theme="dark"] .qr-manual dd { color: #d4d4dc; }
+[data-theme="dark"] .dlogin-codes code { background: #1d1d24; border-color: #292930; color: #f0f0ec; }
