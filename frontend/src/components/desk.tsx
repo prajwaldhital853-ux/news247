@@ -1130,6 +1130,9 @@ export function Desk() {
       tags: c.breaking ? marks.concat(marks.indexOf('breaking') === -1 ? ['breaking'] : []) : marks,
       sponsored: c.paid,
       in_letter: c.letter,
+      /* The cover the upload filed. Without it the picture lives only in this tab's
+         preview and the piece goes out naked. */
+      img: c.img,
       credit: c.credit,
       alt: c.alt,
       author: c.author,
@@ -1188,6 +1191,9 @@ export function Desk() {
         }
         setEditing(null);
         toast(editing == null ? line : `Saved. ${line.charAt(0).toLowerCase()}${line.slice(1)}`);
+        /* A published piece belongs to the library now: the desk opens it rather than
+           leaving the composer standing empty where the piece used to be. */
+        if (mode === 'now') goTab('library');
         return;
       } catch {
         toast('The desk API refused that. Nothing was saved.');
@@ -1318,6 +1324,7 @@ export function Desk() {
     }
     setReviewing(false);
     toast(publish ? PUBLISH_TOAST : 'Approved. The piece is off review; publish when you are ready.');
+    if (publish) goTab('library');
   };
 
   /* --------------------------------------------------------------- queue */

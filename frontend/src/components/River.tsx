@@ -92,14 +92,6 @@ export function River({
       .finally(() => { setLoading(false); setBooted(true); });
   }, [loadPage]);
 
-  /* The index door and its panel both stand in the masthead, so a pick made while this
-     river is on the page arrives as an event rather than as a filter held down here. */
-  useEffect(() => {
-    const onTag = (e: Event) => switchTag((e as CustomEvent<string>).detail);
-    window.addEventListener('news247:tag', onTag);
-    return () => window.removeEventListener('news247:tag', onTag);
-  }, [switchTag]);
-
   const [auto, setAuto] = useState(false);
   useEffect(() => {
     setAuto(typeof IntersectionObserver !== 'undefined');
