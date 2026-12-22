@@ -198,9 +198,8 @@ p { margin: 0; }
 
 /* The sub-sections sit under the News chip once News is open; they wrap rather than
    scrolling sideways so no scrollbar is ever painted. */
-.rail-subs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -4px 0 14px; }
+.rail-subs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 14px; }
 .rail-subs[hidden] { display: none; }
-.rail-subs .sub-lead { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin-right: 2px; }
 .tag--sub { font-size: 12px; padding: 5px 11px; }
 @media (min-width: 900px) {
   .tagrail { flex-wrap: wrap; overflow: visible; }

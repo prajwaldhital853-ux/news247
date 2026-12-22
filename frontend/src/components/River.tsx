@@ -207,7 +207,6 @@ export function River({
      and then every sub-section a news editor has opened on the desk. */
   const newsSubBar = showSubs && inNews ? (
     <div className="rail-subs" id="newsSubs" hidden={!subs.length}>
-      <span className="sub-lead">{ui('News')}</span>
       {subs.map((s) => (
         <button
           key={s}
