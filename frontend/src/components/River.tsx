@@ -5,18 +5,9 @@ import { useEdition } from './Edition';
 import { AdCreative, Piece, RiverResponse, apiUrl } from '@/lib/config';
 import { HOME_TAGS } from '@/lib/i18n';
 import { Card, Feature, NativeAd } from './pieces';
-import { EXTRA, LINKS } from './Masthead';
-import { useMenu } from './home';
+import { subjectsIndex } from './Masthead';
 
 const RIVER_LIMIT = 24;
-
-interface RailSubs {
-  newsSubs: string[];
-  /* The desk owns the index: the chips, the drawer doors and the letter subjects all
-     come from the same Section table. Absent means the API predates it, so the filed
-     default row stands. */
-  doors?: { key: string; label: string; labelNe: string; group: string }[];
-}
 
 export function River({
   endNote,
@@ -38,7 +29,7 @@ export function River({
       the masthead row carries the doors, so the section holds only the river. */
   rail?: 'row' | 'strip';
   showSubs?: boolean;
-  pool?: 'all' | 'articles' | 'news';
+  pool?: 'all' | 'articles' | 'news' | 'opinion';
   moreLabel?: string;
   /** Rendered as the second grid cell in strip mode. */
   aside?: React.ReactNode;
@@ -47,7 +38,6 @@ export function River({
   lock?: string;
 }) {
   const { ui } = useEdition();
-  const navDoors = useMenu('main', LINKS);
   const [active, setActive] = useState('all');
   const [subs, setSubs] = useState<string[]>([]);
   const [doors, setDoors] = useState<[string, string, string][]>([]);
@@ -57,39 +47,17 @@ export function River({
   const [loading, setLoading] = useState(false);
   const [exhausted, setExhausted] = useState(false);
   const [native, setNative] = useState<AdCreative | null>(null);
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [booted, setBooted] = useState(false);
   const pageRef = useRef(1);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const loadingRef = useRef(false);
 
-  /* The index lives in the masthead row, so the door that opens it is up there and the
-     panel itself is down here, next to the river it filters. */
   useEffect(() => {
-    const toggle = () => setDrawerOpen((o) => !o);
-    window.addEventListener('news247:drawer', toggle);
-    return () => window.removeEventListener('news247:drawer', toggle);
-  }, []);
-
-  useEffect(() => {
-    if (!drawerOpen) return;
-    const held = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setDrawerOpen(false); };
-    window.addEventListener('keydown', key);
-    return () => {
-      document.body.style.overflow = held;
-      window.removeEventListener('keydown', key);
-    };
-  }, [drawerOpen]);
-
-  useEffect(() => {
-    fetch(apiUrl('/api/subjects/'))
-      .then((r) => r.json())
-      .then((d: RailSubs) => {
-        setSubs(d.newsSubs || []);
-        setDoors((d.doors || []).map((x) => [x.key, x.label, x.labelNe] as [string, string, string]));
-      })
-      .catch(() => {});
+    void subjectsIndex().then((d) => {
+      if (!d) return;
+      setSubs(d.newsSubs || []);
+      setDoors((d.doors || []).map((x) => [x.key, x.label, x.labelNe] as [string, string, string]));
+    });
     fetch(apiUrl('/api/ads/'))
       .then((r) => r.json())
       .then((d) => setNative(d.slots['4'] || null))
@@ -121,8 +89,16 @@ export function River({
         if (!d.items.length) setExhausted(true);
       })
       .catch(() => setExhausted(true))
-      .finally(() => setLoading(false));
+      .finally(() => { setLoading(false); setBooted(true); });
   }, [loadPage]);
+
+  /* The index door and its panel both stand in the masthead, so a pick made while this
+     river is on the page arrives as an event rather than as a filter held down here. */
+  useEffect(() => {
+    const onTag = (e: Event) => switchTag((e as CustomEvent<string>).detail);
+    window.addEventListener('news247:tag', onTag);
+    return () => window.removeEventListener('news247:tag', onTag);
+  }, [switchTag]);
 
   const [auto, setAuto] = useState(false);
   useEffect(() => {
@@ -135,20 +111,17 @@ export function River({
       return;
     }
     let cancelled = false;
-    /* A sub-section door arrives as a query, so the river opens already filtered
-       instead of showing everything for a frame and then narrowing. */
-    fetch(apiUrl('/api/subjects/'))
-      .then((r) => r.json())
-      .then((d: RailSubs) => {
-        if (cancelled) return;
-        const list = showSubs ? d.newsSubs || [] : [];
-        setSubs(list);
-        const known = tags.some(([t]) => t === want) || list.includes(want || '');
-        switchTag(known ? (want as string) : 'all');
-      })
-      .catch(() => {
-        if (!cancelled) switchTag('all');
-      });
+    /* A door arrives as a query, so the river opens already filtered instead of showing
+       everything for a frame and then narrowing. A sub-section door arrives namespaced,
+       the way the index files it, so the name behind the namespace is what is looked up. */
+    void subjectsIndex().then((d) => {
+      if (cancelled) return;
+      const list = d?.newsSubs || [];
+      setSubs(showSubs ? list : []);
+      const plain = (want || '').replace(/^sub:/, '');
+      const known = tags.some(([t]) => t === want) || list.includes(plain);
+      switchTag(known ? (want as string) : 'all');
+    });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -196,6 +169,10 @@ export function River({
      default view only a page with a front-story slot takes it: an opinion editor who
      features an article means the top of the Opinion page, not the top of a chip. */
   const showLiveLead = lead !== null && (active !== 'all' || authoredLead !== undefined);
+  /* Until the first read lands, the page's own front story is a photograph of what led
+     the paper yesterday. The slot keeps its shape and stays empty instead, so the reader
+     never watches an old hero sit there over the new one. */
+  const leadPending = !showLiveLead && !booted;
   const adAt = 4;
   const endVisible = exhausted || (shown.length > 0 && !hasMore) || shown.length >= RIVER_LIMIT;
   const moreVisible = !auto && !endVisible && shown.length > 0;
@@ -243,7 +220,12 @@ export function River({
   const body = (
     <>
       {showLiveLead && <Feature item={lead} />}
-      {!showLiveLead && authoredLead}
+      {leadPending && (
+        <div className="feature" aria-hidden="true">
+          <div className="shot" />
+        </div>
+      )}
+      {!showLiveLead && !leadPending && authoredLead}
       {rail === 'row' && !lock && rowRail}
       {beforeTitle}
       {rail === 'strip' && <h2 className="section-title" data-ne="सबै कथाहरू">All stories</h2>}
@@ -272,51 +254,6 @@ export function River({
           {ui(moreLabel)}
         </button>
       </p>
-
-      {drawerOpen && (
-        <button
-          className="drawer-scrim"
-          type="button"
-          aria-label={ui('Close the index')}
-          onClick={() => setDrawerOpen(false)}
-        />
-      )}
-      <div
-        className={`drawer${drawerOpen ? ' is-open' : ''}`}
-        id="riverDrawer"
-        role="dialog"
-        aria-modal="true"
-        aria-label={ui('What to read')}
-      >
-        <p className="drawer-k" data-ne="के पढ्ने">{ui('What to read')}</p>
-        {index.map(([tag, label, ne]) => (
-          <button
-            key={tag}
-            className={`door${active === tag ? ' is-on' : ''}`}
-            type="button"
-            onClick={() => { switchTag(tag); setDrawerOpen(false); }}
-          >
-            <span data-ne={ne} data-en={label}>{ui(label)}</span>
-          </button>
-        ))}
-        {showSubs && subs.map((s) => (
-          <button
-            key={s}
-            className={`door${active === `sub:${s}` ? ' is-on' : ''}`}
-            type="button"
-            onClick={() => { switchTag(`sub:${s}`); setDrawerOpen(false); }}
-          >
-            <span>{ui(s)}</span>
-          </button>
-        ))}
-        {/* The rest of the paper, same size as the sections, so the index reads as one
-            list instead of a short one with a tail of smaller words (11). */}
-        {[...navDoors, ...EXTRA].map(([href, label]) => (
-          <a key={href} className="door" href={href} onClick={() => setDrawerOpen(false)}>
-            <span>{ui(label)}</span>
-          </a>
-        ))}
-      </div>
     </>
   );
 

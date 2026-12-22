@@ -134,6 +134,10 @@ p { margin: 0; }
 
 @media (min-width: 900px) {
   .menu-btn { display: none; }
+  /* The bar runs the full paper here: the index door and the mark stand above the first
+     door of the row beneath (its 18px inset) rather than inside the 1120px column the
+     articles use, which left them floating in the middle of a wide screen. */
+  .masthead-in { max-width: none; padding-inline: 18px; }
   /* The doors stand left-aligned on the paper between two hairlines, the way a masthead
      rule brackets a running head. */
   .links {
@@ -860,6 +864,16 @@ figcaption cite { font-style: normal; color: #85878d; }
 .skeleton i:nth-child(3) { width: 40%; }
 @keyframes slide { from { background-position: 120% 0; } to { background-position: -80% 0; } }
 
+/* The mark a button wears once it has taken the job on. The button keeps its words and
+   its width, so the row it sits in never jumps while the answer is on its way. */
+.spin {
+  display: inline-block; width: 12px; height: 12px; margin-right: 7px;
+  border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
+  vertical-align: -2px; animation: n247-spin .7s linear infinite;
+}
+@keyframes n247-spin { to { transform: rotate(360deg); } }
+button[disabled] { cursor: progress; opacity: .72; }
+
 .pager-note { text-align: center; color: var(--muted); font-size: 13.5px; padding: 18px 0; }
 
 /* An action that worked is announced once, quietly, in one small dark pill: it must not
@@ -954,6 +968,20 @@ figcaption cite { font-style: normal; color: #85878d; }
    grouped icon doors, a slim query bar, a crumb band, white panels on a grey canvas. The
    reader's theme tokens are re-declared here to the desk's own fixed values, so a dark
    reader theme never leaks onto the desk and the desk looks like the desk at any hour. */
+
+/* The desk follows the theme the reader picked, same palette, so a seat that works the
+   paper at night is not handed a white room because it is the console (14.3). */
+[data-theme="dark"] .desk-shell {
+  --paper: #101013; --ink: #f0f0ec; --muted: #9c9ca5; --line: #292930;
+  --surface: #17171b; --field: #17171b; --accent: #e8425c; --body: #d3d3d8;
+  --accent-soft: rgba(232, 66, 92, .15); --btn-hover: #ffffff; --bar-bg: #0b0b0e;
+  --dk-line: #292930; --dk-bg: #101013; --dk-card: #17171b; --dk-ink: #f0f0ec;
+  --dk-muted: #9c9ca5; --dk-navy: #e8425c; --dk-navy-2: #c9354c;
+  --dk-accent: #e8425c; --dk-go: #e8425c;
+  --dk-tint: rgba(255, 255, 255, .05);
+  --dk-brand-tint: rgba(232, 66, 92, .12); --dk-brand-ring: rgba(232, 66, 92, .32);
+  color-scheme: dark;
+}
 
 .desk-shell {
   --paper: #ffffff;
@@ -1096,17 +1124,40 @@ figcaption cite { font-style: normal; color: #85878d; }
   font-family: inherit; font-size: 12.8px; color: var(--dk-ink);
 }
 .desk-jump input:focus { outline: none; box-shadow: none; }
-.desk-modes { display: inline-flex; border: 1px solid var(--dk-line); border-radius: 5px; overflow: hidden; }
-.desk-modes button {
-  background: transparent; border: 0; border-left: 1px solid var(--dk-line);
-  padding: 6px 14px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; color: var(--dk-muted);
-}
-.desk-modes button:first-child { border-left: 0; }
-.desk-modes button:hover:not(:disabled) { background: var(--dk-tint); color: var(--dk-ink); }
-.desk-modes button.is-on { background: var(--dk-navy); color: #fff; }
-.desk-modes button[disabled] { opacity: .5; cursor: not-allowed; }
 .desk-top-r { margin-left: auto; display: flex; align-items: center; gap: 8px; }
-.desk-rolesel { width: auto; font-family: inherit; font-size: 12.5px; padding: 6px 9px; }
+/* The seat's own mark. Role switching is off, so this is a badge and not a control: a
+   disabled select would only wear a caret that opens nothing. */
+.desk-role {
+  font-size: 12px; font-weight: 700; padding: 6px 10px; white-space: nowrap;
+  border: 1px solid var(--dk-line); border-radius: 5px;
+  color: var(--dk-muted); background: var(--dk-tint);
+}
+.desk-shell .theme-btn { border-color: var(--dk-line); color: var(--dk-ink); }
+.desk-shell .theme-btn:hover { border-color: var(--dk-ink); }
+
+/* The asking sheet: one small dark question standing over the desk (3). It takes the
+   page still and keeps its own bar out of sight, and it is capped small so a question
+   never turns into a screen of its own. */
+.ask-scrim {
+  position: fixed; inset: 0; z-index: 90; border: 0; padding: 0; cursor: default;
+  background: rgba(12, 12, 16, .55);
+}
+.ask {
+  position: fixed; z-index: 91; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: min(380px, calc(100vw - 40px)); max-height: min(70vh, 420px); overflow: auto;
+  scrollbar-width: none;
+  background: #1a1e24; color: #f2f2ef;
+  border: 1px solid rgba(255, 255, 255, .1); border-radius: 8px; padding: 18px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .45);
+}
+.ask::-webkit-scrollbar { display: none; }
+.ask-q { font-size: 15px; font-weight: 700; line-height: 1.45; margin: 0 0 6px; }
+.ask-d { font-size: 12.5px; color: #a7a7b0; line-height: 1.55; margin: 0; }
+.ask-r { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.ask .btn { background: #b63740; border-color: #b63740; color: #fff; }
+.ask .btn:hover { background: #972b33; border-color: #972b33; }
+.ask .btn--ghost { background: transparent; border-color: rgba(255, 255, 255, .22); color: #e6e6e2; }
+.ask .btn--ghost:hover { background: rgba(255, 255, 255, .1); border-color: rgba(255, 255, 255, .4); color: #fff; }
 
 /* the bell: every wait on the desk folds into one tray (5) */
 
@@ -1117,7 +1168,7 @@ figcaption cite { font-style: normal; color: #85878d; }
   cursor: pointer;
   transition: color .12s var(--dk-ease), background .12s var(--dk-ease), border-color .12s var(--dk-ease);
 }
-.icon-btn:hover { color: var(--dk-ink); border-color: #c3c9d1; background: #f7f8fa; }
+.icon-btn:hover { color: var(--dk-ink); border-color: var(--dk-ink); background: var(--dk-tint); }
 .icon-btn.armed { color: var(--dk-accent); border-color: var(--dk-brand-ring); background: var(--dk-brand-tint); }
 .bell-count {
   position: absolute; top: -6px; right: -6px; min-width: 17px; height: 17px; padding: 0 4px;
@@ -1299,8 +1350,8 @@ figcaption cite { font-style: normal; color: #85878d; }
   font-family: inherit; font-size: 12.5px; font-weight: 600; line-height: 1.4;
 }
 .desk-shell .btn:hover { background: var(--dk-navy-2); border-color: var(--dk-navy-2); color: #fff; }
-.desk-shell .btn--ghost { background: transparent; border-color: var(--dk-line); color: #2f3640; }
-.desk-shell .btn--ghost:hover { background: var(--dk-tint); border-color: #c3c9d1; color: #2f3640; }
+.desk-shell .btn--ghost { background: transparent; border-color: var(--dk-line); color: var(--dk-ink); }
+.desk-shell .btn--ghost:hover { background: var(--dk-tint); border-color: var(--dk-ink); color: var(--dk-ink); }
 .desk-shell .btn--accent, .desk-shell .btn--go {
   background: var(--dk-navy); border-color: var(--dk-navy-2); color: #fff; font-weight: 700;
 }

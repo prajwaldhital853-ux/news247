@@ -60,7 +60,7 @@ export function Card({ item }: { item: Piece }) {
   return (
     <article className={`card card--${item.kind}`} lang={langAttr}>
       <a className={`shot shot--${item.kind}`} href={href} aria-label={s.title}>
-        {src && <img src={src} alt={item.alt || s.title} loading="lazy" onError={(e) => e.currentTarget.remove()} />}
+        {src && <img key={src} src={src} alt={item.alt || s.title} loading="lazy" onError={(e) => e.currentTarget.remove()} />}
         <span>{ui(item.subject)}</span>
       </a>
       <div className="card-body">
@@ -118,7 +118,10 @@ export function Feature({ item }: { item: Piece }) {
       <h2 lang={langAttr}><a href={href}>{s.title}</a></h2>
       <p className="dek" lang={langAttr}>{s.dek}</p>
       <a className="shot" href={href}>
-        {src && <img src={src} alt={item.alt || s.title} onError={(e) => e.currentTarget.remove()} />}
+        {/* Keyed on the source: a swapped src on the same node keeps the old decoded
+            frame on screen until the new picture arrives, so the reader watches the
+            last hero sit there over this one. */}
+        {src && <img key={src} src={src} alt={item.alt || s.title} onError={(e) => e.currentTarget.remove()} />}
         <span lang={langAttr}>{ui(item.subject)}</span>
       </a>
       <p className="foot-row">

@@ -22,6 +22,26 @@ export async function deskApi(path: string, init: RequestInit = {}): Promise<Res
   return fetch(path, { ...init, headers, credentials: 'include' });
 }
 
+/**
+ * A picture going up to the desk's upload door.
+ *
+ * No content type is named here: a multipart body carries its own boundary and the
+ * browser has to be the one that writes it, which a hand-set header would overwrite.
+ */
+export async function deskUpload(file: File): Promise<{ url: string; name: string }> {
+  const body = new FormData();
+  body.append('file', file);
+  const res = await fetch('/api/desk/upload/', {
+    method: 'POST',
+    headers: { 'X-CSRF-Token': csrfToken() },
+    credentials: 'include',
+    body,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(String(data.detail || 'The picture could not be filed.'));
+  return data as { url: string; name: string };
+}
+
 /* Who may press publish, and so who may feature a piece at the head of a list (5).
    Both halves of the desk read this one list: the composer and the library row. */
 export const PUBLISHING_ROLES = ['owner', 'editor', 'opinion', 'news'];
@@ -88,8 +108,12 @@ export function pieceHref(p: { kind: string; slug: string }): string {
   return p.kind === 'news' ? `/news/${p.slug}` : `/article/${p.slug}`;
 }
 
+/** A cover's address. A filed upload carries its own path and is used as it stands; a
+    bare name is a picture from the site's own image folder (2.5). */
 export function imgSrc(img: string): string | null {
-  return img ? `/img/${img}.jpg` : null;
+  if (!img) return null;
+  if (img.startsWith('/') || img.startsWith('http://') || img.startsWith('https://')) return img;
+  return `/img/${img}.jpg`;
 }
 
 export interface RiverResponse {

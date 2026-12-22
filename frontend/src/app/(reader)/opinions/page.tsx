@@ -31,14 +31,15 @@ function AuthoredLead() {
 }
 
 /* The opinion line marks a column by its own subject, sports included, even though the
-   reader is offered one "Current affairs" door on the main rail. */
+   reader is offered one "Current affairs" door on the main rail. The marks are the
+   Opinion desk's own names for them (2.3), not the news beats underneath. */
 const SUBJECT_TAGS: [string, string, string?][] = [
   ['all', 'Everything', 'सबै'],
-  ['cat:Politics', 'Politics', 'राजनीति'],
-  ['cat:Economics', 'Economics', 'अर्थतन्त्र'],
-  ['cat:International', 'International affairs', 'अन्तर्राष्ट्रिय'],
-  ['cat:Society', 'Society', 'समाज'],
-  ['cat:Sports', 'Sports', 'खेल'],
+  ['cat:Politics', 'Opinion politics', 'विचार राजनीति'],
+  ['cat:Economics', 'Opinion economics', 'विचार अर्थतन्त्र'],
+  ['cat:International', 'Opinion international relations', 'विचार अन्तर्राष्ट्रिय'],
+  ['cat:Society', 'Opinion society', 'विचार समाज'],
+  ['cat:Sports', 'Opinion Sports', 'विचार खेल'],
 ];
 
 export default function OpinionsPage() {
@@ -47,7 +48,7 @@ export default function OpinionsPage() {
       <div className="head">
         <p className="eyebrow" data-ne="प्रकाशन">The publication</p>
         <h1 data-ne="विचार">Opinion</h1>
-        <p className="sub" data-ne="News247 वास्तवमै यसकै लागि छ। सम्पादकीय, हस्ताक्षरित स्तम्भ, टिप्पणी र अतिथि लेख, प्रत्येकमा एउटा फोटो र पाठकले मागेको अनुवाद। कुन लेख माथि बस्छ भन्ने निर्णय डेस्कको हो।">This is what News247 exists for. Editorials, signed columns, commentary and guest contributions, each with one photograph and a translation the reader asks for. The desk chooses what sits at the top.</p>
+        <p className="sub" data-ne="News247 वास्तवमै यसकै लागि छ। हस्ताक्षरित विचार स्तम्भ, प्रत्येकमा एउटा फोटो र पाठकले मागेको अनुवाद। कुन लेख माथि बस्छ भन्ने निर्णय डेस्कको हो।">This is what News247 exists for. Signed opinion columns, each with one photograph and a translation the reader asks for. The desk chooses what sits at the top.</p>
       </div>
 
       <div className="layout layout--2">
@@ -55,19 +56,10 @@ export default function OpinionsPage() {
           <River
             tags={SUBJECT_TAGS}
             showSubs={false}
-            pool="articles"
-            endNote="That is every article we have run this month. The archive holds the rest."
+            pool="opinion"
+            endNote="That is every opinion we have run this month. The archive holds the rest."
             moreLabel="Load older"
             authoredLead={<AuthoredLead />}
-            beforeTitle={(
-              <p className="hint" style={{ marginBottom: '8px' }}>
-                <span data-ne="लेबलहरू:">Labels:</span>{' '}
-                <a className="chip" href="/search?q=editorial" data-ne="सम्पादकीय">Editorial</a>{' '}
-                <a className="chip" href="/search?q=opinion" data-ne="विचार">Opinion</a>{' '}
-                <a className="chip" href="/search?q=commentary" data-ne="टिप्पणी">Commentary</a>{' '}
-                <a className="chip" href="/search?q=guest" data-ne="अतिथि लेख">Guest contribution</a>
-              </p>
-            )}
           />
         </section>
         <OpinionsAside />

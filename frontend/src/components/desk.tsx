@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { deskApi, imgSrc, pieceHref, PUBLISHING_ROLES } from '@/lib/config';
+import { deskApi, deskUpload, imgSrc, pieceHref, PUBLISHING_ROLES } from '@/lib/config';
 import { useEdition } from './Edition';
 import { AlertQueue, InboxPane, LibraryPane, ReadersPane, SectionsPane, TodayPane } from './desk-admin';
 import { DashboardPane } from './desk-analytics';
@@ -242,7 +242,8 @@ const BASE_SUBS = ['Sports'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /* "Place in the river" is the piece's rank, and rank is what the ordering reads: smaller
-   sorts higher, and 90 or above leaves the river for the archive shelf. */
+   sorts higher, and 90 or above leaves the river for the archive shelf. A filing the desk
+   never placed sits at the top of the river, so a new piece leads every list it is in. */
 const PIN_RANK: Record<string, number> = {
   'Top of the river': 1,
   'In the river': 20,
@@ -511,7 +512,7 @@ interface ComposerState {
 /* ------------------------------------------------------------------ desk */
 
 export function Desk() {
-  const { toast } = useEdition();
+  const { toast, theme, setTheme } = useEdition();
   const { status, session, newCodes, offline, signOut: leaveDesk, resume } = useSession();
 
   /* 'unseated' is its own answer: the console door opened for this address, but no desk
@@ -523,6 +524,21 @@ export function Desk() {
   const [tab, setTab] = useState<TabName>('today');
   /* The News|Opinion line under the crumb: it filters the desk and drives the composer's kind. */
   const [mode, setMode] = useState<'all' | 'news' | 'article'>('all');
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    const read = () => setFull(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', read);
+    return () => document.removeEventListener('fullscreenchange', read);
+  }, []);
+  const toggleFull = useCallback(() => {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen();
+      return;
+    }
+    void document.documentElement.requestFullscreen().catch(() => {
+      toast('The browser would not hand over the full screen. Press F11 instead.');
+    });
+  }, [toast]);
   /* The bar's query: it narrows the drawer to the screen the seat names. */
   const [jump, setJump] = useState('');
   /* The bell (5): one tray of every wait on the desk. */
@@ -551,7 +567,7 @@ export function Desk() {
     breaking: true,
     featured: false,
     trending: false,
-    pin: 'In the river',
+    pin: 'Top of the river',
     img: 'kathmandu-water',
     alt: 'A public water tanker parked outside a Kathmandu house.',
     credit: 'The Melamchu intake at Singati after the 2021 flood',
@@ -565,6 +581,7 @@ export function Desk() {
     when: '2026-12-17T07:30',
   });
   const [photoName, setPhotoName] = useState('No picture chosen. One image per piece, no gallery and no video.');
+  const [uploading, setUploading] = useState(false);
   const [subs, setSubs] = useState<string[]>(BASE_SUBS);
   const [composerNote, setComposerNote] = useState('');
   /* A name typed into the cover field only becomes an image once the file exists on disk;
@@ -1026,7 +1043,7 @@ export function Desk() {
       breaking: (p.tags || []).indexOf('breaking') !== -1,
       featured: !!p.featured,
       trending: !!p.trending,
-      pin: RANK_PIN(p.rank == null ? 100 : p.rank),
+      pin: RANK_PIN(p.rank == null ? 1 : p.rank),
       img: p.img || '',
       alt: p.alt || '',
       credit: p.credit || '',
@@ -1468,11 +1485,6 @@ export function Desk() {
     const items = (node.items || []).filter((l) => !q || l.label.toLowerCase().indexOf(q) !== -1);
     return items.length ? { ...node, items } : null;
   }).filter((n): n is NavNode => n !== null);
-  const MODES: [string, string, boolean, string][] = [
-    ['all', 'All', true, 'Every line the desk holds'],
-    ['news', 'News', okNews, okNews ? 'News items only' : LOCKED_TITLE],
-    ['article', 'Opinion', okArticle, okArticle ? 'Articles and columns only' : LOCKED_TITLE],
-  ];
   const plainBody = c.body.replace(/<[^>]+>/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ').trim();
   const words = plainBody ? plainBody.split(/\s+/).length : 0;
   const readMin = Math.max(1, Math.round(words / 220));
@@ -1609,37 +1621,43 @@ export function Desk() {
             />
           </label>
           <div className="desk-top-r">
-            <div className="desk-modes">
-              {MODES.map(([k, label, ok, note]) => (
-                <button
-                  key={k}
-                  type="button"
-                  className={mode === k ? 'is-on' : undefined}
-                  disabled={!ok}
-                  title={note}
-                  onClick={() => setMode(k as 'all' | 'news' | 'article')}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            {/* The desk keeps the reader's theme choice and fills the window on request.
+                Both are labelled, so neither hides behind a mark you have to guess. */}
+            <button
+              type="button"
+              className="theme-btn"
+              aria-pressed={theme === 'dark' ? 'true' : 'false'}
+              title={theme === 'dark'
+                ? 'Light mode. Puts the desk back on a white page and remembers the choice for next time.'
+                : 'Dark mode. Dims the desk for night work and remembers the choice for next time.'}
+              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+            >
+              <i></i>
+              <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
+            </button>
+            <button
+              type="button"
+              className="theme-btn"
+              aria-pressed={full ? 'true' : 'false'}
+              title={full
+                ? 'Leave full screen. Brings the browser bar and the taskbar back.'
+                : 'Full screen. Fills the whole window with the desk and hides the browser bar.'}
+              onClick={toggleFull}
+            >
+              <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none"
+                stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+                <path d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4" />
+              </svg>
+              <span>{full ? 'Exit full screen' : 'Full screen'}</span>
+            </button>
             {/* Role switching is off: the seat signed into decides the desk, for every
                 seat including the owner. The row stays as the seat's own mark. */}
-            <select
-              className="select desk-rolesel"
-              aria-label="Seat role"
-              value={role}
-              disabled
+            <span
+              className="desk-role"
               title="Role switching is off. The seat you signed in with decides what you see."
-              onChange={(e) => setRole(e.target.value as Role)}
             >
-              <option value="owner">{SEAT_LABEL.owner}</option>
-              {SEAT_ROLES.map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
+              {SEAT_LABEL[role] || role}
+            </span>
             <div className="bell" ref={trayRef}>
               <button
                 type="button"
@@ -2070,7 +2088,7 @@ export function Desk() {
                   <input
                     className="input"
                     id="cImg"
-                    placeholder="Picture name, without the extension"
+                    placeholder="Filled in by the upload, or a picture name from the site's image folder"
                     value={c.img}
                     onChange={(e) => up('img', e.target.value)}
                   />
@@ -2080,15 +2098,31 @@ export function Desk() {
                     type="file"
                     accept="image/*"
                     style={{ marginTop: 8 }}
-                    onChange={(e) => {
+                    disabled={uploading}
+                    onChange={async (e) => {
                       const f = e.target.files && e.target.files[0];
-                      setPhotoName(f ? `${f.name} chosen.` : 'No picture chosen.');
-                      if (f) up('img', f.name.replace(/\.[a-z0-9]+$/i, ''));
+                      if (!f) {
+                        setPhotoName('No picture chosen.');
+                        return;
+                      }
+                      setUploading(true);
+                      setPhotoName(`Filing ${f.name}...`);
+                      try {
+                        const filed = await deskUpload(f);
+                        up('img', filed.url);
+                        setImgOk(true);
+                        setPhotoName(`${f.name} filed and attached.`);
+                      } catch (err) {
+                        setPhotoName(err instanceof Error ? err.message : 'The picture could not be filed.');
+                      } finally {
+                        setUploading(false);
+                        e.target.value = '';
+                      }
                     }}
                   />
                   <p className="hint" id="photoName">
-                    {photoName} A picture is served from the site&apos;s own image folder, so the file has to be placed
-                    there before the name prints on the page.
+                    {uploading ? 'Filing the picture...' : photoName} The file goes up to the desk and is
+                    attached to this piece, so the preview above and the page a reader opens both show it.
                   </p>
                   <input
                     className="input"

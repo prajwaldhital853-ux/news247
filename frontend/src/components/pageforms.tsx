@@ -1,42 +1,111 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import { useEdition } from './Edition';
 import { apiUrl } from '@/lib/config';
 
-/* write.html and advertise.html keep the prototype's mock: native validation, then the
-   acknowledgement filed on the form itself (data-ack), then a reset. No mail is sent. */
-export function PitchForm() {
+/* The two doors a reader writes through now carry the letter to the desk instead of
+   thanking them and dropping it (9.7). The button wears a mark while the answer is on
+   its way, and the desk's bell rings off the same row the inbox keeps. */
+
+function useSender(ack: string) {
   const { toast } = useEdition();
-  const submit = (e: React.FormEvent<HTMLFormElement>) => {
+  const [busy, setBusy] = useState(false);
+
+  const send = async (e: React.FormEvent<HTMLFormElement>, subject: string, body: string) => {
     e.preventDefault();
-    const ack = e.currentTarget.getAttribute('data-ack');
-    toast(ack || '');
-    e.currentTarget.reset();
+    if (busy) return;
+    const f = e.currentTarget;
+    setBusy(true);
+    try {
+      const res = await fetch(apiUrl('/api/contact/'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: String(new FormData(f).get('name') || ''),
+          email: String(new FormData(f).get('email') || ''),
+          subject,
+          message: body,
+        }),
+      });
+      if (res.ok) {
+        f.reset();
+        toast(ack);
+        return;
+      }
+      const data = await res.json().catch(() => null);
+      toast((data && typeof data.detail === 'string' && data.detail) || 'The desk could not be reached. Try again.');
+    } catch {
+      toast('The desk could not be reached. Try again.');
+    } finally {
+      setBusy(false);
+    }
   };
+
+  return { busy, send };
+}
+
+function SendBtn({ busy, children }: { busy: boolean; children: React.ReactNode }) {
   return (
-    <form className="block" data-ack="Pitch received. The opinion desk reads every one and answers within five working days." onSubmit={submit}>
+    <button className="btn" type="submit" disabled={busy}>
+      {busy && <i className="spin" aria-hidden="true" />}
+      {children}
+    </button>
+  );
+}
+
+const PITCH_ACK =
+  'Pitch received. The opinion desk reads every one and answers within five working days.';
+
+export function PitchForm() {
+  const { busy, send } = useSender(PITCH_ACK);
+  return (
+    <form
+      className="block"
+      onSubmit={(e) => {
+        const d = new FormData(e.currentTarget);
+        const lines = [
+          `Language of the piece: ${d.get('lang')}`,
+          `Subject: ${d.get('subject')}`,
+          '',
+          'The argument, in two sentences:',
+          String(d.get('pitch') || ''),
+          '',
+          'The evidence I would cite:',
+          String(d.get('evidence') || ''),
+          '',
+          'About me:',
+          String(d.get('bio') || ''),
+          '',
+          'Draft link or attached text:',
+          String(d.get('draft') || '(none)'),
+          '',
+          'Writer sign-off: this is my own work and I have told the desk where it has appeared before.',
+        ];
+        return send(e, `A writer's pitch: ${d.get('subject')}`, lines.join('\n'));
+      }}
+    >
       <div className="grid-2">
         <div className="field">
           <label className="label" htmlFor="wName">Your name</label>
-          <input className="input" id="wName" required />
+          <input className="input" id="wName" name="name" required />
         </div>
         <div className="field">
           <label className="label" htmlFor="wEmail">Email</label>
-          <input className="input" id="wEmail" type="email" required />
+          <input className="input" id="wEmail" name="email" type="email" required />
         </div>
       </div>
       <div className="grid-2">
         <div className="field">
           <label className="label" htmlFor="wLang">Language of the piece</label>
-          <select className="select" id="wLang">
+          <select className="select" id="wLang" name="lang">
             <option>English</option>
             <option>नेपाली (Nepali)</option>
           </select>
         </div>
         <div className="field">
           <label className="label" htmlFor="wCat">Subject</label>
-          <select className="select" id="wCat">
+          <select className="select" id="wCat" name="subject">
             <option>Politics</option>
             <option>Economics</option>
             <option>International affairs</option>
@@ -46,43 +115,67 @@ export function PitchForm() {
       </div>
       <div className="field">
         <label className="label" htmlFor="wPitch">The argument, in two sentences</label>
-        <textarea className="textarea" id="wPitch" required />
+        <textarea className="textarea" id="wPitch" name="pitch" required />
+      </div>
+      <div className="field">
+        <label className="label" htmlFor="wEvidence">The evidence you would cite</label>
+        <textarea className="textarea" id="wEvidence" name="evidence" required />
+      </div>
+      <div className="field">
+        <label className="label" htmlFor="wBio">A line about you</label>
+        <input className="input" id="wBio" name="bio" required />
       </div>
       <div className="field">
         <label className="label" htmlFor="wDraft">Draft link or attached text</label>
-        <input className="input" id="wDraft" placeholder="Optional. A link or a file name is enough at this stage." />
+        <input className="input" id="wDraft" name="draft" placeholder="Optional. A link or a file name is enough at this stage." />
       </div>
+      <div className="field">
+        <label className="label" htmlFor="wSign">
+          <input id="wSign" type="checkbox" required /> This is my own work, and I have told the desk where it has appeared before.
+        </label>
+      </div>
+      <p className="hint">The opinion desk answers every pitch within five working days.</p>
       <div className="actions">
-        <button className="btn" type="submit">Send the pitch</button>
+        <SendBtn busy={busy}>Send the pitch</SendBtn>
       </div>
     </form>
   );
 }
 
+const BOOKING_ACK =
+  'Thank you. The desk answers booking mail within two working days with dates and a rate card.';
+
 export function BookingForm() {
-  const { toast } = useEdition();
-  const submit = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const ack = e.currentTarget.getAttribute('data-ack');
-    toast(ack || '');
-    e.currentTarget.reset();
-  };
+  const { busy, send } = useSender(BOOKING_ACK);
   return (
-    <form className="block" data-ack="Thank you. The desk answers booking mail within two working days with dates and a rate card." onSubmit={submit}>
+    <form
+      className="block"
+      onSubmit={(e) => {
+        const d = new FormData(e.currentTarget);
+        const lines = [
+          `Slot: ${d.get('slot')}`,
+          `Run dates: ${d.get('run') || '(not set)'}`,
+          '',
+          'What is being advertised:',
+          String(d.get('note') || ''),
+        ];
+        return send(e, `An advertising booking: ${d.get('slot')}`, lines.join('\n'));
+      }}
+    >
       <div className="grid-2">
         <div className="field">
           <label className="label" htmlFor="adName">Organisation and contact name</label>
-          <input className="input" id="adName" required />
+          <input className="input" id="adName" name="name" required />
         </div>
         <div className="field">
           <label className="label" htmlFor="adEmail">Email</label>
-          <input className="input" id="adEmail" type="email" required />
+          <input className="input" id="adEmail" name="email" type="email" required />
         </div>
       </div>
       <div className="grid-2">
         <div className="field">
           <label className="label" htmlFor="adSlot">Which slot</label>
-          <select className="select" id="adSlot">
+          <select className="select" id="adSlot" name="slot">
             <option>Slot 1, under the lead</option>
             <option>Slot 2, inside the piece</option>
             <option>Slot 3, the column</option>
@@ -91,15 +184,15 @@ export function BookingForm() {
         </div>
         <div className="field">
           <label className="label" htmlFor="adRun">Run dates</label>
-          <input className="input" id="adRun" placeholder="For example: 01 Jan to 31 Jan 2027" />
+          <input className="input" id="adRun" name="run" placeholder="For example: 01 Jan to 31 Jan 2027" />
         </div>
       </div>
       <div className="field">
         <label className="label" htmlFor="adNote">What is being advertised</label>
-        <textarea className="textarea" id="adNote" required />
+        <textarea className="textarea" id="adNote" name="note" required />
       </div>
       <div className="actions">
-        <button className="btn" type="submit">Ask for dates</button>
+        <SendBtn busy={busy}>Ask for dates</SendBtn>
       </div>
     </form>
   );
@@ -108,36 +201,21 @@ export function BookingForm() {
 /* contact.html posts to the desk's own door: the prototype's cName/cEmail/cKind/cBody
    fields go out as {name, email, subject, message}; the link field stays on the page only. */
 export function ContactForm() {
-  const { toast } = useEdition();
-  const submit = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const f = e.currentTarget;
-    const d = new FormData(f);
-    try {
-      const res = await fetch(apiUrl('/api/contact/'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: d.get('name'),
-          email: d.get('email'),
-          subject: d.get('subject'),
-          message: d.get('message'),
-        }),
-      });
-      if (res.ok) {
-        f.reset();
-        toast('Sent. The desk answers in working days, and a correction goes on the article rather than in a private reply.');
-        return;
-      }
-      const body = await res.json().catch(() => null);
-      const detail = body && typeof body.detail === 'string' ? body.detail : null;
-      toast(detail || 'The desk could not be reached. Try again.');
-    } catch {
-      toast('The desk could not be reached. Try again.');
-    }
-  };
+  const { busy, send } = useSender(
+    'Sent. The desk answers in working days, and a correction goes on the article rather than in a private reply.',
+  );
   return (
-    <form className="block" onSubmit={submit}>
+    <form
+      className="block"
+      onSubmit={(e) => {
+        const d = new FormData(e.currentTarget);
+        return send(
+          e,
+          String(d.get('subject') || 'Something else'),
+          `${String(d.get('message') || '')}\n\nPiece: ${String(d.get('link') || '(none)')}`,
+        );
+      }}
+    >
       <div className="grid-2">
         <div className="field">
           <label className="label" htmlFor="cName">Your name</label>
@@ -160,14 +238,14 @@ export function ContactForm() {
       </div>
       <div className="field">
         <label className="label" htmlFor="cLink">Link to the piece, if there is one</label>
-        <input className="input" id="cLink" type="url" placeholder="https://" />
+        <input className="input" id="cLink" name="link" type="url" placeholder="https://" />
       </div>
       <div className="field">
         <label className="label" htmlFor="cBody">Your message</label>
         <textarea className="textarea" id="cBody" name="message" required />
       </div>
       <div className="actions">
-        <button className="btn" type="submit">Send to the desk</button>
+        <SendBtn busy={busy}>Send to the desk</SendBtn>
       </div>
     </form>
   );

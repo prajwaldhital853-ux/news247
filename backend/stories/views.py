@@ -60,6 +60,10 @@ def ranked(filter_name, pool='all', scope='river'):
         qs = qs.filter(kind=Piece.KIND_ARTICLE)
     elif pool == 'news':
         qs = qs.filter(kind=Piece.KIND_NEWS)
+    elif pool == 'opinion':
+        # The Opinion page carries signed opinion and nothing else (2.3): an editorial or
+        # a guest column wears its own label and does not pass for one.
+        qs = qs.filter(kind=Piece.KIND_ARTICLE, label='Opinion')
     if filter_name == 'breaking':
         qs = with_tag(qs, 'breaking')
     elif filter_name == 'affairs':

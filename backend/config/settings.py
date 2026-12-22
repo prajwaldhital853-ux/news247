@@ -114,7 +114,7 @@ USE_TZ = True
 
 STATIC_URL = '/static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
-MEDIA_URL = 'media/'
+MEDIA_URL = '/media/'
 # backend/media is the media app's package; uploaded photos must not land inside it.
 MEDIA_ROOT = BASE_DIR / 'mediafiles'
 

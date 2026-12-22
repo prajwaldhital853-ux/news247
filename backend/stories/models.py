@@ -58,7 +58,9 @@ class Piece(models.Model):
     # Once the desk takes the clock over, the counted reading time stands aside (1.1).
     mins_locked = models.BooleanField(default=False)
     views = models.PositiveIntegerField(default=0)
-    img = models.CharField(max_length=40, blank=True)
+    # Either a bare picture name from the site's own image folder, or the address a
+    # filed upload returned. Long enough for the second without clipping the first.
+    img = models.CharField(max_length=300, blank=True)
     alt = models.CharField(max_length=200, blank=True)
     credit = models.CharField(max_length=200, blank=True)
     body = models.TextField(blank=True)
@@ -66,8 +68,10 @@ class Piece(models.Model):
     # story flips no_ads and no band ever lands in it.
     ads_every = models.PositiveSmallIntegerField(default=0)
     no_ads = models.BooleanField(default=False)
-    # Desk ranking: smaller sorts higher. Breaking leads inside a filter (3.7).
-    rank = models.PositiveIntegerField(default=100)
+    # Desk ranking: smaller sorts higher. Breaking leads inside a filter (3.7). A piece
+    # the desk never placed files straight into the top band, so a new filing leads every
+    # river it belongs to until someone moves it down on purpose.
+    rank = models.PositiveIntegerField(default=1)
     # The two standing flags beyond breaking and the pin: a featured piece is offered
     # as one of the desk's chosen reads, a trending one wears the rising mark (2).
     featured = models.BooleanField(default=False)
