@@ -12,8 +12,6 @@ const STANDING = new Set(['all', 'breaking', 'affairs', 'news', 'article']);
 
 export const NEWS_TAGS: [string, string, string?][] = [
   ['news', 'News', 'समाचार'],
-  ['breaking', 'Breaking', 'ब्रेकिङ'],
-  ['affairs', 'Current affairs', 'समसामयिक'],
 ];
 
 function normalizeTag(raw: string | null, chips: [string, string, string?][]): string {
@@ -62,7 +60,8 @@ export function River({
   initialTag?: string;
 }) {
   const { ui } = useEdition();
-  const [active, setActive] = useState(initialTag || 'all');
+  const fallbackTag = initialTag || (tags === HOME_TAGS && rail === 'row' ? 'news' : 'all');
+  const [active, setActive] = useState(fallbackTag);
   const [ready, setReady] = useState(false);
   const [page, setPage] = useState(1);
   const [size, setSize] = useState(8);
@@ -94,7 +93,7 @@ export function River({
       setActive(lock);
     } else {
       const want = new URLSearchParams(window.location.search).get('tag');
-      setActive(want ? normalizeTag(want, tags) : (initialTag || 'all'));
+      setActive(want ? normalizeTag(want, tags) : fallbackTag);
     }
     setPage(1);
     setReady(true);
@@ -188,11 +187,12 @@ export function River({
   const inNews = active === 'news' || active.startsWith('sub:');
 
   const tagChip = ([tag, label, ne]: [string, string, string?]) => {
-    const on = tag === active || (tags === HOME_TAGS && tag === 'news' && active.startsWith('sub:'));
+    const isSub = tag.startsWith('sub:');
+    const on = tag === active || (!isSub && tag === 'news' && active.startsWith('sub:') && (tags === HOME_TAGS || tags === NEWS_TAGS));
     return (
       <button
         key={tag}
-        className={`tag${tag === 'breaking' ? ' tag--breaking' : ''}${on ? ' is-on' : ''}`}
+        className={`tag${isSub ? ' tag--sub' : ''}${on ? ' is-on' : ''}`}
         data-tag={tag}
         type="button"
         aria-current={on ? 'true' : undefined}
@@ -223,12 +223,10 @@ export function River({
   ) : null;
 
   const rowRail = (
-    <>
-      <div className="tagrail" id="tags">
-        {index.map(tagChip)}
-      </div>
-      {newsSubBar}
-    </>
+    <div className="tagrail" id="tags">
+      {index.map(tagChip)}
+      {showSubs && inNews ? subs.map((s) => tagChip(['sub:' + s, s, s])) : null}
+    </div>
   );
 
   const body = (

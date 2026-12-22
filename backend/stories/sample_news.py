@@ -36,7 +36,7 @@ SAMPLE_NEWS = [
         'dek': 'The carrier says the extra seats answer domestic demand, not tourist season.',
         'title_ne': 'हिमालयन एभरेस्ट एयरले विराटनगरका दुई साप्ताहिक उडान थप्यो',
         'dek_ne': 'कम्पनी भन्छ, थप सिट आन्तरिक मागको जवाफ हो, पर्यटन मौसमको होइन।',
-        'img': 'airport',
+        'img': '',
         'place': 'Biratnagar',
         'body': (
             'BIRATNAGAR: Himalayan Everest Air will fly two additional weekly rotations between Kathmandu and Biratnagar from the first week of next month, taking its schedule on the eastern trunk route to nine flights a week.\n\n'
@@ -51,7 +51,7 @@ SAMPLE_NEWS = [
         'dek': 'Notice went to campuses on Tuesday; the academic calendar is still a month behind.',
         'title_ne': 'त्रिभुवन विश्वविद्यालयले पहिलो सेमेस्टरको परीक्षा मार्चमा तोक्यो',
         'dek_ne': 'मङ्गलबार क्याम्पसलाई सूचना गयो; शैक्षिक क्यालेन्डर अझै एक महिना पछाडि छ।',
-        'img': 'exam',
+        'img': '',
         'place': 'Kathmandu',
         'body': (
             'KATHMANDU: Tribhuvan University has scheduled the first semester examinations of its four-year undergraduate programmes for March after notifying affiliated campuses in a circular issued on Tuesday.\n\n'

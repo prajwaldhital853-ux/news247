@@ -86,19 +86,10 @@ p { margin: 0; }
 
 .mark {
   display: inline-flex; align-items: center; color: var(--ink); white-space: nowrap;
-  /* The index door that used to stand left of the mark is gone, so the mark takes its
-     room: a small negative start margin seats it closer to the edge of the bar. */
-  margin-inline-start: -10px;
+  margin-inline-start: 0;
 }
-/* The mark is the filed logo, drawn rather than photographed: the boxed N is a vector of
-   the artwork, and the wordmark beside it is type, so it stays legible at bar height and
-   the ink halves ride the page's own colour in the dark theme while the red stays brand red. */
-.logo { display: inline-grid; grid-template-columns: auto auto; align-items: center; column-gap: 8px; }
-.logo-glyph { height: 40px; width: auto; display: block; }
-.logo-w { display: grid; grid-template-columns: auto auto; align-items: baseline; line-height: 1; }
-.logo-w-a { font-family: var(--serif); font-weight: 700; font-size: 22px; color: var(--ink); }
-.logo-w-b { font-family: var(--serif); font-weight: 700; font-size: 28px; color: var(--accent); letter-spacing: -.01em; }
-.logo-w-c { grid-column: 2; font-family: var(--sans); font-weight: 700; font-size: 10px; letter-spacing: .07em; color: var(--muted); }
+.logo { display: inline-flex; align-items: center; }
+.logo-img { height: 54px; width: auto; display: block; border-radius: 4px; }
 
 .quicksearch { flex: 1; display: flex; gap: 8px; justify-content: flex-end; }
 .quicksearch input {
@@ -129,6 +120,7 @@ p { margin: 0; }
 @media (max-width: 620px) {
   .masthead-in { flex-wrap: wrap; }
   .mark { flex: 1; }
+  .logo-img { height: 46px; }
   .quicksearch { order: 3; flex-basis: 100%; justify-content: flex-start; padding-bottom: 10px; }
   .quicksearch input { max-width: none; }
 }
@@ -183,18 +175,14 @@ p { margin: 0; }
 /* ------------------------------------------------------------------ tag rail */
 
 .tagrail {
-  display: flex; gap: 8px; overflow-x: auto; padding-bottom: 12px; scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-bottom: 12px;
 }
-.tagrail::-webkit-scrollbar { display: none; }
 .tag {
   flex: 0 0 auto; background: var(--paper); color: var(--ink); border: 1px solid var(--line);
   border-radius: 999px; padding: 6px 12px; font-size: 12.5px; cursor: pointer; font-family: inherit;
 }
 .tag:hover { border-color: var(--ink); }
 .tag.is-on { background: var(--ink); border-color: var(--ink); color: var(--paper); }
-.tag--breaking { border-color: var(--accent); color: var(--accent); }
-.tag--breaking.is-on { background: var(--accent); border-color: var(--accent); color: #fff; }
 
 /* The sub-sections sit under the News chip once News is open; they wrap rather than
    scrolling sideways so no scrollbar is ever painted. */
@@ -234,7 +222,7 @@ p { margin: 0; }
    always there on a phone, and opened by a pointer on a desktop. The desktop column is
    held empty until the hover so the headline never moves as the picture arrives. */
 .bands { display: grid; gap: 22px; margin: 26px 0 2px; }
-@media (min-width: 760px) { .bands { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+@media (min-width: 760px) { .bands { display: none; } }
 .band { --shot: 74px; border: 1px solid var(--line); border-top: 2px solid var(--ink); padding: 14px 16px 16px; }
 .band-k {
   font-family: var(--sans); font-size: 12px; font-weight: 700; letter-spacing: .12em;
@@ -301,6 +289,7 @@ p { margin: 0; }
 @media (min-width: 900px) {
   .card { grid-template-columns: 176px minmax(0, 1fr); }
 }
+.card.card--noimg { grid-template-columns: minmax(0, 1fr); }
 .card h3 { font-size: 19px; margin: 4px 0 6px; }
 .card h3 a:hover { color: var(--accent); }
 .card .dek { color: var(--muted); font-size: 14px; }

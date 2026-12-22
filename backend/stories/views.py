@@ -28,9 +28,9 @@ CACHE_CLOCK = 'stories:clock_in'
 # The index the prototype shipped with. The desk owns this table now, so the rows are
 # written into Section on first read and every door after that is a database edit.
 DEFAULT_SECTIONS = [
-    ('all', 'All', 'सबै', 'mode', 1, True, False),
-    ('breaking', 'Breaking', 'ब्रेकिङ', 'mode', 2, True, False),
-    ('affairs', 'Current affairs', 'समसामयिक', 'mode', 3, True, False),
+    ('all', 'All', 'सबै', 'mode', 1, False, False),
+    ('breaking', 'Breaking', 'ब्रेकिङ', 'mode', 2, False, False),
+    ('affairs', 'Current affairs', 'समसामयिक', 'mode', 3, False, False),
     ('news', 'News', 'समाचार', 'mode', 4, True, False),
     ('article', 'Opinion', 'विचार', 'mode', 5, True, False),
     ('cat:Politics', 'Politics', 'राजनीति', 'beat', 11, False, True),

@@ -545,6 +545,7 @@ interface ComposerState {
   credit: string;
   paid: boolean;
   letter: boolean;
+  clickable: boolean;
   pair: PairHit | null;
   noAds: boolean;
   adsEvery: string;
@@ -625,6 +626,7 @@ export function Desk() {
     credit: 'The Melamchu intake at Singati after the 2021 flood',
     paid: false,
     letter: true,
+    clickable: true,
     pair: null,
     noAds: false,
     adsEvery: '3',
@@ -1197,6 +1199,7 @@ export function Desk() {
       credit: p.credit || '',
       paid: !!p.sponsored,
       letter: p.in_letter !== false,
+      clickable: p.clickable !== false,
       pair: hit ? { id: hit.id, title: hit.title, lang: hit.lang } : null,
       noAds: !!p.no_ads,
       adsEvery: String(p.ads_every == null ? 3 : p.ads_every),
@@ -1268,6 +1271,7 @@ export function Desk() {
       tags: c.breaking ? marks.concat(marks.indexOf('breaking') === -1 ? ['breaking'] : []) : marks,
       sponsored: c.paid,
       in_letter: c.letter,
+      clickable: c.clickable,
       /* The cover the upload filed. Without it the picture lives only in this tab's
          preview and the piece goes out naked. */
       img: c.img,
@@ -2343,7 +2347,7 @@ export function Desk() {
                 </div>
 
                 <div className="field">
-                  <span className="label">Cover image</span>
+                  <span className="label">{c.kind === 'news' ? 'Picture (optional)' : 'Cover image'}</span>
                   <div className="cover-prev">
                     {imgSrc(c.img) && imgOk ? (
                       <img src={imgSrc(c.img) || ''} alt={c.alt} onError={() => setImgOk(false)} />
@@ -2428,6 +2432,17 @@ export function Desk() {
                     <span className="hint">Free to switch off per piece.</span>
                   </div>
                 </div>
+
+                {c.kind === 'news' && (
+                  <div className="switch-row">
+                    <input className="switch" type="checkbox" id="cClickable" checked={c.clickable} onChange={(e) => up('clickable', e.target.checked)} />
+                    <div>
+                      <strong>Clickable headline</strong>
+                      <br />
+                      <span className="hint">When off, readers see this news item in the list but cannot click its headline or picture to open it.</span>
+                    </div>
+                  </div>
+                )}
 
                 <div className="field">
                   <label className="label" htmlFor="cPin">

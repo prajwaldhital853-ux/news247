@@ -307,7 +307,7 @@ def piece_create(request):
         return Response({'detail': 'Your role cannot file this kind of piece.'}, status=403)
     allowed = ['kind', 'slug', 'label', 'subject', 'section', 'tags', 'sponsored',
                'title', 'dek', 'title_card', 'title_ne', 'dek_ne', 'kicker', 'author',
-               'place', 'lang', 'mins', 'mins_locked', 'img', 'alt', 'credit', 'body',
+               'place', 'lang', 'mins', 'mins_locked', 'clickable', 'img', 'alt', 'credit', 'body',
                'rank', 'featured', 'trending', 'in_letter', 'ads_every', 'no_ads']
     # What leads the list is an editor's call: a filing seat cannot hand itself the mark (5).
     def holds(k):
@@ -392,7 +392,7 @@ def piece_edit(request, piece_id):
         return Response({'detail': f'{holder.actor} is editing this piece.'}, status=409)
     allowed = ['label', 'subject', 'section', 'tags', 'sponsored', 'title', 'dek',
                'title_card', 'title_ne', 'dek_ne', 'kicker', 'author', 'place', 'lang',
-               'mins', 'mins_locked', 'img', 'alt', 'credit', 'body', 'in_letter',
+               'mins', 'mins_locked', 'clickable', 'img', 'alt', 'credit', 'body', 'in_letter',
                'rank', 'featured', 'trending', 'ads_every', 'no_ads']
     # The same line as at filing: only a publishing seat moves the top-of-list marks (5).
     if not may_publish(role):
@@ -493,7 +493,7 @@ def piece_revert(request, piece_id):
     snap = version.snapshot
     allowed = ['label', 'subject', 'section', 'tags', 'sponsored', 'title', 'dek',
                'title_card', 'title_ne', 'dek_ne', 'kicker', 'author', 'place', 'lang',
-               'mins', 'mins_locked', 'img', 'alt', 'credit', 'body', 'ads_every', 'no_ads',
+               'mins', 'mins_locked', 'clickable', 'img', 'alt', 'credit', 'body', 'ads_every', 'no_ads',
                'featured', 'trending']
     for k in allowed:
         if k in snap:

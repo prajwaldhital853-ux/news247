@@ -44,37 +44,10 @@ export function subjectsIndex(): Promise<SubjectsIndex | null> {
 
 type Ui = (s: string) => string;
 
-/* The filed mark, drawn rather than photographed: the ink parts take the page's own colour
-   so the wordmark survives the dark theme, and the red is the brand red of the artwork. */
-const BRAND = '#bf2b37';
-
 function Logo() {
   return (
-    <span className="logo" role="img" aria-label="News247">
-      <svg className="logo-glyph" viewBox="0 0 264 246" aria-hidden="true" focusable="false">
-        <g fill="none" stroke={BRAND} strokeLinecap="round">
-          <rect x="13" y="71" width="178" height="166" rx="26" strokeWidth="15" />
-          <path d="M196 45a21 21 0 0 1 21 21" strokeWidth="11" />
-          <path d="M196 25a41 41 0 0 1 41 41" strokeWidth="11" />
-          <path d="M196 5a61 61 0 0 1 61 61" strokeWidth="11" />
-        </g>
-        <text
-          x="102"
-          y="225"
-          fontSize="190"
-          fontFamily="'Times New Roman', Times, Georgia, serif"
-          fontWeight="700"
-          fill={BRAND}
-          textAnchor="middle"
-        >
-          N
-        </text>
-      </svg>
-      <span className="logo-w">
-        <span className="logo-w-a">ews-</span>
-        <span className="logo-w-b">24</span>
-        <span className="logo-w-c">.today</span>
-      </span>
+    <span className="logo">
+      <img className="logo-img" src="/nna-logo.webp" alt="NNA Media Nepal" width={1098} height={576} />
     </span>
   );
 }

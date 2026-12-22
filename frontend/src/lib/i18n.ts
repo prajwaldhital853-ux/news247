@@ -29,9 +29,6 @@ export const LABELS = data.taxonomies.LABELS as string[];
 /* The river's doors. The pair is [tag, label, nepali]: the Nepali half is the desk's
    own label and the dictionary carries every other edition. */
 export const HOME_TAGS: [string, string, string?][] = [
-  ['all', 'All', 'सबै'],
-  ['breaking', 'Breaking', 'ब्रेकिङ'],
-  ['affairs', 'Current affairs', 'समसामयिक'],
   ['news', 'News', 'समाचार'],
   ['article', 'Opinion', 'विचार'],
 ];

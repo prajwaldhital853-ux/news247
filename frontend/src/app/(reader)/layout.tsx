@@ -17,7 +17,12 @@ export const metadata: Metadata = {
     url: "https://www.news-24.today/",
     title: "News247. Opinion first, news beside it.",
   },
-  icons: { icon: [{ url: "/favicon.svg", type: "image/svg+xml" }] },
+  icons: {
+    icon: [
+      { url: "/icon.png", type: "image/png", sizes: "512x512" },
+    ],
+    apple: [{ url: "/apple-icon.png", sizes: "180x180" }],
+  },
 };
 
 /* The theme is chosen before the first paint: a page that flashes white and then

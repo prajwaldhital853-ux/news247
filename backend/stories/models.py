@@ -59,6 +59,7 @@ class Piece(models.Model):
     mins = models.PositiveSmallIntegerField(default=0)
     # Once the desk takes the clock over, the counted reading time stands aside (1.1).
     mins_locked = models.BooleanField(default=False)
+    clickable = models.BooleanField(default=True)
     views = models.PositiveIntegerField(default=0)
     # Either a bare picture name from the site's own image folder, or the address a
     # filed upload returned. Long enough for the second without clipping the first.

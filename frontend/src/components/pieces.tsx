@@ -55,14 +55,22 @@ export function Card({ item }: { item: Piece }) {
   const tag = item.tags && item.tags.length ? <TagChip name={item.tags[0]} /> : null;
   const href = pieceHref(item);
   const src = imgSrc(item.img);
+  const clickable = item.clickable !== false;
   const langAttr = lang === 'en' ? undefined : lang;
 
   return (
-    <article className={`card card--${item.kind}`} lang={langAttr}>
-      <a className={`shot shot--${item.kind}`} href={href} aria-label={s.title}>
-        {src && <img key={src} src={src} alt={item.alt || s.title} loading="lazy" decoding="async" onError={(e) => e.currentTarget.remove()} />}
-        <span>{ui(item.subject)}</span>
-      </a>
+    <article className={`card card--${item.kind}${src ? '' : ' card--noimg'}`} lang={langAttr}>
+      {src && (clickable ? (
+        <a className={`shot shot--${item.kind}`} href={href} aria-label={s.title}>
+          <img key={src} src={src} alt={item.alt || s.title} loading="lazy" decoding="async" onError={(e) => e.currentTarget.remove()} />
+          <span>{ui(item.subject)}</span>
+        </a>
+      ) : (
+        <div className={`shot shot--${item.kind}`}>
+          <img key={src} src={src} alt={item.alt || s.title} loading="lazy" decoding="async" onError={(e) => e.currentTarget.remove()} />
+          <span>{ui(item.subject)}</span>
+        </div>
+      ))}
       <div className="card-body">
         <p className="kicker-row">
           <Kicker item={item} />
@@ -70,8 +78,8 @@ export function Card({ item }: { item: Piece }) {
           {tag}
           {sponsor}
         </p>
-        <h3 lang={langAttr}><a href={href}>{s.title}</a></h3>
-        <p className="dek" lang={langAttr}>{s.dek}</p>
+        <h3 lang={langAttr}>{clickable ? <a href={href}>{s.title}</a> : s.title}</h3>
+        {s.dek ? <p className="dek" lang={langAttr}>{s.dek}</p> : null}
         <p className="foot-row">
           <Meta item={item} />
           {views}
@@ -87,7 +95,9 @@ export function PlainCard({ item }: { item: Piece }) {
   const langAttr = lang === 'en' ? undefined : lang;
   return (
     <li>
-      <a href={pieceHref(item)} lang={langAttr}>{s.title}</a>
+      {item.clickable !== false
+        ? <a href={pieceHref(item)} lang={langAttr}>{s.title}</a>
+        : <span className="lt" lang={langAttr}>{s.title}</span>}
       <span lang={langAttr}>
         {ui(item.subject)} <span className="dot">.</span> {locDate(item.when)}
       </span>
@@ -105,6 +115,7 @@ export function Feature({ item }: { item: Piece }) {
   const sponsor = item.sponsored ? <span className="chip chip--sponsored">{ui('Sponsored')}</span> : null;
   const href = pieceHref(item);
   const src = imgSrc(item.img);
+  const clickable = item.clickable !== false;
   const langAttr = lang === 'en' ? undefined : lang;
 
   return (
@@ -115,15 +126,19 @@ export function Feature({ item }: { item: Piece }) {
         {tag}
         {sponsor}
       </p>
-      <h2 lang={langAttr}><a href={href}>{s.title}</a></h2>
-      <p className="dek" lang={langAttr}>{s.dek}</p>
-      <a className="shot" href={href}>
-        {/* Keyed on the source: a swapped src on the same node keeps the old decoded
-            frame on screen until the new picture arrives, so the reader watches the
-            last hero sit there over this one. */}
-        {src && <img key={src} src={src} alt={item.alt || s.title} loading="eager" fetchPriority="high" decoding="async" onError={(e) => e.currentTarget.remove()} />}
-        <span lang={langAttr}>{ui(item.subject)}</span>
-      </a>
+      <h2 lang={langAttr}>{clickable ? <a href={href}>{s.title}</a> : s.title}</h2>
+      {s.dek ? <p className="dek" lang={langAttr}>{s.dek}</p> : null}
+      {src && (clickable ? (
+        <a className="shot" href={href}>
+          <img key={src} src={src} alt={item.alt || s.title} loading="eager" fetchPriority="high" decoding="async" onError={(e) => e.currentTarget.remove()} />
+          <span lang={langAttr}>{ui(item.subject)}</span>
+        </a>
+      ) : (
+        <div className="shot">
+          <img key={src} src={src} alt={item.alt || s.title} loading="eager" fetchPriority="high" decoding="async" onError={(e) => e.currentTarget.remove()} />
+          <span lang={langAttr}>{ui(item.subject)}</span>
+        </div>
+      ))}
       <p className="foot-row">
         <Meta item={item} />
         {views}

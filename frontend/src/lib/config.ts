@@ -70,6 +70,7 @@ export interface Piece {
   img: string;
   alt: string;
   credit: string;
+  clickable?: boolean;
   ads_every: number;
   no_ads: boolean;
   expires_at: string | null;
