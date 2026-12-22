@@ -104,8 +104,6 @@ export default function ArchivePage() {
       <div className="head">
         <p className="eyebrow" data-ne="हामीले चलाएको सबै">Everything we have run</p>
         <h1 data-ne="संग्रह">Archive</h1>
-        <p className="sub" data-ne="गृहपृष्ठको ताजा धारामा मितिको शीर्षक छैन, किनभने हरेक कार्डमा मिति राख्नु स्प्रेडसिट जस्तो लाग्छ। मिति यहाँ बस्छ: महिनाको एक पृष्ठ, भित्र दिन, ताकि कुनै पनि लेख देखाउन मिलोस्।">The live river on the home page carries no date headings, because a date heading on every card reads like a spreadsheet. The dates live
-          here instead: one page per month, and inside it the days, so any piece can be pointed at.</p>
       </div>
 
       <div className="layout layout--2">

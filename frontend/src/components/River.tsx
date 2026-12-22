@@ -188,7 +188,7 @@ export function River({
 
   const tagChip = ([tag, label, ne]: [string, string, string?]) => {
     const isSub = tag.startsWith('sub:');
-    const on = tag === active || (!isSub && tag === 'news' && active.startsWith('sub:') && (tags === HOME_TAGS || tags === NEWS_TAGS));
+    const on = tag === active;
     return (
       <button
         key={tag}
@@ -225,7 +225,7 @@ export function River({
   const rowRail = (
     <div className="tagrail" id="tags">
       {index.map(tagChip)}
-      {showSubs && inNews ? subs.map((s) => tagChip(['sub:' + s, s, s])) : null}
+      {showSubs ? subs.map((s) => tagChip(['sub:' + s, s, s])) : null}
     </div>
   );
 

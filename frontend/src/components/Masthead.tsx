@@ -47,7 +47,7 @@ type Ui = (s: string) => string;
 function Logo() {
   return (
     <span className="logo">
-      <img className="logo-img" src="/nna-logo.webp" alt="NNA Media Nepal" width={1098} height={576} />
+      <img className="logo-img" src="/nna-logo.webp" alt="NNA Media Nepal" width={1060} height={322} />
     </span>
   );
 }

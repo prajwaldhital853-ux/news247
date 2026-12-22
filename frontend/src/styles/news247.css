@@ -89,7 +89,7 @@ p { margin: 0; }
   margin-inline-start: 0;
 }
 .logo { display: inline-flex; align-items: center; }
-.logo-img { height: 54px; width: auto; display: block; border-radius: 4px; }
+.logo-img { height: 60px; width: auto; display: block; }
 
 .quicksearch { flex: 1; display: flex; gap: 8px; justify-content: flex-end; }
 .quicksearch input {
@@ -120,7 +120,7 @@ p { margin: 0; }
 @media (max-width: 620px) {
   .masthead-in { flex-wrap: wrap; }
   .mark { flex: 1; }
-  .logo-img { height: 46px; }
+  .logo-img { height: 48px; }
   .quicksearch { order: 3; flex-basis: 100%; justify-content: flex-start; padding-bottom: 10px; }
   .quicksearch input { max-width: none; }
 }
