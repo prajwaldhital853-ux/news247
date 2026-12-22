@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useEdition } from './Edition';
 import { AdCreative, Piece, RiverResponse, adsSlots, apiUrl } from '@/lib/config';
 import { HOME_TAGS } from '@/lib/i18n';
@@ -65,6 +65,7 @@ export function River({
   const [loading, setLoading] = useState(false);
   const [native, setNative] = useState<AdCreative | null>(null);
   const [booted, setBooted] = useState(false);
+  const bootedRef = useRef(false);
 
   useEffect(() => {
     let on = true;
@@ -103,8 +104,13 @@ export function River({
     if (!ready) return;
     let cancelled = false;
     setLoading(true);
-    loadPage(active, page)
-      .then((d) => {
+    /* After first fill, hold the skeleton a beat even on a fast answer so a page turn
+       reads as a rebuild rather than an instant flicker of swapped text. */
+    const hold = bootedRef.current
+      ? new Promise<void>((resolve) => { setTimeout(resolve, 420); })
+      : Promise.resolve();
+    Promise.all([loadPage(active, page), hold])
+      .then(([d]) => {
         if (cancelled) return;
         setLead(d.lead);
         setItems(d.items || []);
@@ -118,6 +124,7 @@ export function River({
       })
       .finally(() => {
         if (cancelled) return;
+        bootedRef.current = true;
         setLoading(false);
         setBooted(true);
       });
@@ -142,10 +149,29 @@ export function River({
      The hero only sits on page 1, and its card is lifted out of the grid so the story
      never prints twice on the same page. */
   const isFirst = page === 1;
-  const showLiveLead = isFirst && lead !== null && (active !== 'all' || authoredLead !== undefined);
-  const leadPending = isFirst && !showLiveLead && !booted;
+  const showLiveLead = !loading && isFirst && lead !== null && (active !== 'all' || authoredLead !== undefined);
+  const leadPending = isFirst && (loading || !booted);
   const cards = showLiveLead && lead ? items.filter((p) => p.slug !== lead.slug) : items;
   const atEnd = booted && !loading && total > 0 && (page * size >= total);
+
+  /* One shared skeleton node: keys stay 0..size-1 across loads so the browser reuses
+     the same bars and the shimmer never restarts or stutters mid-scroll. */
+  const skeletonRows = (
+    <div className="skel-list" aria-busy="true" aria-label="Loading stories">
+      {Array.from({ length: size || 8 }, (_, i) => (
+        <div className="skel-row" key={i}>
+          <span className="skel-block skel-thumb" />
+          <div className="skel-body">
+            <span className="skel-block skel-kicker" />
+            <span className="skel-block skel-title" />
+            <span className="skel-block skel-dek" />
+            <span className="skel-block skel-dek2" />
+            <span className="skel-block skel-foot" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
 
   /* The desk's index once the API has one, the filed row until then. */
   const index = doors.length ? doors : tags;
@@ -192,23 +218,24 @@ export function River({
       {showLiveLead && <Feature item={lead} />}
       {leadPending && (
         <div className="feature" aria-hidden="true">
-          <div className="shot" />
+          <span className="skel-block skel-feature" />
         </div>
       )}
       {isFirst && !showLiveLead && !leadPending && authoredLead}
       {rail === 'row' && !lock && rowRail}
       {beforeTitle}
       {rail === 'strip' && <h2 className="section-title" data-ne="सबै कथाहरू">All stories</h2>}
-      <div className="river" id="river" style={{ scrollMarginTop: '70px' }}>
-        {cards.map((item, i) => (
-          <React.Fragment key={item.slug}>
-            <Card item={item} />
-            {native && i + 1 === 4 && <NativeAd ad={native} />}
-          </React.Fragment>
-        ))}
+      <div className="river" id="river" style={{ scrollMarginTop: '70px' }} aria-busy={loading}>
+        {loading
+          ? skeletonRows
+          : cards.map((item, i) => (
+              <React.Fragment key={item.slug}>
+                <Card item={item} />
+                {native && i + 1 === 4 && <NativeAd ad={native} />}
+              </React.Fragment>
+            ))}
       </div>
 
-      <div className="skeleton" id="skeleton" hidden={!loading || items.length > 0}><i></i><i></i><i></i></div>
       <Pager page={page} total={total} size={size} onPage={goPage} busy={loading} />
       <p className="pager-note" id="riverEnd" hidden={!atEnd}>
         {ui(endNote)}

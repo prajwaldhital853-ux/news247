@@ -860,46 +860,31 @@ button[disabled] { cursor: progress; opacity: .72; }
 .desk-shell .pager { margin: 14px 0 4px; }
 .btn.is-busy { cursor: progress; }
 
-/* Auto-open Google Translate card on the reader pages: left-aligned, small, token-driven
-   so dark mode needs no override, and Google's own chrome kept out of the page flow. */
-.gt-card {
-  position: fixed; right: 16px; bottom: 16px; z-index: 65;
-  width: min(340px, calc(100vw - 32px));
-  padding: 14px 16px 12px;
-  background: var(--paper); color: var(--ink);
-  border: 1px solid var(--line); border-radius: 12px;
-  box-shadow: 0 18px 44px rgba(10, 12, 16, .22);
-  text-align: left; direction: ltr;
-  animation: gtIn .24s cubic-bezier(.22, .61, .36, 1) both;
+/* River pagination/filter rebuild: row skeletons shaped like the river's own cards,
+   sharing the .skeleton shimmer. Pure CSS on stable nodes, so scrolling never stutters. */
+.skel-row {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px;
+  padding: 16px 0; border-bottom: 1px solid var(--line);
 }
-.gt-card.is-closing { animation: gtOut .18s ease forwards; }
-@keyframes gtIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
-@keyframes gtOut { from { opacity: 1; } to { opacity: 0; transform: translateY(8px); } }
-.gt-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.gt-kicker { font: 700 12px/1.2 var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
-.gt-close {
-  width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent;
-  color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer;
+@media (min-width: 560px) {
+  .skel-row { grid-template-columns: 148px minmax(0, 1fr); }
 }
-.gt-close:hover { background: var(--surface); color: var(--ink); }
-.gt-sub { margin: 6px 0 10px; font: 400 12.5px/1.45 var(--sans); color: var(--ink); }
-.gt-langs { display: flex; flex-wrap: wrap; gap: 6px; }
-.gt-lang {
-  border: 1px solid var(--line); background: var(--surface); color: var(--ink);
-  border-radius: 999px; padding: 5px 11px; font: 600 12px/1.2 var(--sans); cursor: pointer;
+@media (min-width: 900px) {
+  .skel-row { grid-template-columns: 176px minmax(0, 1fr); }
 }
-.gt-lang:hover { border-color: var(--accent); color: var(--accent); }
-.gt-lang.is-on { background: var(--accent); border-color: var(--accent); color: #fff; }
-.gt-fine { margin: 10px 0 0; font: 400 11px/1.4 var(--sans); color: var(--muted); }
-.gt-reopen {
-  position: fixed; right: 14px; bottom: 14px; z-index: 64;
-  border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px;
-  background: var(--paper); color: var(--accent); font: 700 11px/1 var(--sans); cursor: pointer;
-  box-shadow: 0 6px 18px rgba(10, 12, 16, .14);
+.skel-block {
+  display: block; border-radius: 3px;
+  background: linear-gradient(90deg, var(--line) 0 30%, var(--surface) 30% 60%, var(--line) 60% 100%);
+  background-size: 220% 100%; animation: slide 1.1s linear infinite;
 }
-.goog-te-banner-frame.skiptranslate, body > .skiptranslate iframe.goog-te-banner-frame { display: none !important; }
-body { top: 0px !important; }
-#goog-gt-tt, .goog-te-balloon-frame { display: none !important; }
+.skel-thumb { width: 100%; aspect-ratio: 3 / 2; }
+.skel-body { display: flex; flex-direction: column; justify-content: center; gap: 10px; }
+.skel-kicker { width: 32%; height: 11px; }
+.skel-title { width: 86%; height: 19px; }
+.skel-dek { width: 96%; height: 13px; }
+.skel-dek2 { width: 70%; height: 13px; }
+.skel-foot { width: 42%; height: 11px; }
+.skel-feature { width: 100%; aspect-ratio: 21 / 9; margin-top: 14px; }
 
 /* An action that worked is announced once, quietly, in one small dark pill: it must not
    push the page down or stay on the screen. The pill keeps a literal dark ground so the
