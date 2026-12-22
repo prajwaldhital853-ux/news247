@@ -15,7 +15,7 @@ class PieceSerializer(serializers.ModelSerializer):
             'kind', 'slug', 'label', 'subject', 'section', 'tags', 'sponsored',
             'title', 'dek', 'title_card', 'title_ne', 'dek_ne', 'kicker', 'author',
             'place', 'lang', 'translation_of', 'mins', 'mins_locked', 'views',
-            'img', 'alt', 'credit', 'clickable', 'ads_every', 'no_ads', 'expires_at',
+            'img', 'alt', 'credit', 'clickable', 'font_family', 'font_size', 'ads_every', 'no_ads', 'expires_at',
             'featured', 'trending', 'archived', 'deleted_at', 'submitted_at',
             'when', 'date_iso', 'status',
         ]

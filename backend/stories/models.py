@@ -60,6 +60,12 @@ class Piece(models.Model):
     # Once the desk takes the clock over, the counted reading time stands aside (1.1).
     mins_locked = models.BooleanField(default=False)
     clickable = models.BooleanField(default=True)
+    font_family = models.CharField(max_length=12, blank=True, default='', choices=[
+        ('', 'Site default'), ('serif', 'Serif'), ('sans', 'Sans-serif'),
+    ])
+    font_size = models.CharField(max_length=12, blank=True, default='', choices=[
+        ('', 'Default size'), ('small', 'Smaller'), ('large', 'Larger'),
+    ])
     views = models.PositiveIntegerField(default=0)
     # Either a bare picture name from the site's own image folder, or the address a
     # filed upload returned. Long enough for the second without clipping the first.

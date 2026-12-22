@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { PieceDetail, apiUrl, imgSrc } from '@/lib/config';
 import { ReadPage } from '@/components/reading';
+import { pieceJsonLd } from '@/lib/seo';
 
 /* The piece is served fresh on every request (the desk may change it any minute) and the
    share card needs the real title before anything streams, so this route blocks on purpose. */
@@ -33,6 +34,13 @@ export async function generateMetadata({ params }: PageProps<'/news/[slug]'>): P
       description: piece.dek,
       url: `/news/${piece.slug}`,
       ...(img ? { images: [img] } : {}),
+      ...(piece.date_iso ? { publishedTime: piece.date_iso, modifiedTime: piece.date_iso } : {}),
+      authors: piece.author ? [piece.author] : undefined,
+    },
+    twitter: {
+      card: img ? 'summary_large_image' : 'summary',
+      title: piece.title,
+      description: piece.dek,
     },
   };
 }
@@ -51,7 +59,12 @@ export default async function NewsPage({ params }: PageProps<'/news/[slug]'>) {
   const piece = await fetchPiece(slug);
   return (
     <main className="wrap" id="main">
-      {piece ? <ReadPage piece={piece} /> : <NotFound />}
+      {piece ? (
+        <>
+          <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: pieceJsonLd(piece) }} />
+          <ReadPage piece={piece} />
+        </>
+      ) : <NotFound />}
     </main>
   );
 }

@@ -71,6 +71,8 @@ export interface Piece {
   alt: string;
   credit: string;
   clickable?: boolean;
+  font_family?: string;
+  font_size?: string;
   ads_every: number;
   no_ads: boolean;
   expires_at: string | null;
@@ -103,6 +105,8 @@ export interface AdCreative {
   ad_note: string;
   img: string;
   alt_text: string;
+  url?: string;
+  adsense_code?: string;
 }
 
 export function pieceHref(p: { kind: string; slug: string }): string {

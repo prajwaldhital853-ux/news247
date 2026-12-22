@@ -12,6 +12,8 @@ urlpatterns = [
     path('api/search/', include('search.urls')),
     path('api/ads/', include('advertising.urls')),
     path('api/letter/', include('letter.urls')),
+    path('api/alerts/', include('alerts.urls')),
+    path('api/', include('editions.urls')),
     path('api/contact/', include('pages.urls')),
     # Before the desk include, so a picture upload is its own door and not a route the
     # desk's own list has to know about.

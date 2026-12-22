@@ -21,7 +21,7 @@ LOCAL_TZ = ZoneInfo('Asia/Kathmandu')
 CACHE_HOME = 'stories:home:v1'
 CACHE_HOME_LIVE = 'stories:home_live:v1'
 CACHE_HOME_SETTING = 'stories:home_setting:v1'
-CACHE_SHELVES = 'stories:shelves:v1'
+CACHE_SHELVES = 'stories:shelves:v2'
 CACHE_SUBJECTS = 'stories:subjects:v1'
 CACHE_CLOCK = 'stories:clock_in'
 
@@ -39,6 +39,10 @@ DEFAULT_SECTIONS = [
     ('cat:Society', 'Society', 'समाज', 'beat', 14, False, True),
     ('cat:Sports', 'Sports', 'खेल', 'beat', 15, False, True),
     ('sub:Sports', 'Sports', 'खेल', 'sub', 20, True, False),
+    ('sub:Politics', 'Politics', 'राजनीति', 'sub', 21, True, False),
+    ('sub:Business', 'Business', 'व्यापार', 'sub', 22, True, False),
+    ('sub:World', 'World', 'विश्व', 'sub', 23, True, False),
+    ('sub:Society', 'Society', 'समाज', 'sub', 24, True, False),
 ]
 
 
@@ -79,6 +83,8 @@ def clock_in():
     if fired:
         from letter.delivery import trigger_letters
         trigger_letters(due_ids)
+        from alerts.push import trigger_piece_push
+        trigger_piece_push(due_ids)
 
 
 def ranked(filter_name, pool='all', scope='river'):
@@ -113,7 +119,7 @@ def ranked(filter_name, pool='all', scope='river'):
     elif filter_name.startswith('author:'):
         # A byline page (10.3) prints everything that name ever filed, registered or not.
         qs = qs.filter(author__iexact=filter_name[len('author:'):])
-    return qs.order_by('-published_at', '-pk')
+    return qs.order_by('-featured', '-published_at', '-pk')
 
 
 def _int_arg(raw, default, low, high):
@@ -338,12 +344,17 @@ def shelves(request):
     clock_in()
     row = HomeSetting.load()
     opinion = list(ranked('article').defer('body')[:row.aside_week])
+    most_read = list(
+        Piece.objects.filter(published=True, deleted_at__isnull=True, kind=Piece.KIND_ARTICLE)
+        .defer('body').order_by('-views', '-published_at', '-pk')[:10]
+    )
     shelf = list(
         Piece.objects.filter(published=True, deleted_at__isnull=True, kind=Piece.KIND_ARTICLE, rank__gte=90)
         .defer('body').order_by('-published_at', '-pk')[:row.shelf_count]
     )
     payload = {
         'opinionWeek': PieceSerializer(opinion, many=True).data,
+        'mostRead': PieceSerializer(most_read, many=True).data,
         'archiveShelf': PieceSerializer(shelf, many=True).data,
     }
     cache.set(CACHE_SHELVES, payload, 20)

@@ -471,7 +471,16 @@
     "You have reached the end of the live river. The archive keeps everything older.": "ताजा धाराको अन्त्य भयो। त्यसभन्दा पुराना सबै लेख संग्रहमा छन्।",
     "That is every news item we have run. The archive holds the rest.": "यही हामीले चलाएका सबै समाचार हुन्। बाँकी संग्रहमा छन्।",
     "That is every opinion we have run this month. The archive holds the rest.": "यही यो महिना हामीले प्रकाशित गरेका सबै विचार हुन्। बाँकी संग्रहमा छन्।",
-    "Signed opinion columns on politics, economics, international affairs, society and sports, each with one photograph. The opinion editor marks the subject of every column.": "राजनीति, अर्थतन्त्र, अन्तर्राष्ट्रिय, समाज र खेलका हस्ताक्षरित विचार लेखहरू, प्रत्येकमा एउटा तस्बिर। लेखको विषय विचार सम्पादकले टिप्छन्।"
+    "Signed opinion columns on politics, economics, international affairs, society and sports, each with one photograph. The opinion editor marks the subject of every column.": "राजनीति, अर्थतन्त्र, अन्तर्राष्ट्रिय, समाज र खेलका हस्ताक्षरित विचार लेखहरू, प्रत्येकमा एउटा तस्बिर। लेखको विषय विचार सम्पादकले टिप्छन्।",
+    "Business": "व्यापार",
+    "World": "विश्व",
+    "Side column slot.": "साइड कलम स्लट।",
+    "Turn off alerts": "अलर्ट बन्द गर्नुहोस्",
+    "Turning on...": "खुल्दैछ...",
+    "Alerts are off for this browser.": "यो ब्राउजरका लागि अलर्ट बन्द भयो।",
+    "The browser could not turn on alerts right now.": "ब्राउजरले अहिले अलर्ट खोल्न सकेन।",
+    "Translating article...": "लेख अनुवाद हुँदैछ...",
+    "Machine translated for this language setting.": "यो भाषा सेटिङका लागि स्वचालित अनुवाद गरिएको।"
    },
    "neFile": {
     "_comment": "NE_FILE - whole filed-page sentences, merged into the 'ne' map at boot; keys are matched against the exact English wording on the page",
@@ -652,7 +661,9 @@
     "Pitches to the opinion desk": "विचार डेस्कका प्रस्ताव",
     "Slots, banners, sponsored pieces": "स्लट, ब्यानर, प्रायोजित लेख",
     "About and legal": "हाम्रो बारेमा र कानुनी",
-    "Independence, disclaimer, who runs the desk": "स्वतन्त्रता, अस्वीकरण, डेस्क चलाउने को"
+    "Independence, disclaimer, who runs the desk": "स्वतन्त्रता, अस्वीकरण, डेस्क चलाउने को",
+    "Business": "व्यापार",
+    "World": "विश्व"
    },
    "hi": {
     "Home": "होम",
@@ -987,7 +998,16 @@
     "You have reached the end of the live river. The archive keeps everything older.": "ताज़ा धारा का अंत हो गया। उससे पुराने सभी लेख संग्रह में हैं।",
     "That is every news item we have run. The archive holds the rest.": "यही हमारे चलाए गए सभी समाचार हैं। बाकी संग्रह में हैं।",
     "That is every opinion we have run this month. The archive holds the rest.": "यही इस महीने हमारे प्रकाशित किए गए सभी विचार हैं। बाकी संग्रह में हैं।",
-    "Signed opinion columns on politics, economics, international affairs, society and sports, each with one photograph. The opinion editor marks the subject of every column.": "राजनीति, अर्थशास्त्र, अंतरराष्ट्रीय, समाज और खेल के हस्ताक्षरित विचार लेख, प्रत्येक में एक तस्वीर। लेख का विषय विचार संपादक चुनते हैं।"
+    "Signed opinion columns on politics, economics, international affairs, society and sports, each with one photograph. The opinion editor marks the subject of every column.": "राजनीति, अर्थशास्त्र, अंतरराष्ट्रीय, समाज और खेल के हस्ताक्षरित विचार लेख, प्रत्येक में एक तस्वीर। लेख का विषय विचार संपादक चुनते हैं।",
+    "Business": "व्यापार",
+    "World": "विश्व",
+    "Side column slot.": "साइड कॉलम स्लॉट।",
+    "Turn off alerts": "अलर्ट बंद करें",
+    "Turning on...": "चालू हो रहा है...",
+    "Alerts are off for this browser.": "इस ब्राउज़र के लिए अलर्ट बंद हैं।",
+    "The browser could not turn on alerts right now.": "ब्राउज़र अभी अलर्ट चालू नहीं कर सका।",
+    "Translating article...": "लेख का अनुवाद हो रहा है...",
+    "Machine translated for this language setting.": "इस भाषा सेटिंग के लिए स्वचालित अनुवाद।"
    },
    "zh": {
     ", Kathmandu, Nepal. Contact, corrections and complaints:": "，尼泊尔加德满都。联系方式、更正与投诉：",
@@ -1316,7 +1336,16 @@
     "You have reached the end of the live river. The archive keeps everything older.": "您已看到最新内容的末尾，更早的报道请见存档。",
     "That is every news item we have run. The archive holds the rest.": "这是我们发布的全部新闻，其余请见存档。",
     "That is every opinion we have run this month. The archive holds the rest.": "这是本月发布的全部评论文章，其余请见存档。",
-    "Signed opinion columns on politics, economics, international affairs, society and sports, each with one photograph. The opinion editor marks the subject of every column.": "关于政治、经济、国际事务、社会与体育的署名专栏文章，每篇配一张照片。文章主题由评论编辑标注。"
+    "Signed opinion columns on politics, economics, international affairs, society and sports, each with one photograph. The opinion editor marks the subject of every column.": "关于政治、经济、国际事务、社会与体育的署名专栏文章，每篇配一张照片。文章主题由评论编辑标注。",
+    "Business": "商业",
+    "World": "世界",
+    "Side column slot.": "侧边栏广告位。",
+    "Turn off alerts": "关闭通知",
+    "Turning on...": "正在开启...",
+    "Alerts are off for this browser.": "此浏览器已关闭通知。",
+    "The browser could not turn on alerts right now.": "浏览器暂时无法开启通知。",
+    "Translating article...": "正在翻译文章...",
+    "Machine translated for this language setting.": "已根据当前语言设置自动翻译。"
    },
    "es": {
     ", Kathmandu, Nepal. Contact, corrections and complaints:": ", Katmandú, Nepal. Contacto, correcciones y reclamaciones:",
@@ -1645,7 +1674,16 @@
     "You have reached the end of the live river. The archive keeps everything older.": "Has llegado al final de la actualidad. El archivo guarda todo lo anterior.",
     "That is every news item we have run. The archive holds the rest.": "Esas son todas las noticias que hemos publicado. El archivo guarda el resto.",
     "That is every opinion we have run this month. The archive holds the rest.": "Eso es toda la opinión que hemos publicado este mes. El archivo guarda el resto.",
-    "Signed opinion columns on politics, economics, international affairs, society and sports, each with one photograph. The opinion editor marks the subject of every column.": "Columnas de opinión firmadas sobre política, economía, asuntos internacionales, sociedad y deportes, cada una con una fotografía. El editor de opinión marca el tema de cada columna."
+    "Signed opinion columns on politics, economics, international affairs, society and sports, each with one photograph. The opinion editor marks the subject of every column.": "Columnas de opinión firmadas sobre política, economía, asuntos internacionales, sociedad y deportes, cada una con una fotografía. El editor de opinión marca el tema de cada columna.",
+    "Business": "Negocios",
+    "World": "Mundo",
+    "Side column slot.": "Espacio en la columna lateral.",
+    "Turn off alerts": "Desactivar alertas",
+    "Turning on...": "Activando...",
+    "Alerts are off for this browser.": "Alertas desactivadas en este navegador.",
+    "The browser could not turn on alerts right now.": "El navegador no pudo activar las alertas ahora.",
+    "Translating article...": "Traduciendo el artículo...",
+    "Machine translated for this language setting.": "Traducido automáticamente para este idioma."
    },
    "fr": {
     ", Kathmandu, Nepal. Contact, corrections and complaints:": ", Katmandou, Népal. Contact, corrections et réclamations :",
@@ -1974,7 +2012,16 @@
     "You have reached the end of the live river. The archive keeps everything older.": "Vous avez atteint la fin du fil en direct. Les archives gardent tout ce qui est plus ancien.",
     "That is every news item we have run. The archive holds the rest.": "Ce sont toutes les actualités que nous avons publiées. Les archives gardent le reste.",
     "That is every opinion we have run this month. The archive holds the rest.": "Ce sont tous les articles d’opinion publiés ce mois-ci. Les archives gardent le reste.",
-    "Signed opinion columns on politics, economics, international affairs, society and sports, each with one photograph. The opinion editor marks the subject of every column.": "Chroniques d’opinion signées sur la politique, l’économie, les affaires internationales, la société et le sport, chacune avec une photographie. Le rédacteur de l’opinion indique le sujet de chaque chronique."
+    "Signed opinion columns on politics, economics, international affairs, society and sports, each with one photograph. The opinion editor marks the subject of every column.": "Chroniques d’opinion signées sur la politique, l’économie, les affaires internationales, la société et le sport, chacune avec une photographie. Le rédacteur de l’opinion indique le sujet de chaque chronique.",
+    "Business": "Affaires",
+    "World": "Monde",
+    "Side column slot.": "Emplacement de colonne latérale.",
+    "Turn off alerts": "Désactiver les alertes",
+    "Turning on...": "Activation...",
+    "Alerts are off for this browser.": "Alertes désactivées pour ce navigateur.",
+    "The browser could not turn on alerts right now.": "Le navigateur n'a pas pu activer les alertes pour le moment.",
+    "Translating article...": "Traduction de l'article...",
+    "Machine translated for this language setting.": "Traduit automatiquement pour cette langue."
    }
   }
  },

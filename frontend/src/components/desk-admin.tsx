@@ -27,6 +27,8 @@ export interface DeskPiece {
   alt?: string;
   credit?: string;
   clickable?: boolean;
+  font_family?: string;
+  font_size?: string;
   title_ne?: string;
   dek_ne?: string;
   title_card?: string;

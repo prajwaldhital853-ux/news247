@@ -70,13 +70,6 @@ export default function SavedPage() {
       <div className="head">
         <p className="eyebrow" data-ne="खाता छैन, इमेल छैन, पासवर्ड छैन">No account, no email, no password</p>
         <h1 data-ne="पछि पढ्न सुरक्षित">Saved for later</h1>
-        <p className="sub">
-          <span data-ne="कुनै पनि लेखमा">On any piece, press</span>{' '}
-          <em data-ne="पछि पढ्न सुरक्षित">Save for later</em>{' '}
-          <span data-ne="थिच्नुहोस्, र त्यो यही ब्राउजर, यही यन्त्रमा रहन्छ। सर्वरतर्फ केही पठाइँदैन, त्यसैले ब्राउजर खाली गरे सूची पनि खाली हुन्छ।">and it keeps it here, in this browser, on this device. Nothing is sent to a server, so clearing the
-            browser clears the list.</span>{' '}
-          <span data-ne="सदस्यता केवल लेख सूचीका लागि मात्र हो।">Signing up exists only for the article letter.</span>
-        </p>
       </div>
 
       <div className="layout layout--2">

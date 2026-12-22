@@ -22,6 +22,8 @@ def ads(request):
                 'fine': slot.fine,
                 'ad_note': slot.ad_note,
                 'img': slot.img,
+                'url': slot.url,
+                'adsense_code': slot.adsense_code,
                 'alt_text': slot.alt_text,
             }
         cache.set('ads:public:v1', out, 30)

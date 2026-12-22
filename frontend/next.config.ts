@@ -27,6 +27,9 @@ const nextConfig: NextConfig = {
     return [
       { source: "/api/:path*", destination: `${API_ORIGIN}/api/:path*` },
       { source: "/media/:path*", destination: `${API_ORIGIN}/media/:path*` },
+      { source: "/robots.txt", destination: `${API_ORIGIN}/robots.txt` },
+      { source: "/sitemap.xml", destination: `${API_ORIGIN}/sitemap.xml` },
+      { source: "/sitemap-news.xml", destination: `${API_ORIGIN}/sitemap-news.xml` },
     ];
   },
 };

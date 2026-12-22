@@ -13,7 +13,6 @@ export default function NewsPage() {
       <div className="head">
         <p className="eyebrow" data-ne="समाचार डेस्क">The news desk</p>
         <h1 data-ne="समाचार">News</h1>
-        <p className="sub" data-ne="समाचार डेस्कका समाचार, खेल र अन्य उपविभागसहित।">Reported items from the news desk, with Sports and the sub-sections our news editors open.</p>
       </div>
 
       <div className="layout layout--2">

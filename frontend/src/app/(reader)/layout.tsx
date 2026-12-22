@@ -17,6 +17,9 @@ export const metadata: Metadata = {
     url: "https://www.news-24.today/",
     title: "News247. Opinion first, news beside it.",
   },
+  verification: process.env.GOOGLE_SITE_VERIFICATION
+    ? { google: process.env.GOOGLE_SITE_VERIFICATION }
+    : undefined,
   icons: {
     icon: [
       { url: "/icon.png", type: "image/png", sizes: "512x512" },
@@ -42,10 +45,17 @@ const prePaint = `(function () {
 })();`;
 
 export default function ReaderLayout({ children }: { children: React.ReactNode }) {
+  const gaId = process.env.NEXT_PUBLIC_GA_ID;
   return (
     <html lang="en" suppressHydrationWarning>
       <body>
         <script dangerouslySetInnerHTML={{ __html: prePaint }} />
+        {gaId && (
+          <>
+            <script async src={`https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(gaId)}`} />
+            <script dangerouslySetInnerHTML={{ __html: `window.dataLayer = window.dataLayer || []; function gtag(){dataLayer.push(arguments);} gtag('js', new Date()); gtag('config', ${JSON.stringify(gaId).replace(/</g, '\\u003c')});` }} />
+          </>
+        )}
         <EditionProvider>
           <a className="skip" href="#main" data-ne="कथाहरूसम्म जानुहोस्">Skip to the stories</a>
           <Masthead />

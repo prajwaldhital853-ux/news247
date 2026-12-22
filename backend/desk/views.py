@@ -307,7 +307,8 @@ def piece_create(request):
         return Response({'detail': 'Your role cannot file this kind of piece.'}, status=403)
     allowed = ['kind', 'slug', 'label', 'subject', 'section', 'tags', 'sponsored',
                'title', 'dek', 'title_card', 'title_ne', 'dek_ne', 'kicker', 'author',
-               'place', 'lang', 'mins', 'mins_locked', 'clickable', 'img', 'alt', 'credit', 'body',
+               'place', 'lang', 'mins', 'mins_locked', 'clickable', 'font_family', 'font_size',
+               'img', 'alt', 'credit', 'body',
                'rank', 'featured', 'trending', 'in_letter', 'ads_every', 'no_ads']
     # What leads the list is an editor's call: a filing seat cannot hand itself the mark (5).
     def holds(k):
@@ -392,7 +393,8 @@ def piece_edit(request, piece_id):
         return Response({'detail': f'{holder.actor} is editing this piece.'}, status=409)
     allowed = ['label', 'subject', 'section', 'tags', 'sponsored', 'title', 'dek',
                'title_card', 'title_ne', 'dek_ne', 'kicker', 'author', 'place', 'lang',
-               'mins', 'mins_locked', 'clickable', 'img', 'alt', 'credit', 'body', 'in_letter',
+               'mins', 'mins_locked', 'clickable', 'font_family', 'font_size',
+               'img', 'alt', 'credit', 'body', 'in_letter',
                'rank', 'featured', 'trending', 'ads_every', 'no_ads']
     # The same line as at filing: only a publishing seat moves the top-of-list marks (5).
     if not may_publish(role):
@@ -449,7 +451,9 @@ def piece_publish(request, piece_id):
     bust_home_cache()
     if action == 'publish' and not was_live:
         from letter.delivery import trigger_letters
+        from alerts.push import trigger_piece_push
         trigger_letters([piece.pk])
+        trigger_piece_push([piece.pk])
     return Response(piece_dict(piece))
 
 
@@ -493,7 +497,8 @@ def piece_revert(request, piece_id):
     snap = version.snapshot
     allowed = ['label', 'subject', 'section', 'tags', 'sponsored', 'title', 'dek',
                'title_card', 'title_ne', 'dek_ne', 'kicker', 'author', 'place', 'lang',
-               'mins', 'mins_locked', 'clickable', 'img', 'alt', 'credit', 'body', 'ads_every', 'no_ads',
+               'mins', 'mins_locked', 'clickable', 'font_family', 'font_size',
+               'img', 'alt', 'credit', 'body', 'ads_every', 'no_ads',
                'featured', 'trending']
     for k in allowed:
         if k in snap:
@@ -594,7 +599,9 @@ def piece_bulk(request):
     bust_home_cache()
     if newly_live:
         from letter.delivery import trigger_letters
+        from alerts.push import trigger_piece_push
         trigger_letters(newly_live)
+        trigger_piece_push(newly_live)
     return Response({'ok': done})
 
 
@@ -640,7 +647,9 @@ def piece_approve(request, piece_id):
         bust_home_cache()
         if not was_live:
             from letter.delivery import trigger_letters
+            from alerts.push import trigger_piece_push
             trigger_letters([piece.pk])
+            trigger_piece_push([piece.pk])
     return Response(piece_dict(piece))
 
 
@@ -731,7 +740,7 @@ def ads_desk(request):
             'slot': slot.slot, 'position': slot.position, 'state': slot.state,
             'brand': slot.brand, 'head': slot.head, 'sub': slot.sub, 'cta': slot.cta,
             'fine': slot.fine, 'ad_note': slot.ad_note, 'img': slot.img,
-            'alt_text': slot.alt_text, 'adsense_code': slot.adsense_code,
+            'url': slot.url, 'alt_text': slot.alt_text, 'adsense_code': slot.adsense_code,
         }
     return Response({'slots': out})
 
@@ -745,8 +754,12 @@ def ads_slot(request, slot_no):
     slot = AdSlot.objects.filter(slot=slot_no).first()
     if not slot:
         return Response({'detail': 'Not found.'}, status=404)
+    if 'state' in request.data and request.data['state'] not in ('banner', 'adsense', 'closed'):
+        return Response({'detail': 'State must be banner, adsense or closed.'}, status=400)
+    if 'position' in request.data and request.data['position'] not in dict(AdSlot.POSITION_CHOICES):
+        return Response({'detail': 'Unknown slot position.'}, status=400)
     for k in ['state', 'position', 'brand', 'head', 'sub', 'cta', 'fine', 'ad_note',
-              'img', 'alt_text', 'adsense_code']:
+              'img', 'url', 'alt_text', 'adsense_code']:
         if k in request.data:
             setattr(slot, k, request.data[k])
     slot.save()
@@ -794,9 +807,10 @@ def alerts_desk(request):
         return Response({'detail': 'Your role cannot open this desk.'}, status=403)
     setting = AlertSetting.objects.first() or AlertSetting.objects.create()
     if 'max_per_day' in request.data:
-        setting.max_per_day = int(request.data['max_per_day'])
+        setting.max_per_day = max(1, min(10, int(request.data['max_per_day'] or 3)))
     if 'kinds' in request.data:
-        setting.kinds = request.data['kinds']
+        kinds = [k for k in request.data['kinds'] if k in ('breaking', 'lead_opinion')]
+        setting.kinds = kinds
     setting.save()
     audit(request.user, 'alert_setting', f'{setting.max_per_day}/day {",".join(setting.kinds)}')
     return Response({'max_per_day': setting.max_per_day, 'kinds': setting.kinds})
@@ -804,15 +818,16 @@ def alerts_desk(request):
 
 def alert_dict(alert):
     return {'id': alert.pk, 'title': alert.title, 'body': alert.body, 'url': alert.url,
-            'kind': alert.kind, 'sent': alert.sent, 'actor': alert.actor,
-            'at': alert.created_at.isoformat()}
+            'kind': alert.kind, 'sent': alert.sent, 'sent_to': alert.sent_to,
+            'actor': alert.actor, 'at': alert.created_at.isoformat()}
 
 
 @api_view(['POST', 'DELETE'])
 @permission_classes([IsAuthenticated])
 def alerts_queue(request, alert_id=None):
-    """The desk writes the line and parks it; the transport that carries it to devices
-    reads the same rows, so a queued alert is never only a screenshot in the UI."""
+    """Send a push line from the desk to subscribed browsers."""
+    from alerts.push import dispatch_alert
+
     role = role_of(request.user)
     if role not in ('owner', 'opinion'):
         return Response({'detail': 'Your role cannot open this desk.'}, status=403)
@@ -826,13 +841,19 @@ def alerts_queue(request, alert_id=None):
     title = (request.data.get('title') or '').strip()
     if not title:
         return Response({'detail': 'An alert needs a title.'}, status=400)
+    kind = request.data.get('kind') or 'breaking'
+    if kind == 'opinion':
+        kind = 'lead_opinion'
+    if kind not in ('breaking', 'lead_opinion'):
+        kind = 'breaking'
     alert = QueuedAlert.objects.create(
         title=title[:200],
         body=(request.data.get('body') or '')[:400],
         url=(request.data.get('url') or '')[:300],
-        kind=request.data.get('kind') or 'breaking',
+        kind=kind,
         actor=request.user.get_username(),
     )
+    dispatch_alert(alert)
     audit(request.user, 'alert_queue', alert.title)
     return Response(alert_dict(alert), status=201)
 

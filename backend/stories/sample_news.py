@@ -198,6 +198,15 @@ SAMPLE_NEWS = [
 ]
 
 
+SUB_BY_SUBJECT = {
+    'Sports': 'Sports',
+    'Politics': 'Politics',
+    'Economics': 'Business',
+    'International': 'World',
+    'Society': 'Society',
+}
+
+
 def seed_sample_news():
     if Piece.objects.filter(kind=Piece.KIND_NEWS, deleted_at__isnull=True).exists():
         return 0
@@ -209,7 +218,7 @@ def seed_sample_news():
         fields.update(
             kind=Piece.KIND_NEWS,
             label=Piece.LABEL_NEWS,
-            section='Sports' if item['subject'] == 'Sports' else '',
+            section=SUB_BY_SUBJECT.get(item['subject'], ''),
             tags=[],
             sponsored=False,
             author='News247 Desk',

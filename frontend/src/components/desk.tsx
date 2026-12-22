@@ -258,7 +258,7 @@ const SUBJECTS = ['Politics', 'Economics', 'International', 'Society', 'Sports']
 /* The quick marks a desk puts above a headline, and the datelines it files from (1.1). */
 const KICKERS = ['Exclusive', 'Analysis', 'Developing', 'Fact Check', 'Explainer', 'Live', 'Interview'];
 const PLACES = ['Kathmandu', 'Pokhara', 'Lalitpur', 'Biratnagar', 'Bharatpur', 'Butwal', 'Hetauda', 'Dhangadhi', 'Janakpur', 'Nepalgunj'];
-const BASE_SUBS = ['Sports'];
+const BASE_SUBS = ['Sports', 'Politics', 'Business', 'World', 'Society'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /* "Place in the river" is the piece's rank, and rank is what the ordering reads: smaller
@@ -341,12 +341,19 @@ interface AdSlotState {
   live: boolean;
   fill: 'banner' | 'adsense' | 'off';
   code: string;
+  img: string;
+  alt: string;
+  url: string;
+  brand: string;
+  head: string;
+  sub: string;
+  cta: string;
 }
 
 const MOCK_ADS: AdSlotState[] = [
-  { n: 1, live: true, fill: 'banner', code: '' },
-  { n: 2, live: true, fill: 'adsense', code: '' },
-  { n: 3, live: false, fill: 'off', code: '' },
+  { n: 1, live: true, fill: 'banner', code: '', img: '', alt: '', url: '', brand: '', head: '', sub: '', cta: '' },
+  { n: 2, live: true, fill: 'adsense', code: '', img: '', alt: '', url: '', brand: '', head: '', sub: '', cta: '' },
+  { n: 3, live: false, fill: 'off', code: '', img: '', alt: '', url: '', brand: '', head: '', sub: '', cta: '' },
 ];
 
 /* ------------------------------------------------------------------ helpers */
@@ -428,19 +435,24 @@ function mapSeatRow(r: SeatApiRow, i: number): SeatRow {
 }
 
 function mapAdsSlots(slots: Record<string, AdsApiSlot>): AdSlotState[] {
-  const defaultLive: Record<number, boolean> = { 1: true, 2: true, 3: false };
-  const defaultFill: Record<number, AdSlotState['fill']> = { 1: 'banner', 2: 'adsense', 3: 'off' };
   return [1, 2, 3].map((n) => {
-    const s = slots[String(n)] || {};
-    const fill: AdSlotState['fill'] =
-      s.fill === 'banner' || s.fill === 'adsense' || s.fill === 'off'
-        ? s.fill
-        : typeof s.adsense === 'string' && s.adsense
-          ? 'adsense'
-          : defaultFill[n];
-    const live =
-      s.state === undefined ? defaultLive[n] : s.state === true || s.state === 'live' || s.state === 'on';
-    return { n, live, fill, code: s.code || s.adsense || '' };
+    const s = slots[String(n)];
+    if (!s) return { ...MOCK_ADS[n - 1] };
+    const state = typeof s.state === 'string' ? s.state : 'banner';
+    const fill: AdSlotState['fill'] = state === 'adsense' ? 'adsense' : state === 'closed' ? 'off' : 'banner';
+    return {
+      n,
+      live: state !== 'closed',
+      fill,
+      code: s.adsense_code || '',
+      img: s.img || '',
+      alt: s.alt_text || '',
+      url: s.url || '',
+      brand: s.brand || '',
+      head: s.head || '',
+      sub: s.sub || '',
+      cta: s.cta || '',
+    };
   });
 }
 
@@ -485,10 +497,14 @@ interface SeatApiRow {
 }
 interface AdsApiSlot {
   state?: string | boolean;
-  fill?: string;
-  code?: string;
-  adsense?: string;
-  banner?: string;
+  img?: string;
+  alt_text?: string;
+  url?: string;
+  brand?: string;
+  head?: string;
+  sub?: string;
+  cta?: string;
+  adsense_code?: string;
 }
 interface AdsApiData {
   slots?: Record<string, AdsApiSlot>;
@@ -546,6 +562,8 @@ interface ComposerState {
   paid: boolean;
   letter: boolean;
   clickable: boolean;
+  fontFamily: string;
+  fontSize: string;
   pair: PairHit | null;
   noAds: boolean;
   adsEvery: string;
@@ -627,6 +645,8 @@ export function Desk() {
     paid: false,
     letter: true,
     clickable: true,
+    fontFamily: '',
+    fontSize: '',
     pair: null,
     noAds: false,
     adsEvery: '3',
@@ -910,7 +930,7 @@ export function Desk() {
           const res = await deskApi('/api/desk/alerts/');
           if (!res.ok) throw new Error('alerts');
           const data: AlertsApiData = await res.json();
-          setPushWho((data.kinds || []).indexOf('opinion') !== -1 ? 'opinion' : 'breaking');
+          setPushWho((data.kinds || []).indexOf('lead_opinion') !== -1 ? 'opinion' : 'breaking');
           if (typeof data.max_per_day === 'number') setAlertsMax(data.max_per_day);
           setAlertsSrc('api');
         } catch {
@@ -1200,6 +1220,8 @@ export function Desk() {
       paid: !!p.sponsored,
       letter: p.in_letter !== false,
       clickable: p.clickable !== false,
+      fontFamily: p.font_family || '',
+      fontSize: p.font_size || '',
       pair: hit ? { id: hit.id, title: hit.title, lang: hit.lang } : null,
       noAds: !!p.no_ads,
       adsEvery: String(p.ads_every == null ? 3 : p.ads_every),
@@ -1272,6 +1294,8 @@ export function Desk() {
       sponsored: c.paid,
       in_letter: c.letter,
       clickable: c.clickable,
+      font_family: c.fontFamily,
+      font_size: c.fontSize,
       /* The cover the upload filed. Without it the picture lives only in this tab's
          preview and the piece goes out naked. */
       img: c.img,
@@ -1618,32 +1642,83 @@ export function Desk() {
 
   /* ----------------------------------------------------------------- ads */
 
-  const patchSlot = async (n: number, body: Record<string, unknown>) => {
-    if (auth !== 'in') return;
+  const patchSlot = async (n: number, body: Record<string, unknown>): Promise<boolean> => {
+    if (auth !== 'in') return false;
     try {
       const res = await deskApi(`/api/desk/ads/${n}/`, { method: 'PATCH', body: JSON.stringify(body) });
-      if (!res.ok) throw new Error('ads');
+      return res.ok;
     } catch {
-      /* The switch still demonstrates locally, as the prototype did. */
+      return false;
     }
   };
 
-  const switchSlot = (n: number, checked: boolean) => {
-    setAds((rows) => rows.map((s) => (s.n === n ? { ...s, live: checked } : s)));
-    toast(`Slot ${n} is ${checked ? 'live' : 'closed'} on every page.`);
-    void patchSlot(n, { state: checked ? 'live' : 'closed' });
+  const switchSlot = async (n: number, checked: boolean) => {
+    const prev = ads;
+    const cur = ads.find((s) => s.n === n);
+    const nextFill: AdSlotState['fill'] = checked && (!cur || cur.fill === 'off') ? 'banner' : cur ? cur.fill : 'banner';
+    setAds((rows) => rows.map((s) => (s.n === n ? { ...s, live: checked, fill: nextFill } : s)));
+    const state = !checked || nextFill === 'off' ? 'closed' : nextFill;
+    if (auth !== 'in') {
+      toast('Demo view only. Sign in to the desk to change live ad slots.');
+      return;
+    }
+    if (await patchSlot(n, { state, position: n === 1 ? 'under_lead' : n === 2 ? 'in_piece' : 'side' })) {
+      toast(`Slot ${n} is ${checked ? 'on' : 'closed'} on the reader pages now.`);
+    } else {
+      setAds(prev);
+      toast(`Slot ${n} could not be changed. Nothing was saved.`);
+    }
   };
 
-  const fillSlot = (n: number, fill: AdSlotState['fill']) => {
-    setAds((rows) => rows.map((s) => (s.n === n ? { ...s, fill } : s)));
-    void patchSlot(n, { fill });
+  const fillSlot = async (n: number, fill: AdSlotState['fill']) => {
+    const prev = ads;
+    const live = fill !== 'off';
+    setAds((rows) => rows.map((s) => (s.n === n ? { ...s, fill, live } : s)));
+    if (auth !== 'in') return;
+    const ok = await patchSlot(n, { state: fill === 'off' ? 'closed' : fill, position: n === 1 ? 'under_lead' : n === 2 ? 'in_piece' : 'side' });
+    if (ok) toast(fill === 'off' ? `Slot ${n} is closed.` : `Slot ${n} now runs ${fill === 'adsense' ? 'AdSense code' : 'your banner'}.`);
+    else {
+      setAds(prev);
+      toast('The fill could not be changed. Nothing was saved.');
+    }
+  };
+
+  const uploadBanner = async (n: number, file: File | undefined) => {
+    if (!file) return;
+    setAds((rows) => rows.map((s) => (s.n === n ? { ...s, alt: s.alt || file.name } : s)));
+    try {
+      const upFile = await deskUpload(file);
+      setAds((rows) => rows.map((s) => (s.n === n ? { ...s, img: upFile.url, fill: s.fill === 'off' ? 'banner' : s.fill } : s)));
+      toast('Banner picture uploaded. Press Save ad settings to publish it.');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'The banner picture could not be uploaded.');
+    }
   };
 
   const saveAds = async () => {
-    for (const s of ads) {
-      await patchSlot(s.n, { state: s.live ? 'live' : 'closed', fill: s.fill, code: s.code });
+    if (auth !== 'in') {
+      toast('Demo view only. Sign in to the desk to save ad settings.');
+      return;
     }
-    toast('Ad settings saved.');
+    let failed = 0;
+    for (const s of ads) {
+      const state = !s.live || s.fill === 'off' ? 'closed' : s.fill;
+      const ok = await patchSlot(s.n, {
+        state,
+        position: s.n === 1 ? 'under_lead' : s.n === 2 ? 'in_piece' : 'side',
+        adsense_code: s.code,
+        img: s.img,
+        url: s.url,
+        alt_text: s.alt,
+        brand: s.brand,
+        head: s.head,
+        sub: s.sub,
+        cta: s.cta,
+      });
+      if (!ok) failed += 1;
+    }
+    if (!failed) toast('Ad settings saved. The reader pages show these slots now.');
+    else toast(`${failed} ad slot${failed === 1 ? '' : 's'} could not be saved. Check the settings and press Save again.`);
   };
 
   /* -------------------------------------------------------------- alerts */
@@ -1665,12 +1740,12 @@ export function Desk() {
         body: JSON.stringify({ title: pushTitle, body: pushBody, url: pushLink, kind: pushWho }),
       });
       if (!queued.ok) throw new Error('queue');
+      const qd: { sent_to?: number } = await queued.json();
+      setAlertTick((n) => n + 1);
+      toast(`Alert sent to ${qd.sent_to || 0} subscribed browser${qd.sent_to === 1 ? '' : 's'}.`);
     } catch {
-      toast('The desk API refused that. No alert was queued.');
-      return;
+      toast('The desk API refused that. No alert was sent.');
     }
-    setAlertTick((n) => n + 1);
-    toast('Queued on the desk. The transport that carries it to a device reads the same list.');
   };
 
   /* -------------------------------------------------------------- render */
@@ -2054,6 +2129,33 @@ export function Desk() {
                       ? 'Editorial, opinion, commentary or a guest contribution. Carries a read count.'
                       : 'A desk written news item. No read count is shown to readers.'}
                   </p>
+                </div>
+
+                <div className="field">
+                  <span className="label">Piece font and size (optional)</span>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                    <select
+                      className="select"
+                      aria-label="Headline and body typeface"
+                      value={c.fontFamily}
+                      onChange={(e) => up('fontFamily', e.target.value)}
+                    >
+                      <option value="">Site default typeface</option>
+                      <option value="serif">Serif</option>
+                      <option value="sans">Sans-serif</option>
+                    </select>
+                    <select
+                      className="select"
+                      aria-label="Headline and body font size"
+                      value={c.fontSize}
+                      onChange={(e) => up('fontSize', e.target.value)}
+                    >
+                      <option value="">Default font size</option>
+                      <option value="small">Smaller type</option>
+                      <option value="large">Larger type</option>
+                    </select>
+                  </div>
+                  <p className="hint">Applies to this piece's headline and body text on its reading page.</p>
                 </div>
 
                 <div className="desk-flags">
@@ -3210,17 +3312,17 @@ export function Desk() {
                     type="checkbox"
                     data-adswitch={slot.n}
                     checked={slot.live}
-                    onChange={(e) => switchSlot(slot.n, e.target.checked)}
+                    onChange={(e) => void switchSlot(slot.n, e.target.checked)}
                   />
                   <strong>
-                    Slot {slot.n}. {slot.n === 1 ? 'Under the lead' : slot.n === 2 ? 'Inside the piece' : 'The column'}
+                    Slot {slot.n}. {slot.n === 1 ? 'Under the lead' : slot.n === 2 ? 'Inside the piece' : 'The side column'}
                   </strong>
                   <span className="hint">
                     {slot.n === 1
-                      ? 'Home page and every article'
+                      ? 'Home page band, above the story list'
                       : slot.n === 2
-                        ? 'After the argument has begun, never above the headline'
-                        : 'Desktop only. On a phone it drops below the river.'}
+                        ? 'Inside article bodies, at most twice per article, never above the headline'
+                        : 'The side column on every page. One side slot runs everywhere so no page passes three ads.'}
                   </span>
                 </div>
                 <div className="field">
@@ -3230,31 +3332,13 @@ export function Desk() {
                     data-slot
                     style={{ maxWidth: 240 }}
                     value={slot.fill}
-                    onChange={(e) => fillSlot(slot.n, e.target.value as AdSlotState['fill'])}
+                    onChange={(e) => void fillSlot(slot.n, e.target.value as AdSlotState['fill'])}
                   >
-                    {slot.n === 1 && (
-                      <>
-                        <option value="banner">Our own banner</option>
-                        <option value="adsense">AdSense code</option>
-                        <option value="off">Closed on this section</option>
-                      </>
-                    )}
-                    {slot.n === 2 && (
-                      <>
-                        <option value="adsense">AdSense code</option>
-                        <option value="banner">Our own banner</option>
-                        <option value="off">Closed on this section</option>
-                      </>
-                    )}
-                    {slot.n === 3 && (
-                      <>
-                        <option value="off">Nothing booked</option>
-                        <option value="banner">Our own banner</option>
-                        <option value="adsense">AdSense code</option>
-                      </>
-                    )}
+                    <option value="banner">Our own banner</option>
+                    <option value="adsense">AdSense code</option>
+                    <option value="off">Closed on this section</option>
                   </select>
-                  {slot.n === 3 && <p className="hint">An empty slot is closed, not shown. Nothing is booked here yet.</p>}
+                  <p className="hint">The switch and this choice change immediately; picture, link and code go live with Save ad settings.</p>
                 </div>
                 {slot.fill === 'adsense' && (
                   <div className="field slot-adsense">
@@ -3265,18 +3349,54 @@ export function Desk() {
                       value={slot.code}
                       onChange={(e) => setAds((rows) => rows.map((s) => (s.n === slot.n ? { ...s, code: e.target.value } : s)))}
                     />
+                    <p className="hint">Works once your AdSense account is approved and the publisher ID belongs to this domain.</p>
                   </div>
                 )}
                 {slot.fill === 'banner' && (
                   <div className="field slot-banner">
                     <label className="label">Banner image</label>
-                    <input className="input" type="file" accept="image/*" />
-                    {slot.n === 1 && (
-                      <p className="hint">
-                        Replacing the file replaces it on every page at once. Alt text is asked for so the slot still
-                        reads sensibly without colour.
-                      </p>
+                    {slot.img && (
+                      <div style={{ marginBottom: 8 }}>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={imgSrc(slot.img) || slot.img} alt={slot.alt || ''} style={{ maxWidth: 320, maxHeight: 180, display: 'block', border: '1px solid var(--line)' }} />
+                      </div>
                     )}
+                    <input className="input" type="file" accept="image/*" onChange={(e) => void uploadBanner(slot.n, e.target.files?.[0])} />
+                    <div style={{ display: 'grid', gap: 8, marginTop: 10 }}>
+                      <input
+                        className="input"
+                        placeholder="Alt text describing the picture"
+                        value={slot.alt}
+                        onChange={(e) => setAds((rows) => rows.map((s) => (s.n === slot.n ? { ...s, alt: e.target.value } : s)))}
+                      />
+                      <input
+                        className="input"
+                        placeholder="Click-through address, https://..."
+                        value={slot.url}
+                        onChange={(e) => setAds((rows) => rows.map((s) => (s.n === slot.n ? { ...s, url: e.target.value } : s)))}
+                      />
+                      <input
+                        className="input"
+                        placeholder="Advertiser or brand name (optional)"
+                        value={slot.brand}
+                        onChange={(e) => setAds((rows) => rows.map((s) => (s.n === slot.n ? { ...s, brand: e.target.value } : s)))}
+                      />
+                      <input
+                        className="input"
+                        placeholder="Short headline on the banner (optional)"
+                        value={slot.head}
+                        onChange={(e) => setAds((rows) => rows.map((s) => (s.n === slot.n ? { ...s, head: e.target.value } : s)))}
+                      />
+                      <input
+                        className="input"
+                        placeholder="Button label, e.g. Visit site (optional)"
+                        value={slot.cta}
+                        onChange={(e) => setAds((rows) => rows.map((s) => (s.n === slot.n ? { ...s, cta: e.target.value } : s)))}
+                      />
+                    </div>
+                    <p className="hint">
+                      An uploaded banner replaces the old picture on every page where this slot runs. A reader page shows at most three ads in total.
+                    </p>
                   </div>
                 )}
               </div>
@@ -3346,12 +3466,20 @@ export function Desk() {
                       <span className="hint">The full list. Use it once a day.</span>
                     </span>
                   </label>
-                  {alertsSrc === 'api' && (
-                    <p className="hint">
-                      The desk holds at most {alertsMax} alerts a day, and the send reads this list back from the
-                      server.
-                    </p>
-                  )}
+                  <div className="field" style={{ marginTop: 12 }}>
+                    <label className="label" htmlFor="alertsMaxInput">Most automatic alerts a day</label>
+                    <input
+                      className="input"
+                      id="alertsMaxInput"
+                      type="number"
+                      min={1}
+                      max={10}
+                      style={{ maxWidth: 120 }}
+                      value={alertsMax}
+                      onChange={(e) => setAlertsMax(Math.max(1, Math.min(10, Number(e.target.value) || 1)))}
+                    />
+                    <p className="hint">Applies to automatic alerts when a breaking piece or opinion goes live. A manual send always goes.</p>
+                  </div>
                 </div>
                 <div className="field">
                   <label className="label" htmlFor="pTitle">
@@ -3376,12 +3504,12 @@ export function Desk() {
                   <ConfirmButton
                     className="btn btn--accent"
                     id="sendPush"
-                    question="Queue this alert?"
-                    detail="It goes onto the bench for the queue, and it only reaches readers when the desk sends it."
-                    title="Queue the alert. Files the headline, the line and the address above for sending."
+                    question="Send this alert now?"
+                    detail="It goes straight to browsers subscribed to site alerts, and opens the address above."
+                    title="Send the alert to subscribed browsers now."
                     onConfirm={queueAlert}
                   >
-                    Queue the alert
+                    Send the alert
                   </ConfirmButton>
                 </div>
               </div>

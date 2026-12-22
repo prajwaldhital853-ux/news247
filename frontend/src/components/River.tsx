@@ -2,9 +2,9 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useEdition } from './Edition';
-import { AdCreative, Piece, RiverResponse, adsSlots, apiUrl } from '@/lib/config';
+import { Piece, RiverResponse, apiUrl } from '@/lib/config';
 import { HOME_TAGS } from '@/lib/i18n';
-import { Card, Feature, NativeAd } from './pieces';
+import { Card, Feature } from './pieces';
 import { subjectsIndex } from './Masthead';
 import { Pager } from './Pager';
 
@@ -71,7 +71,6 @@ export function River({
   const [lead, setLead] = useState<Piece | null>(null);
   const [items, setItems] = useState<Piece[]>([]);
   const [loading, setLoading] = useState(false);
-  const [native, setNative] = useState<AdCreative | null>(null);
   const [booted, setBooted] = useState(false);
   const bootedRef = useRef(false);
 
@@ -82,7 +81,6 @@ export function River({
       if (showSubs) setSubs(d.newsSubs || []);
       setDoors((d.doors || []).filter((x) => x.group !== 'sub').map((x) => [x.key, x.label, x.labelNe] as [string, string, string]));
     });
-    void adsSlots().then((slots) => { if (on) setNative(slots['4'] || null); });
     return () => { on = false; };
   }, [showSubs]);
 
@@ -157,7 +155,7 @@ export function River({
      The hero only sits on page 1, and its card is lifted out of the grid so the story
      never prints twice on the same page. */
   const isFirst = page === 1;
-  const showLiveLead = !loading && isFirst && lead !== null && (active !== 'all' || authoredLead !== undefined);
+  const showLiveLead = !loading && isFirst && lead !== null && (active !== 'all' || pool === 'opinion' || authoredLead !== undefined);
   const leadPending = isFirst && (loading || !booted);
   const cards = showLiveLead && lead ? items.filter((p) => p.slug !== lead.slug) : items;
   const atEnd = booted && !loading && total > 0 && (page * size >= total);
@@ -248,7 +246,6 @@ export function River({
           : cards.map((item, i) => (
               <React.Fragment key={item.slug}>
                 <Card item={item} />
-                {native && i + 1 === 4 && <NativeAd ad={native} />}
               </React.Fragment>
             ))}
       </div>

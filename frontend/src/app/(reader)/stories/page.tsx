@@ -13,7 +13,6 @@ export default function AllStoriesPage() {
       <div className="head">
         <p className="eyebrow" data-ne="समाचार धारा">The river</p>
         <h1 data-ne="सबै कथाहरू">All stories</h1>
-        <p className="sub" data-ne="समाचार र विचार लेख एकै धारमा, नयाँ पहिले। यस पृष्ठबाट केही पनि हटाइँदैन; पुरानो लेख संग्रहमा सर्छ।">News items and opinion pieces in one line, newest first. Nothing on this page is ever deleted. Older work moves to the archive.</p>
       </div>
 
       <div className="layout layout--2">

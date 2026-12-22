@@ -9,6 +9,7 @@ import { PlainCard } from './pieces';
 interface ShelvesPayload {
   opinionWeek?: Piece[];
   archiveShelf?: Piece[];
+  mostRead?: Piece[];
 }
 
 let shelvesRead: Promise<ShelvesPayload | null> | null = null;
@@ -24,43 +25,87 @@ function shelvesData(): Promise<ShelvesPayload | null> {
   return shelvesRead;
 }
 
+function AdSenseUnit({ code }: { code: string }) {
+  const boxRef = React.useRef<HTMLDivElement | null>(null);
+  const [html, setHtml] = useState('');
+
+  useEffect(() => {
+    const doc = new DOMParser().parseFromString(code, 'text/html');
+    const srcs: string[] = [];
+    doc.querySelectorAll('script[src]').forEach((s) => {
+      const src = s.getAttribute('src');
+      if (src) srcs.push(src);
+      s.remove();
+    });
+    doc.querySelectorAll('script').forEach((s) => s.remove());
+    setHtml(doc.body.innerHTML);
+    srcs.forEach((src) => {
+      if (document.querySelector(`script[src="${src}"]`)) return;
+      const el = document.createElement('script');
+      el.async = true;
+      el.src = src;
+      el.crossOrigin = 'anonymous';
+      document.head.appendChild(el);
+    });
+  }, [code]);
+
+  useEffect(() => {
+    if (!html || !boxRef.current) return;
+    if (!boxRef.current.querySelector('.adsbygoogle')) return;
+    try {
+      const w = window as unknown as { adsbygoogle?: unknown[] };
+      w.adsbygoogle = w.adsbygoogle || [];
+      w.adsbygoogle.push({});
+    } catch {}
+  }, [html]);
+
+  if (!html) return null;
+  return <div className="ad-adsense" ref={boxRef} dangerouslySetInnerHTML={{ __html: html }} />;
+}
+
+function BannerCreative({ ad, tall }: { ad: AdCreative; tall?: boolean }) {
+  const src = imgSrc(ad.img);
+  const inner = (
+    <div className={`creative ${tall ? 'ad-tall' : 'ad-band'}`}>
+      {src && (
+        <span className="ph">
+          <img src={src} alt={ad.alt_text || ad.brand} loading="lazy" decoding="async" onError={(e) => e.currentTarget.remove()} />
+        </span>
+      )}
+      <span className="bd">
+        {ad.brand && <span className="ad-brand"><b>{ad.brand.charAt(0)}</b> {ad.brand}</span>}
+        {ad.head && <span className="ad-head">{ad.head}</span>}
+        {ad.sub && <span className="ad-sub">{ad.sub}</span>}
+        {tall && ad.fine && <span className="fine">{ad.fine}</span>}
+        {ad.cta && <span className="ad-cta">{ad.cta}</span>}
+      </span>
+    </div>
+  );
+  return ad.url ? (
+    <a href={ad.url} target="_blank" rel="noopener sponsored" className="ad-link">{inner}</a>
+  ) : inner;
+}
+
 export function AdBand({ ad, slotLabel }: { ad: AdCreative | null; slotLabel: string }) {
   const { ui } = useEdition();
-  if (!ad) return null;
-  const src = imgSrc(ad.img);
+  if (!ad || ad.state === 'closed') return null;
+  const isAdsense = ad.state === 'adsense' && !!ad.adsense_code;
   return (
     <div className="adslot">
       <p className="adtag"><i>{ui('Ad')}</i> {slotLabel}</p>
-      <div className="creative ad-band">
-        <span className="ph">{src && <img src={src} alt={ad.alt_text} loading="lazy" decoding="async" onError={(e) => e.currentTarget.remove()} />}</span>
-        <span className="bd">
-          <span className="ad-brand"><b>{ad.brand.charAt(0)}</b> {ad.brand}</span>
-          <span className="ad-head">{ad.head}</span>
-          <span className="ad-sub">{ad.sub}</span>
-          <button className="ad-cta" type="button" data-ad={ad.ad_note}>{ad.cta}</button>
-        </span>
-      </div>
+      {isAdsense ? <AdSenseUnit code={ad.adsense_code!} /> : <BannerCreative ad={ad} />}
     </div>
   );
 }
 
 export function AdTall({ ad, slotLabel }: { ad: AdCreative | null; slotLabel: string }) {
   const { ui } = useEdition();
-  if (!ad) return null;
-  const src = imgSrc(ad.img);
+  if (!ad || ad.state === 'closed') return null;
+  const isAdsense = ad.state === 'adsense' && !!ad.adsense_code;
   return (
     <div className="adslot">
       <p className="adtag"><i>{ui('Ad')}</i> {slotLabel}</p>
-      <div className="creative ad-tall">
-        <span className="ph">{src && <img src={src} alt={ad.alt_text} loading="lazy" decoding="async" onError={(e) => e.currentTarget.remove()} />}</span>
-        <span className="bd">
-          <span className="ad-brand"><b>{ad.brand.charAt(0)}</b> {ad.brand}</span>
-          <span className="ad-head">{ad.head}</span>
-          <span className="ad-sub">{ad.sub}</span>
-          {ad.fine && <span className="fine">{ad.fine}</span>}
-          <button className="ad-cta" type="button" data-ad={ad.ad_note}>{ad.cta}</button>
-        </span>
-      </div>
+      {isAdsense ? <AdSenseUnit code={ad.adsense_code!} /> : <BannerCreative ad={ad} tall />}
     </div>
   );
 }
@@ -79,11 +124,11 @@ export function AdSlot1() {
 export function MostReadAside() {
   const { ui } = useEdition();
   const [mostRead, setMostRead] = useState<Piece[]>([]);
-  const [slot2, setSlot2] = useState<AdCreative | null>(null);
+  const [sideAd, setSideAd] = useState<AdCreative | null>(null);
   useEffect(() => {
     let on = true;
-    void shelvesData().then((d) => { if (on && d) setMostRead(d.opinionWeek || []); });
-    void adsSlots().then((slots) => { if (on) setSlot2(slots['2'] || null); });
+    void shelvesData().then((d) => { if (on && d) setMostRead((d.mostRead || d.opinionWeek || []).slice(0, 10)); });
+    void adsSlots().then((slots) => { if (on) setSideAd(slots['3'] || null); });
     return () => { on = false; };
   }, []);
   return (
@@ -94,17 +139,17 @@ export function MostReadAside() {
           {mostRead.map((item) => <PlainCard key={item.slug} item={item} />)}
         </ul>
       </div>
-      <AdTall ad={slot2} slotLabel={ui('Slot 2.')} />
+      <AdTall ad={sideAd} slotLabel={ui('Side column slot.')} />
     </aside>
   );
 }
 
 export function OpinionsAside() {
   const { ui } = useEdition();
-  const [slot5, setSlot5] = useState<AdCreative | null>(null);
+  const [sideAd, setSideAd] = useState<AdCreative | null>(null);
   useEffect(() => {
     let on = true;
-    void adsSlots().then((slots) => { if (on) setSlot5(slots['5'] || null); });
+    void adsSlots().then((slots) => { if (on) setSideAd(slots['3'] || null); });
     return () => { on = false; };
   }, []);
   return (
@@ -120,7 +165,7 @@ export function OpinionsAside() {
         <h4>{ui('The article letter')}</h4>
         <p>{ui('Every opinion piece we publish, once in your inbox. Free, no account needed beyond an email.')}</p>
       </div>
-      <AdTall ad={slot5} slotLabel={ui('Slot 2.')} />
+      <AdTall ad={sideAd} slotLabel={ui('Side column slot.')} />
     </aside>
   );
 }
@@ -146,18 +191,67 @@ export function Aside({ archiveHref = '/archive' }: { archiveHref?: string }) {
   /* The whole column is the desk's call (10.1): closed, the river takes the page. */
   if (cfg && !cfg.bands.aside) return null;
 
-  const alertClick = () => {
-    if (typeof window === 'undefined' || !('Notification' in window)) {
+  const [pushOn, setPushOn] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('serviceWorker' in navigator) || !('PushManager' in window)) return;
+    navigator.serviceWorker.getRegistration('/sw.js').then((reg) => reg && reg.pushManager.getSubscription())
+      .then((sub) => setPushOn(!!sub)).catch(() => {});
+  }, []);
+
+  const urlB64ToUint8 = (base64String: string) => {
+    const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const raw = window.atob(base64);
+    return Uint8Array.from(Array.from(raw).map((ch) => ch.charCodeAt(0)));
+  };
+
+  const alertClick = async () => {
+    if (typeof window === 'undefined' || !('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) {
       toast(ui('This browser cannot receive site alerts. On an iPhone, add News247 to the Home Screen first.'));
       return;
     }
-    Notification.requestPermission().then((state) => {
-      toast(state === 'granted'
-        ? ui('Alerts are on. Breaking pieces and the day\'s opinion will reach this device.')
-        : ui('You said no. You can turn alerts on again from your browser settings.'));
-    }).catch(() => {
-      toast(ui('The browser refused the request.'));
-    });
+    setPushBusy(true);
+    try {
+      const reg = await navigator.serviceWorker.register('/sw.js');
+      const existing = await reg.pushManager.getSubscription();
+      if (pushOn && existing) {
+        await fetch('/api/alerts/subscribe/', {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ endpoint: existing.endpoint }),
+        });
+        await existing.unsubscribe();
+        setPushOn(false);
+        toast(ui('Alerts are off for this browser.'));
+        return;
+      }
+      const state = await Notification.requestPermission();
+      if (state !== 'granted') {
+        toast(ui('You said no. You can turn alerts on again from your browser settings.'));
+        return;
+      }
+      const kr = await fetch('/api/alerts/vapid-key/');
+      const kd = await kr.json();
+      if (!kr.ok || !kd.publicKey) throw new Error('No key');
+      const sub = existing || await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlB64ToUint8(kd.publicKey) as BufferSource,
+      });
+      const json = sub.toJSON();
+      const res = await fetch('/api/alerts/subscribe/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ endpoint: sub.endpoint, keys: json.keys || {} }),
+      });
+      if (!res.ok) throw new Error('Save failed');
+      setPushOn(true);
+      toast(ui('Alerts are on. Breaking pieces and the day\'s opinion will reach this device.'));
+    } catch {
+      toast(ui('The browser could not turn on alerts right now.'));
+    } finally {
+      setPushBusy(false);
+    }
   };
 
   return (
@@ -183,8 +277,8 @@ export function Aside({ archiveHref = '/archive' }: { archiveHref?: string }) {
         <h4>{ui('Breaking alerts')}</h4>
         <p>{ui('We send an alert only for breaking news and for the day\'s lead opinion. Nothing else.')}</p>
         <p style={{ marginTop: '10px' }}>
-          <button className="btn btn--accent btn--sm" id="alertBtn" type="button" onClick={alertClick}>
-            {ui('Turn on alerts')}
+          <button className="btn btn--accent btn--sm" id="alertBtn" type="button" disabled={pushBusy} onClick={alertClick}>
+            {ui(pushOn ? 'Turn off alerts' : pushBusy ? 'Turning on...' : 'Turn on alerts')}
           </button>
         </p>
         <p className="hint" style={{ marginTop: '8px' }}>
@@ -192,7 +286,7 @@ export function Aside({ archiveHref = '/archive' }: { archiveHref?: string }) {
         </p>
       </div>
 
-      <AdTall ad={slot3} slotLabel={ui('Slot 3.')} />
+      <AdTall ad={slot3} slotLabel={ui('Side column slot.')} />
     </aside>
   );
 }

@@ -11,20 +11,22 @@ class AlertSetting(models.Model):
 
     max_per_day = models.PositiveSmallIntegerField(default=3)
     kinds = models.JSONField(default=default_kinds)
+    vapid_public = models.CharField(max_length=200, blank=True, default='')
+    vapid_private = models.TextField(blank=True, default='')
 
     def __str__(self):
         return f'Alerts: {self.max_per_day}/day, {", ".join(self.kinds)}'
 
 
 class QueuedAlert(models.Model):
-    """An alert the desk has written and parked (7.6). The row is the record that it
-    was queued; the transport that pushes it to devices reads the same queue."""
+    """An alert the desk has written and sent (7.6)."""
 
     title = models.CharField(max_length=200)
     body = models.CharField(max_length=400, blank=True)
     url = models.CharField(max_length=300, blank=True)
     kind = models.CharField(max_length=20, default='breaking')
     sent = models.BooleanField(default=False)
+    sent_to = models.PositiveIntegerField(default=0)
     actor = models.CharField(max_length=80, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -33,3 +35,19 @@ class QueuedAlert(models.Model):
 
     def __str__(self):
         return f'{self.kind}: {self.title}'
+
+
+class PushSubscription(models.Model):
+    endpoint = models.URLField(max_length=600, unique=True)
+    p256dh = models.CharField(max_length=250)
+    auth = models.CharField(max_length=120)
+    kinds = models.JSONField(default=default_kinds)
+    active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return self.endpoint[:80]

@@ -136,7 +136,7 @@ p { margin: 0; }
   .links {
     display: flex; gap: 0; background: var(--paper);
     border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
-    position: sticky; top: var(--bar); z-index: 30; overflow-x: auto; scrollbar-width: none;
+    position: relative; z-index: 30; overflow-x: auto; scrollbar-width: none;
   }
   .links::-webkit-scrollbar { display: none; }
   .links a {
@@ -333,8 +333,8 @@ p { margin: 0; }
    rail whose own content has ended is what made it jump back up the page (10). */
 @media (min-width: 1080px) {
   .aside {
-    position: sticky; align-self: start; top: calc(var(--bar) + 54px);
-    max-height: calc(100vh - var(--bar) - 76px);
+    position: sticky; align-self: start; top: 142px;
+    max-height: calc(100vh - 162px);
     overflow-y: auto; scrollbar-width: none;
   }
   .aside::-webkit-scrollbar { display: none; }
@@ -498,6 +498,14 @@ p { margin: 0; }
 .toolbar-gap { width: 1px; height: 18px; background: var(--line); }
 
 .prose { font-family: var(--serif); font-size: 18px; line-height: 1.7; }
+.read.font-serif h1, .read.font-serif .prose { font-family: var(--serif); }
+.read.font-sans h1, .read.font-sans .prose { font-family: var(--sans); }
+.read.font-small h1 { font-size: clamp(23px, 5vw, 33px); }
+.read.font-large h1 { font-size: clamp(30px, 7vw, 48px); }
+.read.font-small .prose { font-size: 16px; }
+.read.font-large .prose { font-size: 20px; }
+.ad-link { display: block; text-decoration: none; color: inherit; }
+.ad-adsense { background: transparent; border: 0; overflow: hidden; }
 .prose p { margin: 0 0 18px; }
 .prose p:first-of-type::first-letter { font-size: 3.1em; float: left; line-height: .82; padding: 4px 8px 0 0; font-weight: 600; }
 /* The dateline opens the lead paragraph in bold caps (1.1). It carries the emphasis
@@ -952,7 +960,7 @@ button[disabled] { cursor: progress; opacity: .72; }
 /* ------------------------------------------------------------------ pinned sidebar */
 
 @media (min-width: 1080px) {
-  .aside { position: sticky; align-self: start; top: calc(var(--bar) + 54px); }
+  .aside { position: sticky; align-self: start; top: 142px; }
   .aside .panel + .adslot { margin-top: 22px; }
 }
 

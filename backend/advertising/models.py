@@ -27,7 +27,8 @@ class AdSlot(models.Model):
     cta = models.CharField(max_length=60, blank=True)
     fine = models.CharField(max_length=200, blank=True)
     ad_note = models.CharField(max_length=300, blank=True)
-    img = models.CharField(max_length=40, blank=True)
+    img = models.CharField(max_length=300, blank=True)
+    url = models.CharField(max_length=300, blank=True, default='')
     adsense_code = models.TextField(blank=True)
     alt_text = models.CharField(max_length=200, blank=True)
 

@@ -176,15 +176,56 @@ function LetterLine() {
   );
 }
 
+interface AutoText { title: string; dek: string; body: string; lang: string; machine: boolean }
+
+const autoTextCache = new Map<string, AutoText>();
+
 export function ReadPage({ piece }: { piece: PieceDetail }) {
   const { ui, lang, locDate, locNum, fmtViews, toast, setPairLinks } = useEdition();
   const isNews = piece.kind === 'news';
   const src = imgSrc(piece.img);
-  const paras = bodyParas(piece.body);
+  const langAttr = lang === 'en' ? undefined : lang;
+
+  const sourceLang = (piece.lang || 'en') as string;
+  const [autoText, setAutoText] = useState<AutoText | null>(null);
+  const [trBusy, setTrBusy] = useState(false);
+  useEffect(() => {
+    if (lang === 'en' || lang === sourceLang || (lang === 'ne' && piece.title_ne)) {
+      setAutoText(null);
+      setTrBusy(false);
+      return;
+    }
+    const key = `${piece.slug}:${lang}`;
+    const hit = autoTextCache.get(key);
+    if (hit) { setAutoText(hit); setTrBusy(false); return; }
+    let on = true;
+    setTrBusy(true);
+    fetch(apiUrl(`/api/pieces/${encodeURIComponent(piece.slug)}/translate/?lang=${encodeURIComponent(lang)}`))
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!on) return;
+        if (d && d.title && (d.translated || d.human)) {
+          const row: AutoText = { title: d.title, dek: d.dek || '', body: d.body || '', lang, machine: !!d.translated && !d.human };
+          autoTextCache.set(key, row);
+          setAutoText(row);
+        } else {
+          setAutoText(null);
+        }
+        setTrBusy(false);
+      })
+      .catch(() => { if (on) { setAutoText(null); setTrBusy(false); } });
+    return () => { on = false; };
+  }, [lang, piece.slug, piece.lang, piece.title_ne, sourceLang]);
+
+  const activeTr = autoText && autoText.lang === lang ? autoText : null;
+  const viewBody = activeTr ? activeTr.body : piece.body;
+  const viewTitle = activeTr ? activeTr.title : piece.title;
+  const viewDek = activeTr ? activeTr.dek : piece.dek;
+  const textLang = activeTr ? activeTr.lang : undefined;
+  const paras = bodyParas(viewBody);
   /* A body filed with the desk editor carries real markup; anything older is one
      plain text and keeps the blank-line paragraph split it was always read with. */
-  const rich = /<[a-z][a-z0-9]*[\s/>]/i.test(piece.body || '');
-  const langAttr = lang === 'en' ? undefined : lang;
+  const rich = /<[a-z][a-z0-9]*[\s/>]/i.test(viewBody || '');
 
   /* The other edition of this piece is its own story, so the language picker opens it
      instead of leaving the reader on a text filed in another tongue (1.1). */
@@ -198,8 +239,8 @@ export function ReadPage({ piece }: { piece: PieceDetail }) {
   }, [piece.slug, setPairLinks]);
 
   /* The dateline rides at the head of the lead paragraph, as the desk filed it (1.1). */
-  const dateline = piece.place ? `${piece.place.toUpperCase()} — ` : '';
-  const bodyHtml = lazyImgs(piece.body);
+  const dateline = piece.place && !activeTr ? `${piece.place.toUpperCase()} — ` : '';
+  const bodyHtml = lazyImgs(viewBody);
   const richBody = dateline
     ? bodyHtml.replace(/<p(\s[^>]*)?>/, (m) => `${m}<span class="dateline">${dateline}</span>`)
     : bodyHtml;
@@ -216,6 +257,10 @@ export function ReadPage({ piece }: { piece: PieceDetail }) {
     if (net === 'native') {
       if (navigator.share) { navigator.share({ title: text, url }).catch(() => {}); }
       else { toast(ui('Your browser has no share sheet. Copy the link instead.')); }
+      return;
+    }
+    if (net === 'email') {
+      window.location.href = 'mailto:?subject=' + encodeURIComponent(text) + '&body=' + encodeURIComponent(text + '\n\n' + url);
       return;
     }
     const target = net === 'x'
@@ -297,9 +342,14 @@ export function ReadPage({ piece }: { piece: PieceDetail }) {
   const adRuns = every ? runsOf(splitBlocks(richBody), every) : [richBody];
   const paraRuns = every ? chunkList(paras, every) : [paras];
 
+  const fontCls = [
+    piece.font_family === 'serif' ? 'font-serif' : piece.font_family === 'sans' ? 'font-sans' : '',
+    piece.font_size === 'small' ? 'font-small' : piece.font_size === 'large' ? 'font-large' : '',
+  ].filter(Boolean).join(' ');
+
   return (
     <div className="layout layout--2">
-      <section className="read">
+      <section className={fontCls ? `read ${fontCls}` : 'read'}>
       <p className="kicker-row">
         {!isNews && OPINION_SUBJECT_TAGS[piece.subject] ? (
           <a className="kicker" href={'/opinions?tag=' + encodeURIComponent('cat:' + piece.subject)}>
@@ -323,9 +373,9 @@ export function ReadPage({ piece }: { piece: PieceDetail }) {
         ))}
       </p>
 
-      {/* The desk files a piece in two languages, so the pair only has two halves. Any other edition
-          reads the half it was written in until the translation service carries the text across. */}
-      {piece.title_ne ? (
+      {activeTr ? (
+        <h1 lang={textLang} data-lang={textLang}>{viewTitle}</h1>
+      ) : piece.title_ne ? (
         <div data-pair>
           <h1 data-lang="en">{piece.title}</h1>
           <h1 data-lang="ne" lang="ne" hidden>{piece.title_ne}</h1>
@@ -334,7 +384,9 @@ export function ReadPage({ piece }: { piece: PieceDetail }) {
         <h1>{piece.title}</h1>
       )}
 
-      {piece.dek_ne ? (
+      {activeTr ? (
+        viewDek ? <p className="dek" lang={textLang} data-lang={textLang}>{viewDek}</p> : null
+      ) : piece.dek_ne ? (
         <div data-pair>
           <p className="dek" data-lang="en">{piece.dek}</p>
           <p className="dek" data-lang="ne" lang="ne" hidden>{piece.dek_ne}</p>
@@ -343,11 +395,16 @@ export function ReadPage({ piece }: { piece: PieceDetail }) {
         piece.dek ? <p className="dek">{piece.dek}</p> : null
       )}
 
+      {(trBusy || (activeTr && activeTr.machine)) && (
+        <p className="mt-note hint">{trBusy ? ui('Translating article...') : ui('Machine translated for this language setting.')}</p>
+      )}
+
       <div className="toolbar">
         <span className="toolbar-k" data-ne="साझा">Share</span>
         <button className="share-btn" data-share="fb" type="button" onClick={() => share('fb')}>Facebook</button>
         <button className="share-btn" data-share="x" type="button" onClick={() => share('x')}>X</button>
         <button className="share-btn" data-share="wa" type="button" onClick={() => share('wa')}>WhatsApp</button>
+        <button className="share-btn" data-share="email" type="button" onClick={() => share('email')}>{ui('Email')}</button>
         <button className="share-btn" data-share="copy" type="button" data-ne="लिंक प्रतिलिपि" onClick={() => share('copy')}>Copy link</button>
         <button className="share-btn" data-share="native" type="button" data-ne="अरू" onClick={() => share('native')}>More</button>
         <span className="toolbar-gap"></span>
@@ -392,20 +449,20 @@ export function ReadPage({ piece }: { piece: PieceDetail }) {
 
       {rich ? (
         adRuns.length > 1 ? (
-          <div className="prose">
+          <div className="prose" lang={textLang} data-lang={textLang}>
             {adRuns.map((run, i) => (
               <React.Fragment key={i}>
                 <div dangerouslySetInnerHTML={{ __html: run }} />
-                {i < adRuns.length - 1 && <AdBand ad={inAd} slotLabel={ui('In-piece slot.')} />}
+                {i < adRuns.length - 1 && i < 2 && <AdBand ad={inAd} slotLabel={ui('In-piece slot.')} />}
               </React.Fragment>
             ))}
           </div>
         ) : (
-          <div className="prose" dangerouslySetInnerHTML={{ __html: richBody }} />
+          <div className="prose" lang={textLang} data-lang={textLang} dangerouslySetInnerHTML={{ __html: richBody }} />
         )
       ) : (
         paras.length > 0 && (
-          <div className="prose">
+          <div className="prose" lang={textLang} data-lang={textLang}>
             {paraRuns.map((run, i) => (
               <React.Fragment key={i}>
                 {run.map((p, j) => (
@@ -414,7 +471,7 @@ export function ReadPage({ piece }: { piece: PieceDetail }) {
                     {p}
                   </p>
                 ))}
-                {i < paraRuns.length - 1 && <AdBand ad={inAd} slotLabel={ui('In-piece slot.')} />}
+                {i < paraRuns.length - 1 && i < 2 && <AdBand ad={inAd} slotLabel={ui('In-piece slot.')} />}
               </React.Fragment>
             ))}
           </div>
