@@ -313,11 +313,11 @@ export default function DeskSignIn() {
             )}
             {(error || checkError) && <p className="dlogin-err">{error || checkError}</p>}
             {note && <p className="dlogin-ok">{note}</p>}
-            <button className="btn" type="submit" disabled={busy || !identifier || !pass}>
+            <button title="Checks your email and password, then asks for the code or a new password." className="btn" type="submit" disabled={busy || !identifier || !pass}>
               {busy ? 'Checking…' : 'Continue'}
             </button>
             <div className="dlogin-links">
-              <button
+              <button title="Opens the steps that mail a reset code to the address on your seat."
                 type="button"
                 className="link"
                 onClick={() => { setNote(null); setRecoverError(null); setRecovering('ask'); }}
@@ -375,7 +375,7 @@ export default function DeskSignIn() {
               />
             </div>
             {error && <p className="dlogin-err">{error}</p>}
-            <button
+            <button title="Saves the new password for this seat, then asks for the authenticator code."
               className="btn"
               type="submit"
               disabled={busy || fresh.length < 10 || repeat !== fresh}
@@ -406,7 +406,7 @@ export default function DeskSignIn() {
               <div className="qr-manual">
                 <span>Or type this key in by hand</span>
                 <code>{enrolment.secret}</code>
-                <button type="button" className="link" onClick={() => copy('secret', enrolment.secret)}>
+                <button title="Copies the setup key to the clipboard for typing into the app by hand." type="button" className="link" onClick={() => copy('secret', enrolment.secret)}>
                   {copied === 'secret' ? 'Copied' : 'Copy key'}
                 </button>
                 <dl>
@@ -430,7 +430,7 @@ export default function DeskSignIn() {
               />
             </div>
             {error && <p className="dlogin-err">{error}</p>}
-            <button className="btn" type="submit" disabled={busy || code.trim().length < 6}>
+            <button title="Checks the code from your app and shows the recovery codes when it is right." className="btn" type="submit" disabled={busy || code.trim().length < 6}>
               {busy ? 'Checking…' : 'Finish setup'}
             </button>
             <p className="dlogin-note">
@@ -467,14 +467,18 @@ export default function DeskSignIn() {
               </p>
             )}
             {error && <p className="dlogin-err">{error}</p>}
-            <button className="btn" type="submit" disabled={busy || code.trim().length < 6}>
+            <button title="Checks the code and opens the desk when it is right." className="btn" type="submit" disabled={busy || code.trim().length < 6}>
               {busy ? 'Checking…' : 'Sign in'}
             </button>
             <div className="dlogin-links">
-              <button type="button" className="link" onClick={() => setUseRecovery(!useRecovery)}>
+              <button title={useRecovery ? 'Switches the box back to the six-digit code from your app.' : 'Switches the box to take a one-time recovery code instead.'}
+                type="button"
+                className="link"
+                onClick={() => setUseRecovery(!useRecovery)}
+              >
                 {useRecovery ? 'Use the app code' : 'Lost my phone, use a recovery code'}
               </button>
-              <button
+              <button title="Goes back to the email and password boxes so another account can sign in."
                 type="button"
                 className="link"
                 onClick={() => { setRestart(true); setCode(''); }}
@@ -517,11 +521,11 @@ export default function DeskSignIn() {
               />
             )}
             {recoverError && <p className="dlogin-err">{recoverError}</p>}
-            <button className="btn" type="submit" disabled={recoverBusy || !identifier.trim()}>
+            <button title="Sends a six-digit code to the email address on your seat." className="btn" type="submit" disabled={recoverBusy || !identifier.trim()}>
               {recoverBusy ? 'Sending…' : 'Send me a code'}
             </button>
             <div className="dlogin-links">
-              <button type="button" className="link" onClick={leaveRecovery}>Back to sign-in</button>
+              <button title="Closes the recovery steps and goes back to sign-in." type="button" className="link" onClick={leaveRecovery}>Back to sign-in</button>
               <span className="dlogin-dim">Three codes an hour, five minutes each.</span>
             </div>
             <p className="dlogin-note">
@@ -580,7 +584,7 @@ export default function DeskSignIn() {
               />
             </label>
             {recoverError && <p className="dlogin-err">{recoverError}</p>}
-            <button
+            <button title="Sets the new password, closes every signed-in session, and goes back to sign-in."
               className="btn"
               type="submit"
               disabled={recoverBusy || gone || code.trim().length < 6 || fresh.length < 10 || repeat !== fresh}
@@ -588,16 +592,15 @@ export default function DeskSignIn() {
               {recoverBusy ? 'Saving…' : 'Set my password'}
             </button>
             <div className="dlogin-links">
-              <button
+              <button title={waiting ? 'The wait is counted on the server' : 'Burn this code and mail a new one'}
                 type="button"
                 className="link"
                 disabled={recoverBusy || waiting}
                 onClick={resendCode}
-                title={waiting ? 'The wait is counted on the server' : 'Burn this code and mail a new one'}
               >
                 {waiting ? `Send another in ${countdown(resendAt! - now)}` : 'Send another code'}
               </button>
-              <button type="button" className="link" onClick={leaveRecovery}>Back to sign-in</button>
+              <button title="Closes the recovery steps and goes back to sign-in." type="button" className="link" onClick={leaveRecovery}>Back to sign-in</button>
             </div>
             <p className="dlogin-note">
               Five wrong codes burn the letter. The password cannot be one this seat has
@@ -620,14 +623,14 @@ export default function DeskSignIn() {
               ))}
             </div>
             <div className="dlogin-codes-actions">
-              <button
+              <button title="Copies all ten recovery codes to the clipboard, one per line."
                 type="button"
                 className="link"
                 onClick={() => copy('codes', newCodes.join('\n'))}
               >
                 {copied === 'codes' ? 'Copied all ten' : 'Copy all ten'}
               </button>
-              <button type="button" className="btn" onClick={() => forgetCodes()}>
+              <button title="Closes this screen and clears the codes from the page, nothing will show them again." type="button" className="btn" onClick={() => forgetCodes()}>
                 I have saved them
               </button>
             </div>

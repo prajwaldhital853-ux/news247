@@ -118,7 +118,12 @@ export function AuditPane({ seated }: { seated: boolean }) {
     <>
       <div className="audit-head">
         <h2>Audit log</h2>
-        <button type="button" className={`btn btn--ghost btn--sm${busy ? ' is-spin' : ''}`} onClick={() => load()}>
+        <button
+          type="button"
+          className={`btn btn--ghost btn--sm${busy ? ' is-spin' : ''}`}
+          title="Refresh. Asks the log again for the newest rows. Nothing on this screen writes."
+          onClick={() => load()}
+        >
           {busy ? 'Reloading' : 'Refresh'}
         </button>
       </div>
@@ -134,6 +139,7 @@ export function AuditPane({ seated }: { seated: boolean }) {
             type="button"
             className={`tag${chip.id === family ? ' is-on' : ''}`}
             aria-pressed={chip.id === family}
+            title={`Shows only the ${chip.label.toLowerCase()} this desk has logged. Click it again to take the filter off.`}
             onClick={() => setFamily(chip.id)}
           >
             {chip.label}
@@ -286,7 +292,13 @@ export function AuditPane({ seated }: { seated: boolean }) {
 
           {!!cursor && (
             <p className="audit-more">
-              <button type="button" className="btn btn--ghost" onClick={() => older()} disabled={busy}>
+              <button
+                type="button"
+                className="btn btn--ghost"
+                title="Go further back. Reads the next page of older rows from the log."
+                onClick={() => older()}
+                disabled={busy}
+              >
                 {busy ? 'Loading' : 'Go further back'}
               </button>
             </p>

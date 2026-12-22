@@ -35,10 +35,9 @@ function Cmd({ label, title, onRun, active, children }: {
   label: string; title: string; onRun: () => void; active?: boolean; children?: React.ReactNode;
 }) {
   return (
-    <button
+    <button title={title}
       type="button"
       className={`rtb-b${active ? ' is-on' : ''}`}
-      title={title}
       aria-label={title}
       aria-pressed={active ? 'true' : 'false'}
       /* mousedown, not click: the selection must never leave the field mid-format */
@@ -174,10 +173,10 @@ export function RichEditor({ html, onHtml }: Props) {
   return (
     <div className="rt">
       <div className="rtb" role="toolbar" aria-label="Text formatting">
-        <Cmd label="undo" title="Undo" onRun={() => run('undo')}>
+        <Cmd label="undo" title="Takes back the last change to the text." onRun={() => run('undo')}>
           <Svg d="M8 5 3.5 9.5 8 14M3.5 9.5H15a5.5 5.5 0 0 1 0 11H11" />
         </Cmd>
-        <Cmd label="redo" title="Redo" onRun={() => run('redo')}>
+        <Cmd label="redo" title="Puts back the change you just took back." onRun={() => run('redo')}>
           <Svg d="m16 5 4.5 4.5L16 14M19.5 9.5H9a5.5 5.5 0 0 0 0 11h4" />
         </Cmd>
         <span className="rtb-sep" aria-hidden="true" />
@@ -194,10 +193,9 @@ export function RichEditor({ html, onHtml }: Props) {
         </label>
 
         <span className="rtb-popwrap">
-          <button
+          <button title="Opens the colour palette for the selected text."
             type="button"
             className="rtb-b rtb-color"
-            title="Text colour"
             aria-label="Text colour"
             aria-expanded={pop === 'color' ? 'true' : 'false'}
             onMouseDown={(e) => { e.preventDefault(); setPop(pop === 'color' ? null : 'color'); }}
@@ -208,11 +206,10 @@ export function RichEditor({ html, onHtml }: Props) {
           {pop === 'color' && (
             <div className="rtb-pop" role="menu" aria-label="Text colour">
               {COLORS.map(([c, l]) => (
-                <button
+                <button title={`Sets the text colour to ${l}.`}
                   key={c}
                   type="button"
                   role="menuitem"
-                  title={l}
                   aria-label={l}
                   onMouseDown={(e) => { e.preventDefault(); pickColor(c); }}
                 >
@@ -225,17 +222,16 @@ export function RichEditor({ html, onHtml }: Props) {
         </span>
 
         <span className="rtb-sep" aria-hidden="true" />
-        <Cmd label="B" title="Bold" active={marks.bold} onRun={() => run('bold')}><span className="rtb-t rtb-b--b">B</span></Cmd>
-        <Cmd label="I" title="Italic" active={marks.italic} onRun={() => run('italic')}><span className="rtb-t rtb-b--i">I</span></Cmd>
-        <Cmd label="U" title="Underline" active={marks.underline} onRun={() => run('underline')}><span className="rtb-t rtb-b--u">U</span></Cmd>
-        <Cmd label="S" title="Strikethrough" active={marks.strikeThrough} onRun={() => run('strikeThrough')}><span className="rtb-t rtb-b--s">S</span></Cmd>
-        <Cmd label="code" title="Inline code" onRun={inlineCode}><span className="rtb-t rtb-b--code">{'<>'}</span></Cmd>
+        <Cmd label="B" title="Puts the selected text in bold." active={marks.bold} onRun={() => run('bold')}><span className="rtb-t rtb-b--b">B</span></Cmd>
+        <Cmd label="I" title="Puts the selected text in italics." active={marks.italic} onRun={() => run('italic')}><span className="rtb-t rtb-b--i">I</span></Cmd>
+        <Cmd label="U" title="Draws a line under the selected text." active={marks.underline} onRun={() => run('underline')}><span className="rtb-t rtb-b--u">U</span></Cmd>
+        <Cmd label="S" title="Draws a line through the selected text." active={marks.strikeThrough} onRun={() => run('strikeThrough')}><span className="rtb-t rtb-b--s">S</span></Cmd>
+        <Cmd label="code" title="Turns the selected text into inline code." onRun={inlineCode}><span className="rtb-t rtb-b--code">{'<>'}</span></Cmd>
 
         <span className="rtb-popwrap">
-          <button
+          <button title="Opens the highlight colours for the selected text."
             type="button"
             className="rtb-b"
-            title="Highlight"
             aria-label="Highlight"
             aria-expanded={pop === 'hi' ? 'true' : 'false'}
             onMouseDown={(e) => { e.preventDefault(); setPop(pop === 'hi' ? null : 'hi'); }}
@@ -245,7 +241,7 @@ export function RichEditor({ html, onHtml }: Props) {
           {pop === 'hi' && (
             <div className="rtb-pop" role="menu" aria-label="Highlight colour">
               {HILITES.map(([c, l]) => (
-                <button
+                <button title={c ? `Sets the highlight to ${l}.` : 'Takes the highlight off the selected text.'}
                   key={l}
                   type="button"
                   role="menuitem"
@@ -260,10 +256,10 @@ export function RichEditor({ html, onHtml }: Props) {
         </span>
 
         <span className="rtb-sep" aria-hidden="true" />
-        <Cmd label="list" title="Bulleted list" onRun={() => run('insertUnorderedList')}>
+        <Cmd label="list" title="Writes a bullet list at the cursor." onRun={() => run('insertUnorderedList')}>
           <Svg d="M9 6h12M9 12h12M9 18h12" extra={<><circle cx="4.5" cy="6" r="1.4" fill="currentColor" stroke="none" /><circle cx="4.5" cy="12" r="1.4" fill="currentColor" stroke="none" /><circle cx="4.5" cy="18" r="1.4" fill="currentColor" stroke="none" /></>} />
         </Cmd>
-        <Cmd label="numbered" title="Numbered list" onRun={() => run('insertOrderedList')}>
+        <Cmd label="numbered" title="Writes a numbered list at the cursor." onRun={() => run('insertOrderedList')}>
           <Svg d="M10 6h11M10 12h11M10 18h11M4 4.5h1.6V9M3.2 15.2c0-1.9 3-1.4 3 .2 0 1.2-3 2.1-3 3.6h3.2" />
         </Cmd>
         <Cmd label="link" title="Add a link" onRun={addLink}>
@@ -272,13 +268,13 @@ export function RichEditor({ html, onHtml }: Props) {
         <Cmd label="image" title="Insert an image" onRun={addImage}>
           <Svg d="M4 5h16v14H4z" extra={<><circle cx="9" cy="10" r="1.6" /><path d="m4.5 17.5 5-5 4 4 3-2.5 3.5 3.5" /></>} />
         </Cmd>
-        <Cmd label="embed" title="Code block" onRun={() => setBlockTo('pre')}>
+        <Cmd label="embed" title="Turns the paragraph at the cursor into a code block." onRun={() => setBlockTo('pre')}>
           <Svg d="m8 7-5 5 5 5M16 7l5 5-5 5M13.5 4.5l-3 15" />
         </Cmd>
-        <Cmd label="quote" title="Quote block" onRun={() => setBlockTo('blockquote')}>
+        <Cmd label="quote" title="Turns the paragraph at the cursor into a quote block." onRun={() => setBlockTo('blockquote')}>
           <Svg d="M5 5v14M11 7.5h9M11 12h9M11 16.5h6" />
         </Cmd>
-        <Cmd label="rule" title="Divider line" onRun={() => run('insertHorizontalRule')}>
+        <Cmd label="rule" title="Writes a divider line at the cursor." onRun={() => run('insertHorizontalRule')}>
           <Svg d="M4 12h16" />
         </Cmd>
       </div>

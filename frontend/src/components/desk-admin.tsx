@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { deskApi, PairRow, PUBLISHING_ROLES } from '@/lib/config';
 import { useEdition } from './Edition';
+import { ConfirmButton } from './desk-ask';
 
 /* Every pane the desk owns beyond the prototype's six. Each one reads and writes the
    Django API directly, so a control here is a control on the site: nothing is stored in
@@ -177,21 +178,21 @@ export function TodayPane({
   };
 
   const counts = lib?.counts || {};
-  const tiles: [string, number, string][] = [
-    ['Live in the river', counts.live || 0, 'library'],
-    ['Drafts', counts.draft || 0, 'scheduled'],
-    ['On the clock', counts.scheduled || 0, 'scheduled'],
-    ['Breaking now', counts.breaking || 0, 'alerts'],
-    ['Letter readers', readers?.total || 0, 'readers'],
-    ['Mail waiting', inbox?.open || 0, 'inbox'],
+  const tiles: [string, number, string, string][] = [
+    ['Live in the river', counts.live || 0, 'library', 'Opens the library so you can look through every piece on the river.'],
+    ['Drafts', counts.draft || 0, 'scheduled', 'Opens the drafts list so you can look through what is not live yet.'],
+    ['On the clock', counts.scheduled || 0, 'scheduled', 'Opens the scheduled list so you can see what fires and when.'],
+    ['Breaking now', counts.breaking || 0, 'alerts', 'Opens the alerts pane so you can see what is breaking now.'],
+    ['Letter readers', readers?.total || 0, 'readers', 'Opens the readers list so you can see who takes the letter.'],
+    ['Mail waiting', inbox?.open || 0, 'inbox', 'Opens the inbox so you can read the letters waiting on the desk.'],
   ];
 
   return (
     <>
       <h2>Where the site stands</h2>
       <div className="desk-stats">
-        {tiles.map(([label, n, go]) => (
-          <button className="stat" key={label} type="button" onClick={() => onOpen(go)}>
+        {tiles.map(([label, n, go, note]) => (
+          <button className="stat" key={label} type="button" title={note} onClick={() => onOpen(go)}>
             <b>{n.toLocaleString()}</b>
             <span>{label}</span>
           </button>
@@ -204,7 +205,7 @@ export function TodayPane({
           <ul className="list">
             {(lib?.items || []).slice(0, 6).map((p) => (
               <li key={p.id}>
-                <button className="li-btn" type="button" onClick={() => void open(p)}>
+                <button className="li-btn" type="button" title="Opens this piece in the editor so you can read it or change it." onClick={() => void open(p)}>
                   {p.title}
                 </button>
                 <span className="hint">
@@ -214,10 +215,10 @@ export function TodayPane({
             ))}
           </ul>
           <div className="actions">
-            <button className="btn btn--ghost btn--sm" type="button" onClick={() => onOpen('library')}>
+            <button className="btn btn--ghost btn--sm" type="button" title="Opens the library so you can look through every piece the desk has filed." onClick={() => onOpen('library')}>
               Open the library
             </button>
-            <button className="btn" type="button" onClick={() => onOpen('new')}>
+            <button className="btn" type="button" title="Opens the blank form so you can file a new piece." onClick={() => onOpen('new')}>
               File a piece
             </button>
           </div>
@@ -242,7 +243,7 @@ export function TodayPane({
             </ul>
           )}
           <div className="actions">
-            <button className="btn btn--ghost btn--sm" type="button" onClick={() => onOpen('activity')}>
+            <button className="btn btn--ghost btn--sm" type="button" title="Opens the activity log so you can read everything the desk has done." onClick={() => onOpen('activity')}>
               Read the whole log
             </button>
           </div>
@@ -441,19 +442,14 @@ export function LibraryPane({
           {anchor.toLocaleString('en-GB', { month: 'long' })} {anchor.getFullYear()}
           {range && <em> {range.from} → {range.to}</em>}
         </span>
-        <button
-          type="button"
-          className="strip-arrow"
-          aria-label="Earlier month"
+        <button type="button" className="strip-arrow" aria-label="Earlier month" title="Moves the date strip back a month so you can pick a day from it."
           onClick={() => setAnchor((d) => new Date(d.getFullYear(), d.getMonth() - 1, Math.min(d.getDate(), 28)))}
         >
           ‹
         </button>
         <div className="strip-days">
           {Array.from({ length: new Date(anchor.getFullYear(), anchor.getMonth() + 1, 0).getDate() }, (_, i) => i + 1).map((n) => (
-            <button
-              key={n}
-              type="button"
+            <button key={n} type="button" title="Shows the pieces from this day alone."
               className={span !== 'all' && span !== 'year' && anchor.getDate() === n ? 'is-on' : undefined}
               onClick={() => {
                 setAnchor((d) => new Date(d.getFullYear(), d.getMonth(), n));
@@ -465,19 +461,14 @@ export function LibraryPane({
             </button>
           ))}
         </div>
-        <button
-          type="button"
-          className="strip-arrow"
-          aria-label="Later month"
+        <button type="button" className="strip-arrow" aria-label="Later month" title="Moves the date strip forward a month so you can pick a day from it."
           onClick={() => setAnchor((d) => new Date(d.getFullYear(), d.getMonth() + 1, Math.min(d.getDate(), 28)))}
         >
           ›
         </button>
         <div className="strip-spans">
           {SPANS.map(([k, label]) => (
-            <button
-              key={k}
-              type="button"
+            <button key={k} type="button" title="Shows the pieces from this span of the calendar."
               className={span === k ? 'is-on' : undefined}
               onClick={() => {
                 setSpan(k);
@@ -493,9 +484,7 @@ export function LibraryPane({
       <div className="lib-bar">
         <div className="lib-chips">
           {STATES.map(([k, label]) => (
-            <button
-              key={k}
-              type="button"
+            <button key={k} type="button" title="Shows the pieces in this standing and hides the rest."
               className={`tag${state === k ? ' is-on' : ''}`}
               onClick={() => {
                 setState(k);
@@ -550,38 +539,75 @@ export function LibraryPane({
         <div className="lib-bar">
           <span className="hint">{picked.length} picked</span>
           <div className="lib-tools">
-            <button className="btn btn--ghost btn--sm" type="button" onClick={() => bulk('publish')}>
+            <ConfirmButton
+              className="btn btn--ghost btn--sm"
+              question="Publish every picked piece?"
+              detail="They go on the reader site straight away."
+              title="Publishes every picked piece to the reader site straight away."
+              onConfirm={() => bulk('publish')}
+            >
               Publish
-            </button>
-            <button className="btn btn--ghost btn--sm" type="button" onClick={() => bulk('unpublish')}>
+            </ConfirmButton>
+            <ConfirmButton
+              className="btn btn--ghost btn--sm"
+              question="Pull every picked piece back off the river?"
+              detail="They stay filed but stop being live."
+              title="Pulls every picked piece back off the river so none of them stay live."
+              onConfirm={() => bulk('unpublish')}
+            >
               Pull
-            </button>
-            <button className="btn btn--ghost btn--sm" type="button" onClick={() => bulk('feature')}>
+            </ConfirmButton>
+            <ConfirmButton
+              className="btn btn--ghost btn--sm"
+              question="Feature every picked piece?"
+              detail="Each one leads its list until the desk says otherwise."
+              title="Features every picked piece so each one leads its list."
+              onConfirm={() => bulk('feature')}
+            >
               Feature
-            </button>
-            <button className="btn btn--ghost btn--sm" type="button" onClick={() => bulk('unfeature')}>
+            </ConfirmButton>
+            <ConfirmButton
+              className="btn btn--ghost btn--sm"
+              question="Take the featured mark off every picked piece?"
+              detail="They go back to the list's own order."
+              title="Takes the featured mark off every picked piece."
+              onConfirm={() => bulk('unfeature')}
+            >
               Unfeature
-            </button>
-            <button className="btn btn--ghost btn--sm" type="button" onClick={() => bulk('archive')}>
+            </ConfirmButton>
+            <ConfirmButton
+              className="btn btn--ghost btn--sm"
+              question="Move every picked piece to the archive shelf?"
+              title="Moves every picked piece onto the archive shelf."
+              onConfirm={() => bulk('archive')}
+            >
               Archive
-            </button>
+            </ConfirmButton>
             {role === 'owner' && (
               <>
-                <button
+                <ConfirmButton
                   className="btn btn--ghost btn--sm"
-                  type="button"
-                  onClick={() => bulk(state === 'trash' ? 'restore' : 'trash')}
+                  question={state === 'trash' ? 'Bring every picked piece back from the trash?' : 'Move every picked piece to the trash?'}
+                  detail={state === 'trash' ? 'They return to the desk unpublished.' : 'They keep their address and their history until they are purged.'}
+                  title={state === 'trash' ? 'Brings every picked piece back from the trash, unpublished. Only an owner may do this.' : 'Moves every picked piece to the trash. Only an owner may do this.'}
+                  onConfirm={() => bulk(state === 'trash' ? 'restore' : 'trash')}
                 >
                   {state === 'trash' ? 'Restore' : 'Trash'}
-                </button>
+                </ConfirmButton>
                 {state === 'trash' && (
-                  <button className="btn btn--ghost btn--sm" type="button" onClick={() => bulk('purge')}>
+                  <ConfirmButton
+                    className="btn btn--ghost btn--sm"
+                    question="Erase every picked piece for good?"
+                    detail="This cannot be undone, and their addresses are free again."
+                    title="Erases every picked piece for good. Only an owner may do this."
+                    onConfirm={() => bulk('purge')}
+                  >
                     Purge
-                  </button>
+                  </ConfirmButton>
                 )}
               </>
             )}
-            <button className="btn btn--ghost btn--sm" type="button" onClick={() => setPicked([])}>
+            <button className="btn btn--ghost btn--sm" type="button" title="Clears the picked rows so nothing is selected." onClick={() => setPicked([])}>
               Clear
             </button>
           </div>
@@ -619,7 +645,7 @@ export function LibraryPane({
                 />
               </td>
               <td>
-                <button className="li-btn lib-title" type="button" onClick={() => void open(p)}>
+                <button className="li-btn lib-title" type="button" title="Opens this piece in the editor so you can read it or change it." onClick={() => void open(p)}>
                   {p.title}
                 </button>
                 <span className="hint">{p.slug}</span>
@@ -650,48 +676,71 @@ export function LibraryPane({
                 <div className="lib-acts">
                   {standing(p) === 'trash' ? (
                     <>
-                      <button className="btn btn--ghost btn--sm" type="button" disabled={role !== 'owner'} onClick={() => restore(p)}>
+                      <ConfirmButton
+                        className="btn btn--ghost btn--sm"
+                        question="Bring this piece back from the trash?"
+                        detail="It returns to the desk unpublished, exactly as it went in."
+                        title="Brings this piece back from the trash, unpublished. Only an owner may do this."
+                        disabled={role !== 'owner'}
+                        onConfirm={() => restore(p)}
+                      >
                         Restore
-                      </button>
-                      <button className="btn btn--ghost btn--sm" type="button" disabled={role !== 'owner'} onClick={() => purge(p)}>
+                      </ConfirmButton>
+                      <ConfirmButton
+                        className="btn btn--ghost btn--sm"
+                        question="Erase this piece for good?"
+                        detail="The address is free again, and this cannot be undone."
+                        title="Erases this piece for good. Only an owner may do this."
+                        disabled={role !== 'owner'}
+                        onConfirm={() => purge(p)}
+                      >
                         Purge
-                      </button>
+                      </ConfirmButton>
                     </>
                   ) : (
                     <>
-                      <button className="btn btn--ghost btn--sm" type="button" onClick={() => open(p)}>
+                      <button className="btn btn--ghost btn--sm" type="button" title="Opens this piece in the editor so you can read it or change it." onClick={() => open(p)}>
                         Open
                       </button>
-                      <button className="btn btn--ghost btn--sm" type="button" onClick={() => ring(p)}>
-                        {(p.tags || []).indexOf('breaking') === -1 ? 'Ring' : 'Unring'}
-                      </button>
-                      <button
+                      <ConfirmButton
                         className="btn btn--ghost btn--sm"
-                        type="button"
+                        question={(p.tags || []).indexOf('breaking') === -1 ? 'Ring this piece as breaking?' : 'Take the breaking mark off this piece?'}
+                        detail={(p.tags || []).indexOf('breaking') === -1 ? 'It leads the river and the wire until the mark comes off.' : 'It keeps its own place in the river.'}
+                        title={(p.tags || []).indexOf('breaking') === -1 ? 'Rings this piece as breaking so it leads the river and the wire.' : 'Takes the breaking mark off this piece.'}
+                        onConfirm={() => ring(p)}
+                      >
+                        {(p.tags || []).indexOf('breaking') === -1 ? 'Ring' : 'Unring'}
+                      </ConfirmButton>
+                      <ConfirmButton
+                        className="btn btn--ghost btn--sm"
+                        question={p.featured ? 'Take this piece off the top of its list?' : 'Feature this piece at the top of its list?'}
+                        detail={p.featured ? 'The list keeps its own order.' : 'It leads its list until the desk says otherwise.'}
+                        title={p.featured ? 'Takes this piece off the top of its list. An editor decides what leads the list.' : 'Puts this piece at the top of its list. An editor decides what leads the list.'}
                         disabled={!canFeature}
-                        title={canFeature ? undefined : 'An editor decides what leads the list.'}
-                        onClick={() => feature(p)}
+                        onConfirm={() => feature(p)}
                       >
                         {p.featured ? 'Unfeature' : 'Feature'}
-                      </button>
-                      <button
+                      </ConfirmButton>
+                      <ConfirmButton
                         className="btn btn--ghost btn--sm"
-                        type="button"
+                        question={p.published ? 'Pull this piece back off the river?' : 'Publish this piece to the reader site?'}
+                        detail={p.published ? 'It stays filed but stops being live.' : 'It goes on the river straight away.'}
+                        title={p.published ? 'Pulls this piece back off the river so it is no longer live. Reporters file; an editor publishes.' : 'Publishes this piece to the reader site straight away. Reporters file; an editor publishes.'}
                         disabled={!canFeature}
-                        title={canFeature ? undefined : 'Reporters file; an editor publishes.'}
-                        onClick={() => flip(p)}
+                        onConfirm={() => flip(p)}
                       >
                         {p.published ? 'Pull' : 'Publish'}
-                      </button>
-                      <button
+                      </ConfirmButton>
+                      <ConfirmButton
                         className="btn btn--ghost btn--sm"
-                        type="button"
+                        question="Move this piece to the trash?"
+                        detail="It keeps its address and its history until it is purged."
+                        title="Moves this piece to the trash. Only an owner may pull a piece off the floor."
                         disabled={role !== 'owner'}
-                        title={role !== 'owner' ? 'Only an owner may pull a piece off the floor.' : undefined}
-                        onClick={() => drop(p)}
+                        onConfirm={() => drop(p)}
                       >
                         Trash
-                      </button>
+                      </ConfirmButton>
                     </>
                   )}
                 </div>
@@ -709,18 +758,13 @@ export function LibraryPane({
       </table>
 
       <div className="actions">
-        <button className="btn btn--ghost btn--sm" type="button" disabled={page === 1} onClick={() => setPage((n) => n - 1)}>
+        <button className="btn btn--ghost btn--sm" type="button" title="Goes back to the newer page of the library." disabled={page === 1} onClick={() => setPage((n) => n - 1)}>
           Newer page
         </button>
         <span className="hint">
           {data?.total || 0} pieces · page {page}
         </span>
-        <button
-          className="btn btn--ghost btn--sm"
-          type="button"
-          disabled={!data?.hasMore}
-          onClick={() => setPage((n) => n + 1)}
-        >
+        <button className="btn btn--ghost btn--sm" type="button" title="Goes on to the older page of the library." disabled={!data?.hasMore} onClick={() => setPage((n) => n + 1)}>
           Older page
         </button>
       </div>
@@ -822,9 +866,15 @@ export function SectionsPane({ seated }: { seated: boolean }) {
                 />
               </td>
               <td className="ta-r">
-                <button className="btn btn--ghost btn--sm" type="button" onClick={() => drop(r)}>
+                <ConfirmButton
+                  className="btn btn--ghost btn--sm"
+                  question="Remove this door from the index?"
+                  detail="The chips, the drawer and the letter stop offering it."
+                  title="Removes this door from the index everywhere it appears."
+                  onConfirm={() => drop(r)}
+                >
                   Remove
-                </button>
+                </ConfirmButton>
               </td>
             </tr>
           ))}
@@ -870,9 +920,15 @@ export function SectionsPane({ seated }: { seated: boolean }) {
           </div>
         </div>
         <div className="actions">
-          <button className="btn" type="button" onClick={add}>
+          <ConfirmButton
+            className="btn"
+            question="Add this door to the index?"
+            detail="It appears in the chips, the drawer and the letter."
+            title="Adds a new door to the index from the label and key above."
+            onConfirm={add}
+          >
             Add it to the index
-          </button>
+          </ConfirmButton>
         </div>
       </div>
     </>
@@ -968,12 +1024,24 @@ export function ReadersPane({ seated }: { seated: boolean }) {
               </td>
               <td className="ta-r">
                 <div className="lib-acts">
-                  <button className="btn btn--ghost btn--sm" type="button" onClick={() => confirm(r)}>
+                  <ConfirmButton
+                    className="btn btn--ghost btn--sm"
+                    question={r.confirmed ? 'Mark this reader as unconfirmed?' : 'Confirm this reader on the list?'}
+                    detail={r.confirmed ? 'They stay on the list but count as unconfirmed.' : 'The desk counts the address as checked.'}
+                    title={r.confirmed ? 'Marks this reader as unconfirmed.' : 'Marks this reader as confirmed.'}
+                    onConfirm={() => confirm(r)}
+                  >
                     {r.confirmed ? 'Mark unconfirmed' : 'Confirm'}
-                  </button>
-                  <button className="btn btn--ghost btn--sm" type="button" onClick={() => drop(r)}>
+                  </ConfirmButton>
+                  <ConfirmButton
+                    className="btn btn--ghost btn--sm"
+                    question="Remove this reader from the list?"
+                    detail="They stop getting the letter."
+                    title="Removes this reader from the letter list."
+                    onConfirm={() => drop(r)}
+                  >
                     Remove
-                  </button>
+                  </ConfirmButton>
                 </div>
               </td>
             </tr>
@@ -1023,10 +1091,10 @@ export function InboxPane({ seated }: { seated: boolean }) {
       </p>
 
       <div className="lib-chips">
-        <button type="button" className={`tag${!onlyOpen ? ' is-on' : ''}`} onClick={() => setOnlyOpen(false)}>
+        <button type="button" className={`tag${!onlyOpen ? ' is-on' : ''}`} title="Shows every letter, handled or not." onClick={() => setOnlyOpen(false)}>
           Everything
         </button>
-        <button type="button" className={`tag${onlyOpen ? ' is-on' : ''}`} onClick={() => setOnlyOpen(true)}>
+        <button type="button" className={`tag${onlyOpen ? ' is-on' : ''}`} title="Shows only the letters still waiting on an answer." onClick={() => setOnlyOpen(true)}>
           Still open
         </button>
       </div>
@@ -1044,9 +1112,15 @@ export function InboxPane({ seated }: { seated: boolean }) {
             </header>
             <p>{m.message}</p>
             <div className="actions">
-              <button className="btn btn--ghost btn--sm" type="button" onClick={() => close(m)}>
+              <ConfirmButton
+                className="btn btn--ghost btn--sm"
+                question={m.handled ? 'Reopen this letter?' : 'Mark this letter as answered?'}
+                detail={m.handled ? 'It waits on the desk again.' : 'It stays on file but stops counting as open.'}
+                title={m.handled ? 'Reopens this letter so it waits on the desk again.' : 'Marks this letter as answered. It stays on file.'}
+                onConfirm={() => close(m)}
+              >
                 {m.handled ? 'Reopen' : 'Mark answered'}
-              </button>
+              </ConfirmButton>
               <a className="btn btn--ghost btn--sm" href={`mailto:${m.email}`}>
                 Answer by mail
               </a>
@@ -1106,9 +1180,15 @@ export function AlertQueue({ seated, tick }: { seated: boolean; tick: number }) 
               <span className="hint">
                 {a.kind} · {when(a.at)} · opens {a.url || 'the home page'}
               </span>
-              <button className="btn btn--ghost btn--sm" type="button" onClick={() => drop(a)}>
+              <ConfirmButton
+                className="btn btn--ghost btn--sm"
+                question="Take this alert off the queue?"
+                detail="It will not go out to anyone."
+                title="Takes this alert off the queue before the transport sends it."
+                onConfirm={() => drop(a)}
+              >
                 Drop
-              </button>
+              </ConfirmButton>
             </li>
           ))}
         </ul>

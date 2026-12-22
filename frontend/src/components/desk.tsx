@@ -6,6 +6,7 @@ import { useEdition } from './Edition';
 import { AlertQueue, InboxPane, LibraryPane, ReadersPane, SectionsPane, TodayPane } from './desk-admin';
 import { DashboardPane } from './desk-analytics';
 import { AuditPane } from './desk-audit';
+import { ConfirmButton } from './desk-ask';
 import { HomepagePane, TaxonomyPane } from './desk-site';
 import { RichEditor } from './desk-editor';
 import DeskSignIn from './desk-signin';
@@ -78,6 +79,25 @@ const SEAT_LABEL: Record<string, string> = {
 };
 
 const LOCKED_TITLE = 'Your role cannot open this desk.';
+
+/* What each door opens, for the hover note under a seat's cursor (4). */
+const TAB_NOTE: Record<TabName, string> = {
+  dashboard: 'Opens the desk at a glance: what is filed, what is waiting and what is read today.',
+  today: 'Opens the pieces with a moment on them today: what just went out and what is on the clock.',
+  new: 'Opens the composer, where a piece is written and filed.',
+  scheduled: 'Opens the pieces waiting for their moment, so a time can be moved or a schedule dropped.',
+  library: 'Opens every piece the desk holds, with the filters and the row actions.',
+  history: 'Opens what has been changed and who changed it, with the way back to any earlier state.',
+  sections: 'Opens the news sub-sections, the doors a news editor opens by name.',
+  homepage: 'Opens the front page arrangement: the ticker, the bands, what sits in each slot and the lead rule.',
+  taxonomy: 'Opens the topic marks, the byline profiles and the navigation the desk has registered.',
+  ads: 'Opens the paid slots: what each shows and when it runs.',
+  alerts: 'Opens the breaking alerts: what is queued to ring and what has already gone out.',
+  readers: 'Opens the reader list: who has written in and what they asked for.',
+  inbox: 'Opens the mail from readers: pitches, corrections, complaints and booking asks.',
+  editors: 'Opens the seats: who holds which role, and what that role may open.',
+  activity: 'Opens the running record of every action taken on the desk.',
+};
 
 const TABS: [TabName, string][] = [
   ['dashboard', 'Dashboard'],
@@ -1519,9 +1539,15 @@ export function Desk() {
               Console access is a set of permission keys, and this desk is a seat of its own. An
               owner lays one from the Seats screen; signing in again will not change it.
             </p>
-            <button className="btn" type="button" onClick={() => void signOut()}>
+            <ConfirmButton
+              className="btn"
+              question="Sign out of the desk?"
+              detail="Anything in the composer that has not been saved is dropped."
+              title="Signs this seat out of the desk. Anything unsaved in the composer is dropped."
+              onConfirm={() => void signOut()}
+            >
               Sign out
-            </button>
+            </ConfirmButton>
           </div>
         </div>
       </div>
@@ -1547,7 +1573,7 @@ export function Desk() {
                   type="button"
                   className={`dleaf${tab === node.tab ? ' is-on' : ''}${ok ? '' : ' is-locked'}`}
                   disabled={!ok}
-                  title={ok ? undefined : LOCKED_TITLE}
+                  title={ok ? TAB_NOTE[node.tab] : LOCKED_TITLE}
                   onClick={() => node.tab && goTab(node.tab)}
                 >
                   <span className="dleaf-ic">{ICONS[node.tab]}</span>
@@ -1566,7 +1592,7 @@ export function Desk() {
                       type="button"
                       className={`dleaf${tab === leaf.tab ? ' is-on' : ''}${ok ? '' : ' is-locked'}`}
                       disabled={!ok}
-                      title={ok ? undefined : LOCKED_TITLE}
+                      title={ok ? TAB_NOTE[leaf.tab] : LOCKED_TITLE}
                       onClick={() => goTab(leaf.tab)}
                     >
                       <span className="dleaf-ic">{ICONS[leaf.tab]}</span>
@@ -1599,10 +1625,16 @@ export function Desk() {
               <em>{role === 'owner' ? 'Super admin' : role === 'opinion' ? 'Opinion editor' : 'News editor'}</em>
             </span>
           </div>
-          <button className="sdrawer-out" type="button" onClick={signOut}>
+          <ConfirmButton
+            className="sdrawer-out"
+            question="Log out of the desk?"
+            detail="Anything in the composer that has not been saved is dropped."
+            title="Log out. Ends this seat's session and returns to the sign-in door."
+            onConfirm={signOut}
+          >
             <span className="dleaf-ic">{ICONS.logout}</span>
             <span>Log out</span>
-          </button>
+          </ConfirmButton>
         </div>
       </aside>
 
@@ -1664,6 +1696,7 @@ export function Desk() {
                 className={`icon-btn${bell.unread > 0 ? ' armed' : ''}`}
                 aria-label={bell.unread > 0 ? `${bell.unread} unread notices` : 'No unread notices'}
                 aria-expanded={bellOpen}
+                title="The bell. Everything waiting on this seat: a piece filed for review, a piece on the clock, a reader's letter, an alert on the bench."
                 onClick={() => {
                   const next = !bellOpen;
                   setBellOpen(next);
@@ -1678,9 +1711,15 @@ export function Desk() {
                   <div className="bell-tray-head">
                     <b>What arrived</b>
                     {bell.unread > 0 && (
-                      <button type="button" className="bell-link" onClick={() => void markRead({ all: true })}>
+                      <ConfirmButton
+                        className="bell-link"
+                        question="Mark every notice read?"
+                        detail="The tray keeps the notices, but the unread count goes to zero."
+                        title="Mark all read. Clears the unread count without removing the notices."
+                        onConfirm={() => markRead({ all: true })}
+                      >
                         Mark all read
-                      </button>
+                      </ConfirmButton>
                     )}
                   </div>
                   {bell.items.length === 0 ? (
@@ -1691,7 +1730,12 @@ export function Desk() {
                     <ul className="bell-list">
                       {bell.items.map((item) => (
                         <li key={item.id}>
-                          <button type="button" className={`bell-item kind-${item.kind}`} onClick={() => openNotice(item)}>
+                          <button
+                            type="button"
+                            className={`bell-item kind-${item.kind}`}
+                            title="Open the screen this notice belongs to."
+                            onClick={() => openNotice(item)}
+                          >
                             <span className="bell-item-kind">{KIND_LABEL[item.kind] || item.kind}</span>
                             <span className="bell-item-text">{item.text}</span>
                             <span className="bell-item-ago">{ago(item.at)}</span>
@@ -1734,32 +1778,46 @@ export function Desk() {
           {/* compose */}
           <section className="pane tabpane" id="pane-new" hidden={tab !== 'new'}>
             <div className="desk-editing">
-              <button type="button" className="btn btn--ghost btn--sm" onClick={closeComposer}>
+              <ConfirmButton
+                className="btn btn--ghost btn--sm"
+                question="Leave the composer?"
+                detail={editing != null
+                  ? 'The hold on this piece is released so another seat can pick it up. Nothing already saved is lost.'
+                  : 'Nothing in the composer is saved until you file it.'}
+                title="Back. Leaves the composer and releases the hold on the piece."
+                onConfirm={closeComposer}
+              >
                 ← Back
-              </button>
+              </ConfirmButton>
               <span>
                 {editing != null
                   ? `The composer holds piece #${editing}. Saving writes over that piece; the river keeps its place until you do.`
                   : 'Filing a new piece. Nothing leaves the desk until you say so.'}
               </span>
               {editing != null && (
-                <button
-                  type="button"
+                <ConfirmButton
                   className="btn btn--ghost btn--sm"
-                  onClick={() => {
-                    void releasePiece();
-                  }}
+                  question="File a new piece instead?"
+                  detail="The composer is cleared and the hold on this piece is released. Anything typed here and not saved is dropped."
+                  title="Clears the composer for a fresh piece and releases the hold on this one."
+                  onConfirm={releasePiece}
                 >
                   File a new piece instead
-                </button>
+                </ConfirmButton>
               )}
             </div>
             {editing != null && lockedBy && lockedBy !== (me?.name || '') && (
               <div className="desk-editing">
                 <span>{lockedBy} is editing this piece.</span>
-                <button type="button" className="btn btn--ghost btn--sm" onClick={takeOver}>
+                <ConfirmButton
+                  className="btn btn--ghost btn--sm"
+                  question={`Take the piece off ${lockedBy}?`}
+                  detail="Their hold is released and this seat becomes the one editing. Anything they typed and did not save is dropped."
+                  title="Take over. Moves the editing hold to this seat."
+                  onConfirm={takeOver}
+                >
                   Take over
-                </button>
+                </ConfirmButton>
               </div>
             )}
             {editing != null && reviewing && (
@@ -1777,7 +1835,9 @@ export function Desk() {
                       type="button"
                       className={c.kind === 'article' ? 'is-on' : undefined}
                       disabled={!okArticle}
-                      title={okArticle ? undefined : LOCKED_TITLE}
+                      title={okArticle
+                        ? 'Publication line: Article. An editorial, opinion column, commentary or guest contribution, and it carries a read count.'
+                        : LOCKED_TITLE}
                       onClick={() => {
                         up('kind', 'article');
                         setMode('article');
@@ -1789,7 +1849,9 @@ export function Desk() {
                       type="button"
                       className={c.kind === 'news' ? 'is-on' : undefined}
                       disabled={!okNews}
-                      title={okNews ? undefined : LOCKED_TITLE}
+                      title={okNews
+                        ? 'Publication line: News. A desk written news item. No read count is shown to readers.'
+                        : LOCKED_TITLE}
                       onClick={() => {
                         up('kind', 'news');
                         setMode('news');
@@ -1926,6 +1988,7 @@ export function Desk() {
                         key={k}
                         type="button"
                         className={`cat-chip${c.kicker === k ? ' is-on' : ''}`}
+                        title={`Sets the kicker to ${k}. It prints beside the publication line on the piece and on its card. Click again to keep the typed kicker.`}
                         onClick={() => up('kicker', k)}
                       >
                         {k}
@@ -1981,6 +2044,7 @@ export function Desk() {
                         key={s}
                         type="button"
                         className={`cat-chip${c.subject === s ? ' is-on' : ''}`}
+                        title={`Files this piece under ${s}. That is the beat the reader filters it by.`}
                         onClick={() => up('subject', s)}
                       >
                         {s}
@@ -2058,7 +2122,13 @@ export function Desk() {
                     </div>
                   </div>
                   <div className="actions" style={{ marginTop: 2 }}>
-                    <button className="btn btn--ghost btn--sm" id="addSubBtn" type="button" onClick={addSub}>
+                    <button
+                      className="btn btn--ghost btn--sm"
+                      id="addSubBtn"
+                      type="button"
+                      title="Opens the sub-section and adds it to the list above. It reaches the News rail once a piece is filed under it."
+                      onClick={addSub}
+                    >
                       Open the sub-section
                     </button>
                   </div>
@@ -2224,6 +2294,11 @@ export function Desk() {
                         key={m}
                         type="button"
                         className={c.publish === m ? 'is-on' : undefined}
+                        title={m === 'draft'
+                          ? 'Draft. The piece is saved on the desk only and no reader sees it.'
+                          : m === 'now'
+                            ? 'Publish now. The piece goes onto the All stories river the moment it saves.'
+                            : 'Schedule. Holds the piece until the date and time below, Nepal time.'}
                         onClick={() => up('publish', m)}
                       >
                         {m === 'draft' ? 'Draft' : m === 'now' ? 'Publish now' : 'Schedule'}
@@ -2311,6 +2386,7 @@ export function Desk() {
                             key={h.id}
                             type="button"
                             className="cat-chip"
+                            title="Ties this piece to the one in the other language, so a reader's language picker opens the right words."
                             onClick={() => {
                               up('pair', h);
                               setPairHits([]);
@@ -2361,14 +2437,22 @@ export function Desk() {
                 {composerNote && <p className="hint">{composerNote}</p>}
 
                 <div className="actions desk-actions">
-                  <button className="btn btn--ghost" type="button" onClick={() => submitComposer('draft')}>
+                  <ConfirmButton
+                    className="btn btn--ghost"
+                    question="Save this piece as a draft?"
+                    detail="It is written to the desk and no reader sees it until someone publishes."
+                    title="Save draft. Keeps the piece on the desk only."
+                    onConfirm={() => submitComposer('draft')}
+                  >
                     Save draft
-                  </button>
+                  </ConfirmButton>
                   <button
                     className="btn btn--ghost"
                     type="button"
                     disabled={editing == null}
-                    title={editing == null ? 'Save the piece first; a preview opens its address on the site.' : undefined}
+                    title={editing == null
+                      ? 'Save the piece first; a preview opens its address on the site.'
+                      : 'Preview. Opens the piece on the site in a new tab, as a reader sees it.'}
                     onClick={() => {
                       if (editing == null) return;
                       window.open(pieceHref({ kind: c.kind, slug: c.url }), '_blank', 'noopener');
@@ -2377,29 +2461,62 @@ export function Desk() {
                     Preview
                   </button>
                   {editing != null && !reviewing && (
-                    <button className="btn btn--ghost" type="button" onClick={submitForReview}>
+                    <ConfirmButton
+                      className="btn btn--ghost"
+                      question="Send this piece for review?"
+                      detail="An editor decides what publishes. The piece stops being yours to file."
+                      title="Submit for review. Hands the piece to an editor."
+                      onConfirm={submitForReview}
+                    >
                       Submit for review
-                    </button>
+                    </ConfirmButton>
                   )}
                   {editing != null && reviewing && PUBLISHING_ROLES.indexOf(role) !== -1 && (
                     <>
-                      <button className="btn btn--ghost" type="button" onClick={() => approvePiece(false)}>
+                      <ConfirmButton
+                        className="btn btn--ghost"
+                        question="Approve this piece?"
+                        detail="It is cleared for publishing, but it stays unpublished until someone presses publish."
+                        title="Approve. Clears the piece for publishing without publishing it."
+                        onConfirm={() => approvePiece(false)}
+                      >
                         Approve
-                      </button>
-                      <button className="btn btn--ghost" type="button" onClick={() => approvePiece(true)}>
+                      </ConfirmButton>
+                      <ConfirmButton
+                        className="btn btn--ghost"
+                        question="Approve and publish this piece?"
+                        detail="It goes live on the site the moment the desk saves it."
+                        title="Approve & publish. Clears the piece and puts it live in one move."
+                        onConfirm={() => approvePiece(true)}
+                      >
                         Approve & publish
-                      </button>
+                      </ConfirmButton>
                     </>
                   )}
-                  <button
+                  <ConfirmButton
                     className="btn btn--go"
-                    type="button"
                     disabled={goLive}
-                    title={goLive ? 'Reporters file; an editor publishes.' : undefined}
-                    onClick={() => submitComposer(c.publish)}
+                    question={c.publish === 'draft'
+                      ? 'Save this piece as a draft?'
+                      : c.publish === 'later'
+                        ? 'Schedule this piece?'
+                        : 'Publish this piece now?'}
+                    detail={c.publish === 'draft'
+                      ? 'It is written to the desk and no reader sees it until someone publishes.'
+                      : c.publish === 'later'
+                        ? 'It waits on the clock and lands on the site at the moment set above, Nepal time.'
+                        : 'It goes live on the site the moment this saves.'}
+                    title={goLive
+                      ? 'Reporters file; an editor publishes.'
+                      : c.publish === 'draft'
+                        ? 'Save draft. Keeps the piece on the desk only.'
+                        : c.publish === 'later'
+                          ? 'Schedule it. Holds the piece until its moment on the clock.'
+                          : 'Publish. Puts the piece live on the site.'}
+                    onConfirm={() => submitComposer(c.publish)}
                   >
                     {c.publish === 'draft' ? 'Save draft' : c.publish === 'later' ? 'Schedule it' : 'Publish'}
-                  </button>
+                  </ConfirmButton>
                 </div>
 
                 <div className="desk-notes">
@@ -2411,9 +2528,15 @@ export function Desk() {
                       <div className="desk-note-top">
                         <strong>{n.actor}</strong>
                         <span className="hint">{(n.at || '').slice(0, 16).replace('T', ' ')}</span>
-                        <button type="button" className="btn btn--ghost btn--sm" onClick={() => void dropNote(n)}>
+                        <ConfirmButton
+                          className="btn btn--ghost btn--sm"
+                          question="Tear up this note?"
+                          detail="It is removed from the piece for every seat. There is no undo."
+                          title="Tear up. Removes this note from the piece."
+                          onConfirm={() => dropNote(n)}
+                        >
                           Tear up
-                        </button>
+                        </ConfirmButton>
                       </div>
                       <p>{n.body}</p>
                     </div>
@@ -2425,15 +2548,18 @@ export function Desk() {
                       onChange={(e) => setNoteDraft(e.target.value)}
                       placeholder="A word for the next seat on this piece"
                     />
-                    <button
+                    <ConfirmButton
                       className="btn btn--ghost btn--sm"
-                      type="button"
                       disabled={!noteDraft.trim() || editing == null}
-                      title={editing == null ? 'Save the piece first; a note needs a piece.' : undefined}
-                      onClick={addNote}
+                      question="Add this note to the piece?"
+                      detail="Every seat that opens the piece sees it. A reader never does."
+                      title={editing == null
+                        ? 'Save the piece first; a note needs a piece.'
+                        : 'Add note. Files the words above on this piece.'}
+                      onConfirm={addNote}
                     >
                       Add note
-                    </button>
+                    </ConfirmButton>
                   </div>
                 </div>
               </div>
@@ -2482,9 +2608,15 @@ export function Desk() {
                     <td data-label="Publishes">{row.when}</td>
                     <td data-label="Set by">{row.setBy}</td>
                     <td className="ta-r" data-label="Now">
-                      <button className="btn btn--ghost btn--sm" type="button" data-unschedule onClick={() => unschedule(row)}>
+                      <ConfirmButton
+                        className="btn btn--ghost btn--sm"
+                        question="Move this piece back to draft?"
+                        detail="It comes off the clock and stops being due to publish. The text is kept."
+                        title="Move to draft. Takes the piece off the clock."
+                        onConfirm={() => unschedule(row)}
+                      >
                         Move to draft
-                      </button>
+                      </ConfirmButton>
                     </td>
                   </tr>
                 ))}
@@ -2515,9 +2647,15 @@ export function Desk() {
                         </td>
                         <td data-label="Set by">{row.setBy}</td>
                         <td className="ta-r" data-label="Action">
-                          <button className="btn btn--ghost btn--sm" type="button" onClick={() => publishDraft(row)}>
+                          <ConfirmButton
+                            className="btn btn--ghost btn--sm"
+                            question="Publish this piece now?"
+                            detail="It goes live on the site the moment this saves, instead of waiting on its clock."
+                            title="Publish now. Puts this scheduled piece live straight away."
+                            onConfirm={() => publishDraft(row)}
+                          >
                             Publish now
-                          </button>
+                          </ConfirmButton>
                         </td>
                       </tr>
                     ))}
@@ -2561,9 +2699,15 @@ export function Desk() {
                         {row.live || restored.indexOf(row.id) !== -1 ? (
                           <span className="hint">{row.live ? 'Current text' : 'Restored'}</span>
                         ) : (
-                          <button className="btn btn--ghost btn--sm" type="button" data-restore={row.label} onClick={() => revert(row)}>
+                          <ConfirmButton
+                            className="btn btn--ghost btn--sm"
+                            question={`Restore ${row.label}?`}
+                            detail="The piece reads as this version again. The newer text is kept as its own version, not deleted."
+                            title="Restore. Makes this version the text the reader sees."
+                            onConfirm={() => revert(row)}
+                          >
                             Restore
-                          </button>
+                          </ConfirmButton>
                         )}
                       </td>
                     </tr>
@@ -2648,9 +2792,15 @@ export function Desk() {
                       </td>
                       <td className="ta-r" data-label="Action">
                         {row.removable ? (
-                          <button className="btn btn--ghost btn--sm" type="button" data-strip onClick={() => removeSeat(row)}>
+                          <ConfirmButton
+                            className="btn btn--ghost btn--sm"
+                            question={`Remove ${row.name} from the roster?`}
+                            detail="The seat loses the desk. Their pieces stay in the library."
+                            title="Remove. Takes this seat off the roster."
+                            onConfirm={() => removeSeat(row)}
+                          >
                             Remove
-                          </button>
+                          </ConfirmButton>
                         ) : (
                           <span className="hint">Cannot be removed</span>
                         )}
@@ -2736,9 +2886,16 @@ export function Desk() {
                 plain text.
               </p>
               <div className="actions">
-                <button className="btn" id="addSeat" type="button" onClick={addSeat}>
+                <ConfirmButton
+                  className="btn"
+                  id="addSeat"
+                  question="Create this seat?"
+                  detail="The seat is added to the roster and the desk offers its sign-in door."
+                  title="Create the seat. Adds the name and seat above to the roster."
+                  onConfirm={addSeat}
+                >
                   Create the seat
-                </button>
+                </ConfirmButton>
               </div>
             </div>
             )}
@@ -2865,9 +3022,16 @@ export function Desk() {
                 </div>
               </div>
               <div className="actions" style={{ marginTop: 14 }}>
-                <button className="btn" id="saveAds" type="button" onClick={saveAds}>
+                <ConfirmButton
+                  className="btn"
+                  id="saveAds"
+                  question="Save these ad settings?"
+                  detail="What each slot carries, on every page the slot sits, changes to what is set above."
+                  title="Save ad settings. Writes what each ad slot carries across the site."
+                  onConfirm={saveAds}
+                >
                   Save ad settings
-                </button>
+                </ConfirmButton>
               </div>
             </div>
           </section>
@@ -2934,9 +3098,16 @@ export function Desk() {
                 </div>
                 {alertsSrc === 'mock' && <p className="hint">{DEMO_PANE_NOTE}</p>}
                 <div className="actions">
-                  <button className="btn btn--accent" id="sendPush" type="button" onClick={queueAlert}>
+                  <ConfirmButton
+                    className="btn btn--accent"
+                    id="sendPush"
+                    question="Queue this alert?"
+                    detail="It goes onto the bench for the queue, and it only reaches readers when the desk sends it."
+                    title="Queue the alert. Files the headline, the line and the address above for sending."
+                    onConfirm={queueAlert}
+                  >
                     Queue the alert
-                  </button>
+                  </ConfirmButton>
                 </div>
               </div>
 

@@ -15,6 +15,7 @@ export function ConfirmButton({
   detail,
   onConfirm,
   className = 'btn',
+  id,
   title,
   disabled,
   stop,
@@ -24,6 +25,8 @@ export function ConfirmButton({
   detail?: string;
   onConfirm: () => void | Promise<void>;
   className?: string;
+  /** Keeps the id a probe or a label reaches for. */
+  id?: string;
   /** The hover note: what this button does and what it does not. */
   title?: string;
   disabled?: boolean;
@@ -67,6 +70,7 @@ export function ConfirmButton({
     <>
       <button
         type="button"
+        id={id}
         className={busy ? `${className} is-busy` : className}
         title={title || question}
         disabled={disabled || busy}
@@ -80,15 +84,33 @@ export function ConfirmButton({
       </button>
       {open && (
         <>
-          <button className="ask-scrim" type="button" aria-label="Leave this alone" onClick={() => void answer(false)} />
+          <button
+            className="ask-scrim"
+            type="button"
+            aria-label="Leave this alone"
+            title="Leave this alone. Closes the question and does nothing."
+            onClick={() => void answer(false)}
+          />
           <div className="ask" role="dialog" aria-modal="true" aria-label={question}>
             <p className="ask-q">{question}</p>
             {detail && <p className="ask-d">{detail}</p>}
             <div className="ask-r">
-              <button className="btn btn--ghost btn--sm" type="button" autoFocus onClick={() => void answer(false)}>
+              <button
+                className="btn btn--ghost btn--sm"
+                type="button"
+                title="No. Closes this question and leaves everything as it is."
+                autoFocus
+                onClick={() => void answer(false)}
+              >
                 No
               </button>
-              <button className="btn btn--sm" type="button" onClick={() => void answer(true)}>
+              <button
+                className="btn btn--sm"
+                type="button"
+                title="Yes. Goes ahead with what the question asks, with a working mark on the button until it is done."
+                onClick={() => void answer(true)}
+              >
+                {busy && <i className="spin" aria-hidden="true" />}
                 Yes
               </button>
             </div>

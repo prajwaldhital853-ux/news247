@@ -6,6 +6,7 @@
    fires on the click that asks. */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ConfirmButton } from './desk-ask';
 import { api } from '@/lib/api';
 import { useSession } from '@/lib/session';
 import { ago } from '@/lib/time';
@@ -44,10 +45,10 @@ const GROUP_BLURBS: Record<string, string> = {
 };
 
 const SEAT_STATES = [
-  { id: 'all', label: 'Every seat' },
-  { id: 'enabled', label: 'Active' },
-  { id: 'revoked', label: 'Ended' },
-  { id: 'unenrolled', label: 'No authenticator yet' },
+  { id: 'all', label: 'Every seat', tip: 'Shows every seat on the publication, whatever its state.' },
+  { id: 'enabled', label: 'Active', tip: 'Shows only the seats that can still sign in.' },
+  { id: 'revoked', label: 'Ended', tip: 'Shows only the seats that have been ended.' },
+  { id: 'unenrolled', label: 'No authenticator yet', tip: 'Shows only the seats that have not set up an authenticator.' },
 ];
 
 /**
@@ -71,67 +72,6 @@ export function roleKeys(catalogue: Catalogue | null, role: string): string[] {
   return (catalogue?.permissions ?? [])
     .filter((entry) => (entry.roles as string[]).includes(role))
     .map((entry) => entry.key);
-}
-
-/* ------------------------------------------------------------------ the ask */
-
-/**
- * One button that cannot write. The first press puts the sentence on the screen
- * and the second, inside that sentence, is what does the thing.
- */
-function AskButton({
-  label, title, body, tone = 'danger', className = 'btn btn--ghost btn--sm', disabled, onRun,
-}: {
-  label: string;
-  title: string;
-  body: string;
-  tone?: 'danger' | 'calm';
-  className?: string;
-  disabled?: boolean;
-  onRun: () => Promise<void>;
-}) {
-  const [armed, setArmed] = useState(false);
-  const [working, setWorking] = useState(false);
-
-  if (!armed) {
-    return (
-      <button
-        type="button"
-        className={`${className}${tone === 'danger' ? ' daccess-danger' : ''}`}
-        disabled={disabled}
-        onClick={() => setArmed(true)}
-      >
-        {label}
-      </button>
-    );
-  }
-  return (
-    <div className="dask" role="group" aria-label={title}>
-      <p className="dask-title">{title}</p>
-      <p className="dask-body">{body}</p>
-      <div className="dask-acts">
-        <button
-          type="button"
-          className={`btn btn--sm${tone === 'danger' ? ' daccess-danger' : ''}`}
-          disabled={working || disabled}
-          onClick={async () => {
-            setWorking(true);
-            try {
-              await onRun();
-            } finally {
-              setWorking(false);
-              setArmed(false);
-            }
-          }}
-        >
-          {working ? 'Working' : label}
-        </button>
-        <button type="button" className="btn btn--ghost btn--sm" disabled={working} onClick={() => setArmed(false)}>
-          Keep it as it is
-        </button>
-      </div>
-    </div>
-  );
 }
 
 /* ------------------------------------------------------------------- pane */
@@ -218,7 +158,7 @@ export function AccessPane({ seated }: { seated: boolean }) {
           account first.
         </p>
         {can(GATE) && (
-          <button type="button" className="btn btn--sm" onClick={() => setGranting(!granting)}>
+          <button type="button" className="btn btn--sm" title="Opens the form for giving a person a seat, and closes it again." onClick={() => setGranting(!granting)}>
             {granting ? 'Close' : 'Grant a seat'}
           </button>
         )}
@@ -243,9 +183,7 @@ export function AccessPane({ seated }: { seated: boolean }) {
       <div className="lib-bar">
         <div className="lib-chips">
           {SEAT_STATES.map((item) => (
-            <button
-              key={item.id}
-              type="button"
+            <button key={item.id} type="button" title={item.tip}
               className={`tag${state === item.id ? ' is-on' : ''}`}
               onClick={() => setState(item.id)}
             >
@@ -264,7 +202,7 @@ export function AccessPane({ seated }: { seated: boolean }) {
             autoComplete="off"
           />
           <div className="lib-acts">
-            <button type="button" className="btn btn--ghost btn--sm" onClick={() => load()} title="Reload the roster">
+            <button type="button" className="btn btn--ghost btn--sm" title="Reload the roster" onClick={() => load()}>
               Reload
             </button>
             <span className="hint">Seats: {seats === null ? '…' : seats.length}</span>
@@ -308,7 +246,7 @@ export function AccessPane({ seated }: { seated: boolean }) {
                 return (
                   <tr key={row.username}>
                     <td data-label="Seat">
-                      <button type="button" className="daccess-id" onClick={() => setPicked(row.username)}>
+                      <button type="button" className="daccess-id" title="Opens this seat's own screen, where its role, screens and access are read and signed." onClick={() => setPicked(row.username)}>
                         @{row.username}
                       </button>
                     </td>
@@ -333,12 +271,10 @@ export function AccessPane({ seated }: { seated: boolean }) {
                     </td>
                     <td data-label="Action" className="ta-r">
                       <div className="lib-acts">
-                        <button type="button" className="btn btn--ghost btn--sm" onClick={() => setPicked(row.username)}>
+                        <button type="button" className="btn btn--ghost btn--sm" title="Opens the seat screen for this person." onClick={() => setPicked(row.username)}>
                           Open
                         </button>
-                        <button
-                          type="button"
-                          className="btn btn--ghost btn--sm"
+                        <button type="button" className="btn btn--ghost btn--sm" title="Opens this seat so its screens can be changed. Only an Owner seat that holds the roster key can use it, and not on their own seat."
                           disabled={!editable}
                           onClick={() => setPicked(row.username)}
                         >
@@ -394,7 +330,6 @@ function GrantForm({
   const [issued, setIssued] = useState('');
   const [role, setRole] = useState<string>('reporter');
   const [picked, setPicked] = useState<Record<string, boolean>>({});
-  const [sure, setSure] = useState(false);
   /* The role decides where the ticks start, and nothing more: switching it reseeds
      the list, and the boxes can then be moved off that starting point by hand. */
   const seed = useCallback(
@@ -424,7 +359,6 @@ function GrantForm({
         + 'the letter holding the temporary password goes there.'));
       return;
     }
-    setSure(false);
     setBusy(true);
     try {
       const held = new Set(roleKeys(catalogue, role));
@@ -455,13 +389,11 @@ function GrantForm({
     <div className="block">
       <h3>Give somebody a seat</h3>
       <div className="lib-chips">
-        {([['new', 'A new staff account'], ['existing', 'An account that exists']] as ['new' | 'existing', string][]).map(
-          ([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              className={`tag${mode === id ? ' is-on' : ''}`}
-              onClick={() => { setMode(id); setSure(false); }}
+        {([['new', 'A new staff account', 'Switches the form to make a brand new staff account, with a first password posted to them.'],
+          ['existing', 'An account that exists', 'Switches the form to give a staff seat to an account that already exists.']] as ['new' | 'existing', string, string][]).map(
+          ([id, label, tip]) => (
+            <button key={id} type="button" className={`tag${mode === id ? ' is-on' : ''}`} title={tip}
+              onClick={() => setMode(id)}
             >
               {label}
             </button>
@@ -507,7 +439,7 @@ function GrantForm({
           <label className="label" htmlFor="grantRole">Role</label>
           <select
             className="select" id="grantRole" value={role}
-            onChange={(event) => { setRole(event.target.value); setSure(false); }}
+            onChange={(event) => setRole(event.target.value)}
           >
             {(isOwner ? ROLES : [role]).map((value) => (
               <option key={value} value={value}>{ROLE_LABEL[value]}</option>
@@ -528,8 +460,7 @@ function GrantForm({
           </div>
           <div className="field">
             <label className="label" htmlFor="grantSuggest">&nbsp;</label>
-            <button
-              type="button" id="grantSuggest" className="btn btn--ghost" title="Write a random one, it goes in their letter"
+            <button type="button" id="grantSuggest" className="btn btn--ghost" title="Write a random one, it goes in their letter"
               onClick={() => setIssued(issuedPassword())}
             >
               Suggest one
@@ -561,32 +492,22 @@ function GrantForm({
         </div>
       )}
       <div className="actions">
-        {!sure ? (
-          <button type="button" className="btn" disabled={busy} onClick={() => setSure(true)}>
-            {mode === 'new' ? 'Create the seat' : 'Give access'}
-          </button>
-        ) : (
-          <div className="dask" role="group" aria-label="Confirm the seat">
-            <p className="dask-title">
-              {mode === 'new'
-                ? `Open a new ${ROLE_LABEL[role]} seat for ${name.trim() || '@' + username.trim()}?`
-                : `Make @${username.trim()} a ${ROLE_LABEL[role]}?`}
-            </p>
-            <p className="dask-body">
-              {mode === 'new'
-                ? `This creates the account itself, not just a seat on it: the username becomes theirs, and ${email.trim() || 'the address above'} gets a letter with the temporary password, the desk link and the ${openCount} screen(s) this seat opens. Nobody, including you, can read that password back afterwards, so the letter is the copy that lasts.`
-                : 'This turns a reader account into staff. They can sign in to this desk as soon as they set up an authenticator, and everything they do is written under their name. An Owner seat can lock you out of this screen.'}
-            </p>
-            <div className="dask-acts">
-              <button type="button" className="btn btn--sm" disabled={busy} onClick={() => void grant()}>
-                {busy ? 'Working' : mode === 'new' ? 'Create the seat' : 'Grant the seat'}
-              </button>
-              <button type="button" className="btn btn--ghost btn--sm" disabled={busy} onClick={() => setSure(false)}>
-                Cancel
-              </button>
-            </div>
-          </div>
-        )}
+        <ConfirmButton
+          question={mode === 'new'
+            ? `Open a new ${ROLE_LABEL[role]} seat for ${name.trim() || '@' + username.trim()}?`
+            : `Make @${username.trim()} a ${ROLE_LABEL[role]}?`}
+          detail={mode === 'new'
+            ? `This creates the account itself, not just a seat on it: the username becomes theirs, and ${email.trim() || 'the address above'} gets a letter with the temporary password, the desk link and the ${openCount} screen(s) this seat opens. Nobody, including you, can read that password back afterwards, so the letter is the copy that lasts.`
+            : 'This turns a reader account into staff. They can sign in to this desk as soon as they set up an authenticator, and everything they do is written under their name. An Owner seat can lock you out of this screen.'}
+          className="btn"
+          title={mode === 'new'
+            ? 'Creates the account and the seat together, and posts the temporary password to the email above.'
+            : 'Gives the account typed above a staff seat at the role picked here.'}
+          disabled={busy}
+          onConfirm={() => grant()}
+        >
+          {mode === 'new' ? 'Create the seat' : 'Give access'}
+        </ConfirmButton>
         <span className="hint">
           {mode === 'new' && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())
             ? `The sign-in, the password and these ${openCount} screens are posted to ${email.trim()}.`
@@ -703,7 +624,7 @@ function SeatDesk({
           account was deleted since this list was read.
         </p>
         <div className="actions">
-          <button type="button" className="btn btn--ghost btn--sm" onClick={onBack}>
+          <button type="button" className="btn btn--ghost btn--sm" title="Goes back to the list of all seats." onClick={onBack}>
             All seats
           </button>
         </div>
@@ -732,7 +653,7 @@ function SeatDesk({
           </p>
         </div>
         <div className="lib-acts">
-          <button type="button" className="btn btn--ghost btn--sm" onClick={onBack}>
+          <button type="button" className="btn btn--ghost btn--sm" title="Goes back to the list of all seats." onClick={onBack}>
             All seats
           </button>
         </div>
@@ -773,43 +694,52 @@ function SeatDesk({
           )}
 
           {can(GATE) && isOwner && (
-            <AskButton
-              label={seat.is_enabled ? 'Switch seat off' : 'Switch seat back on'}
-              title={seat.is_enabled
+            <ConfirmButton
+              question={seat.is_enabled
                 ? `Switch @${seat.username}'s seat off?`
                 : `Switch @${seat.username}'s seat back on?`}
-              body={seat.is_enabled
+              detail={seat.is_enabled
                 ? 'Their open desk stops at the next click and they cannot sign in again until a seat is switched back on. Their reader account is untouched.'
                 : 'They can sign in to this desk again with the authenticator they already set up, and reach whatever screens this seat holds.'}
-              tone={seat.is_enabled ? 'danger' : 'calm'}
-              className={`btn btn--sm${seat.is_enabled ? '' : ' btn--ghost'}`}
+              className={`btn btn--sm${seat.is_enabled ? ' daccess-danger' : ' btn--ghost'}`}
+              title={seat.is_enabled
+                ? 'Switches this seat off; they are stopped at the next click and cannot sign in again.'
+                : 'Opens this seat again so the person can sign in and reach its screens.'}
               disabled={busy}
-              onRun={() => mutate(`admin/staff/${seat.username}/`, { is_enabled: !seat.is_enabled },
+              onConfirm={() => mutate(`admin/staff/${seat.username}/`, { is_enabled: !seat.is_enabled },
                 seat.is_enabled
                   ? `${seat.username}'s seat is switched off. Their open desk stops at the next click.`
                   : `${seat.username} can sign in again.`)}
-            />
+            >
+              {seat.is_enabled ? 'Switch seat off' : 'Switch seat back on'}
+            </ConfirmButton>
           )}
 
           {can(GATE) && isOwner && seat.enrolled && (
-            <AskButton
-              label="Reset authenticator"
-              title={`Unbind @${seat.username}'s authenticator?`}
-              body="The code on their phone stops working at once. They must scan a new one at the next sign-in, and the recovery codes you gave them still work until then."
+            <ConfirmButton
+              question={`Unbind @${seat.username}'s authenticator?`}
+              detail="The code on their phone stops working at once. They must scan a new one at the next sign-in, and the recovery codes you gave them still work until then."
+              className="btn btn--ghost btn--sm daccess-danger"
+              title="Unbinds the authenticator on this seat, so they must scan a new one at the next sign-in."
               disabled={busy}
-              onRun={() => mutate(`admin/staff/${seat.username}/reset-two-factor/`, {},
+              onConfirm={() => mutate(`admin/staff/${seat.username}/reset-two-factor/`, {},
                 `${seat.username}'s authenticator is unbound. They must scan a new one at the next sign-in.`)}
-            />
+            >
+              Reset authenticator
+            </ConfirmButton>
           )}
 
           {can(GATE) && isOwner && seat.is_enabled && !mine && (
-            <AskButton
-              label="Revoke access"
-              title={`End @${seat.username}'s access to the desk?`}
-              body="Every open session is revoked immediately and the seat cannot be signed back in. Their reader account and their letters are not touched, this only shuts the desk door."
+            <ConfirmButton
+              question={`End @${seat.username}'s access to the desk?`}
+              detail="Every open session is revoked immediately and the seat cannot be signed back in. Their reader account and their letters are not touched, this only shuts the desk door."
+              className="btn btn--ghost btn--sm daccess-danger"
+              title="Ends this seat's access to the desk at once; the reader account and the letters behind it are kept."
               disabled={busy}
-              onRun={() => mutate(`admin/staff/${seat.username}/revoke/`, {}, `Access ended for ${seat.username}.`)}
-            />
+              onConfirm={() => mutate(`admin/staff/${seat.username}/revoke/`, {}, `Access ended for ${seat.username}.`)}
+            >
+              Revoke access
+            </ConfirmButton>
           )}
 
           {isOwner && !mine && <SeatErase username={seat.username} busy={busy} onMutate={mutate} />}
@@ -839,20 +769,28 @@ function SeatDesk({
                 else setDraft({ ...draft, [key]: CYCLE[valueOf(key)] });
               }} />
               <div className="dkey-actions">
-                <AskButton
-                  label="Save screens"
-                  tone="calm"
+                <ConfirmButton
+                  question={`Rewrite @${seat.username}'s screens?`}
+                  detail={`${draftKeys.granted.length} granted beyond the role and ${draftKeys.denied.length} refused by name. The change lands on their next click, so a page they are reading at this moment changes shape under them.`}
                   className="btn btn--sm"
-                  title={`Rewrite @${seat.username}'s screens?`}
-                  body={`${draftKeys.granted.length} granted beyond the role and ${draftKeys.denied.length} refused by name. The change lands on their next click, so a page they are reading at this moment changes shape under them.`}
+                  title="Saves the screen changes made here to this seat; they land on the seat's next click."
                   disabled={busy || !dirty}
-                  onRun={() => mutate(`admin/staff/${seat.username}/`,
+                  onConfirm={() => mutate(`admin/staff/${seat.username}/`,
                     { granted_keys: draftKeys.granted, denied_keys: draftKeys.denied },
                     `Saved ${seat.username}'s screens. The change lands on their next click, no new code needed.`)}
-                />
-                <button type="button" className="btn btn--ghost btn--sm" disabled={busy || !dirty} onClick={() => setDraft({})}>
+                >
+                  Save screens
+                </ConfirmButton>
+                <ConfirmButton
+                  question="Throw away the screen changes made here?"
+                  detail="The ticks go back to what this seat already holds. Nothing is sent."
+                  className="btn btn--ghost btn--sm"
+                  title="Throws away the screen changes made here and keeps what the seat already has."
+                  disabled={busy || !dirty}
+                  onConfirm={() => setDraft({})}
+                >
                   Discard changes
-                </button>
+                </ConfirmButton>
                 <span className="hint">
                   {draftKeys.granted.length} granted · {draftKeys.denied.length} denied
                 </span>
@@ -867,7 +805,8 @@ function SeatDesk({
 
 /**
  * A select that asks before it signs. An uncontrolled select keeps the picked word
- * after a "no", so the write only ever happens from the sentence below it.
+ * after a "no", so the write only ever happens from the button below it, which wears
+ * the asking sheet and the working mark until the answer is back.
  */
 function AskSelect({
   id, value, options, title, body, disabled, onPick,
@@ -896,28 +835,27 @@ function AskSelect({
         ))}
       </select>
       {next && next !== value && (
-        <div className="dask" role="group" aria-label={title}>
-          <p className="dask-title">{title.replace(ROLE_LABEL[value], ROLE_LABEL[next])}</p>
-          <p className="dask-body">{body}</p>
-          <div className="dask-acts">
-            <button
-              type="button" className="btn btn--sm" disabled={working}
-              onClick={async () => {
-                setWorking(true);
-                try {
-                  await onPick(next);
-                  setNext(null);
-                } finally {
-                  setWorking(false);
-                }
-              }}
-            >
-              {working ? 'Working' : `Make it ${ROLE_LABEL[next]}`}
-            </button>
-            <button type="button" className="btn btn--ghost btn--sm" disabled={working} onClick={() => setNext(null)}>
-              Keep {ROLE_LABEL[value]}
-            </button>
-          </div>
+        <div className="dask-acts">
+          <ConfirmButton
+            question={title.replace(ROLE_LABEL[value], ROLE_LABEL[next])}
+            detail={body}
+            className="btn btn--sm"
+            title={`Signs this seat over to the ${ROLE_LABEL[next]} role, with the screens that come with it.`}
+            onConfirm={async () => {
+              setWorking(true);
+              try {
+                await onPick(next);
+                setNext(null);
+              } finally {
+                setWorking(false);
+              }
+            }}
+          >
+            {`Make it ${ROLE_LABEL[next]}`}
+          </ConfirmButton>
+          <button type="button" className="btn btn--ghost btn--sm" title="Cancels the role change; the seat keeps the role it has now." disabled={working} onClick={() => setNext(null)}>
+            Keep {ROLE_LABEL[value]}
+          </button>
         </div>
       )}
     </>
@@ -956,13 +894,13 @@ function ScreenPicker({
           <b>{open}</b> of {keys.length} screens open
         </p>
         <div className="lib-chips">
-          <button type="button" className="btn btn--ghost btn--sm" onClick={() => onSetAll('role')} title="Back to what this role gets by default">
+          <button type="button" className="btn btn--ghost btn--sm" title="Back to what this role gets by default" onClick={() => onSetAll('role')}>
             {ROLE_LABEL[role] || role} defaults
           </button>
-          <button type="button" className="btn btn--ghost btn--sm" onClick={() => onSetAll('none')} title="They open nothing but the desk itself">
+          <button type="button" className="btn btn--ghost btn--sm" title="They open nothing but the desk itself" onClick={() => onSetAll('none')}>
             None
           </button>
-          <button type="button" className="btn btn--ghost btn--sm" onClick={() => onSetAll('all')} title="Every screen in the desk">
+          <button type="button" className="btn btn--ghost btn--sm" title="Ticks every screen in the desk open for this seat." onClick={() => onSetAll('all')}>
             All
           </button>
         </div>
@@ -1026,9 +964,8 @@ function KeyGrid({
               {entries.map((entry) => {
                 const value = valueOf(entry.key);
                 return (
-                  <button
-                    type="button" key={entry.key} className={`dkey is-${value}`} onClick={() => onChange(entry.key)}
-                    title={`Role default: ${entry.roles.map((role) => ROLE_LABEL[role] || role).join(', ') || 'nobody'}`}
+                  <button type="button" key={entry.key} className={`dkey is-${value}`} title={`Cycles this screen for the seat: role default first, then extra grant, then explicit refusal. The roles that hold it by default are ${entry.roles.map((role) => ROLE_LABEL[role] || role).join(', ') || 'nobody'}.`}
+                    onClick={() => onChange(entry.key)}
                   >
                     {labelOf(entry.key)}
                     <em>{value === 'allow' ? 'extra' : value === 'deny' ? 'refused' : 'role default'}</em>
@@ -1083,14 +1020,18 @@ function SeatErase({
           onChange={(event) => setTyped(event.target.value)}
         />
       </div>
-      <button
-        type="button" className="btn daccess-danger" disabled={busy || !ready}
-        onClick={() => void onMutate(`admin/staff/${username}/delete/`,
+      <ConfirmButton
+        question={`Delete @${username}'s account for good?`}
+        detail="The account behind the seat goes too: the pieces, the letters and the messages leave with the login, and nothing of it comes back."
+        className="btn daccess-danger"
+        title="Owner only. Deletes the account behind this seat for good, with the reason and the username typed above."
+        disabled={busy || !ready}
+        onConfirm={() => onMutate(`admin/staff/${username}/delete/`,
           { reason: reason.trim(), confirm: typed.trim() },
           `@${username} is deleted: seat, login and everything the account held.`)}
       >
         {busy ? 'Working' : 'Delete the account'}
-      </button>
+      </ConfirmButton>
       {!ready && (
         <p className="hint">
           {reason.trim() ? 'Now type the username exactly.' : 'A reason first, then the username.'}

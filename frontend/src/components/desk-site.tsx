@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useEdition } from './Edition';
 import { Offline } from './desk-admin';
+import { ConfirmButton } from './desk-ask';
 import { api } from '@/lib/api';
 import { useSession } from '@/lib/session';
 
@@ -270,13 +271,7 @@ export function HomepagePane({ seated }: { seated: boolean }) {
       <h3>What opens the page</h3>
       <div className="home-rules">
         {LEAD_RULES.map(([id, label, hint]) => (
-          <button
-            key={id}
-            type="button"
-            className={`home-rule${settings.lead_mode === id ? ' is-on' : ''}`}
-            aria-pressed={settings.lead_mode === id}
-            onClick={() => up({ lead_mode: id })}
-          >
+          <button key={id} type="button" className={`home-rule${settings.lead_mode === id ? ' is-on' : ''}`} title="Sets what opens the front page; it goes live when the arrangement is saved." aria-pressed={settings.lead_mode === id} onClick={() => up({ lead_mode: id })}>
             <strong>{label}</strong>
             <em>{hint}</em>
           </button>
@@ -308,9 +303,15 @@ export function HomepagePane({ seated }: { seated: boolean }) {
           aria-label="Why this piece is pinned"
           onChange={(e) => setPin({ ...pin, note: e.target.value })}
         />
-        <button type="button" className="btn btn--sm" onClick={() => void addPin()}>
+        <ConfirmButton
+          question="Pin the chosen piece in this slot?"
+          detail="The slot takes the piece and the reason you wrote, and the page reads it on the next request."
+          className="btn btn--sm"
+          title="Pins the chosen piece in the slot picked above, with the reason you wrote."
+          onConfirm={() => addPin()}
+        >
           Pin it
-        </button>
+        </ConfirmButton>
       </div>
 
       {slots.length === 0 ? (
@@ -339,15 +340,33 @@ export function HomepagePane({ seated }: { seated: boolean }) {
                 <td>{s.note || 'No reason recorded.'}</td>
                 <td className="ta-r">
                   <span className="desk-rowbtns">
-                    <button type="button" className="btn btn--ghost btn--sm" onClick={() => void move(s, -1)} title="Move it up">
+                    <ConfirmButton
+                      question="Move this pin one place up its band?"
+                      detail="It trades places with the pin above it and the order is written at once."
+                      className="btn btn--ghost btn--sm"
+                      title="Move it up"
+                      onConfirm={() => move(s, -1)}
+                    >
                       Up
-                    </button>
-                    <button type="button" className="btn btn--ghost btn--sm" onClick={() => void move(s, 1)} title="Move it down">
+                    </ConfirmButton>
+                    <ConfirmButton
+                      question="Move this pin one place down its band?"
+                      detail="It trades places with the pin below it and the order is written at once."
+                      className="btn btn--ghost btn--sm"
+                      title="Move it down"
+                      onConfirm={() => move(s, 1)}
+                    >
                       Down
-                    </button>
-                    <button type="button" className="btn btn--ghost btn--sm" onClick={() => void dropPin(s)}>
+                    </ConfirmButton>
+                    <ConfirmButton
+                      question="Take this pin off the slot?"
+                      detail="The piece itself is untouched, only the pin goes."
+                      className="btn btn--ghost btn--sm"
+                      title="Takes this pin off the slot; the piece itself is kept."
+                      onConfirm={() => dropPin(s)}
+                    >
                       Take off
-                    </button>
+                    </ConfirmButton>
                   </span>
                 </td>
               </tr>
@@ -385,9 +404,16 @@ export function HomepagePane({ seated }: { seated: boolean }) {
       </div>
 
       <p className="home-save">
-        <button type="button" className="btn" onClick={() => void save()} disabled={busy}>
+        <ConfirmButton
+          question="Save the arrangement and write it to the live page?"
+          detail="Every switch and number here goes live on the next request."
+          className="btn"
+          title="Saves the front-page arrangement you have made here."
+          disabled={busy}
+          onConfirm={() => save()}
+        >
           {busy ? 'Saving' : 'Save the arrangement'}
-        </button>
+        </ConfirmButton>
         <em>Every switch here writes to the live page.</em>
       </p>
     </>
@@ -411,7 +437,7 @@ export function TaxonomyPane({ seated, owner }: { seated: boolean; owner: boolea
       </p>
       <div className="audit-chips" role="group" aria-label="Which list to work on">
         {doors.map(([id, label]) => (
-          <button key={id} type="button" className={`tag${door === id ? ' is-on' : ''}`} aria-pressed={door === id} onClick={() => setDoor(id)}>
+          <button key={id} type="button" className={`tag${door === id ? ' is-on' : ''}`} title={`Opens the ${label} list below so you can work on it.`} aria-pressed={door === id} onClick={() => setDoor(id)}>
             {label}
           </button>
         ))}
@@ -542,13 +568,25 @@ function TagDesk() {
               <td className="ta-r">
                 <span className="desk-rowbtns">
                   {t.merge_into && (
-                    <button type="button" className="btn btn--ghost btn--sm" onClick={() => void write(t.id, { merge_into: '' }, `${t.name} stands on its own again.`)}>
+                    <ConfirmButton
+                      question={`Let ${t.name} stand on its own again?`}
+                      detail={`It stops folding into ${t.merge_into} and its own page leads again.`}
+                      className="btn btn--ghost btn--sm"
+                      title="Lets this topic stand on its own again instead of folding into another."
+                      onConfirm={() => write(t.id, { merge_into: '' }, `${t.name} stands on its own again.`)}
+                    >
                       Unfold
-                    </button>
+                    </ConfirmButton>
                   )}
-                  <button type="button" className="btn btn--ghost btn--sm" onClick={() => void drop(t)}>
+                  <ConfirmButton
+                    question={`Remove ${t.name} from the register?`}
+                    detail="Pieces keep the mark they were filed with."
+                    className="btn btn--ghost btn--sm"
+                    title="Removes this topic from the register; the pieces wearing it keep the mark."
+                    onConfirm={() => drop(t)}
+                  >
                     Remove
-                  </button>
+                  </ConfirmButton>
                 </span>
               </td>
             </tr>
@@ -565,9 +603,15 @@ function TagDesk() {
           onChange={(e) => setFresh(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && void add()}
         />
-        <button type="button" className="btn btn--sm" onClick={() => void add()}>
+        <ConfirmButton
+          question="Put the new topic on the register?"
+          detail="It goes on the register under the name typed above."
+          className="btn btn--sm"
+          title="Registers the new topic typed above so pieces can wear it."
+          onConfirm={() => add()}
+        >
           Add a topic
-        </button>
+        </ConfirmButton>
       </p>
     </>
   );
@@ -659,12 +703,18 @@ function BylineDesk() {
               <td>{r.on ? 'Open' : 'Held back'}</td>
               <td className="ta-r">
                 <span className="desk-rowbtns">
-                  <button type="button" className="btn btn--ghost btn--sm" onClick={() => setOpen({ ...r })}>
+                  <button type="button" className="btn btn--ghost btn--sm" title="Opens this byline so you can edit the name, kind, bio and picture." onClick={() => setOpen({ ...r })}>
                     Profile
                   </button>
-                  <button type="button" className="btn btn--ghost btn--sm" onClick={() => void drop(r)}>
+                  <ConfirmButton
+                    question={`Remove ${r.name} from the byline list?`}
+                    detail="Their pieces keep the byline."
+                    className="btn btn--ghost btn--sm"
+                    title="Removes this byline from the list; the pieces already carrying it keep the name."
+                    onConfirm={() => drop(r)}
+                  >
                     Remove
-                  </button>
+                  </ConfirmButton>
                 </span>
               </td>
             </tr>
@@ -680,9 +730,7 @@ function BylineDesk() {
           aria-label="New byline name"
           onChange={(e) => setFresh(e.target.value)}
         />
-        <button
-          type="button"
-          className="btn btn--sm"
+        <button type="button" className="btn btn--sm" title="Opens a profile for the new byline named above, ready to fill in and add."
           onClick={() => {
             if (!fresh.trim()) {
               toast('A byline needs the name first.');
@@ -761,10 +809,16 @@ function BylineDesk() {
             </label>
           </div>
           <p className="home-save">
-            <button type="button" className="btn" onClick={() => void save()}>
+            <ConfirmButton
+              question={open.id ? `Save the changes to ${open.name}'s profile?` : `Add ${open.name.trim() || 'this byline'} to the byline list?`}
+              detail={open.id ? 'The name, kind, bio and picture seen here go to the site at once.' : 'It joins the byline list under the name typed above.'}
+              className="btn"
+              title={open.id ? 'Saves this byline profile to the site.' : 'Adds the new byline to the list.'}
+              onConfirm={() => save()}
+            >
               {open.id ? 'Save the profile' : 'Add the byline'}
-            </button>
-            <button type="button" className="btn btn--ghost" onClick={() => setOpen(null)}>
+            </ConfirmButton>
+            <button type="button" className="btn btn--ghost" title="Closes this profile without saving anything." onClick={() => setOpen(null)}>
               Close
             </button>
           </p>
@@ -886,9 +940,15 @@ function MenuDesk() {
                 <input className="switch" type="checkbox" checked={r.on} onChange={(e) => void write(r.id, { on: e.target.checked }, e.target.checked ? `${r.label} is back on the menu.` : `${r.label} is off the menu.`)} />
               </td>
               <td className="ta-r">
-                <button type="button" className="btn btn--ghost btn--sm" onClick={() => void drop(r)}>
+                <ConfirmButton
+                  question={`Take ${r.label} off the menu?`}
+                  detail="Only the menu door goes; nothing else is touched."
+                  className="btn btn--ghost btn--sm"
+                  title="Takes this door off the menu; the page it led to stays where it is."
+                  onConfirm={() => drop(r)}
+                >
                   Remove
-                </button>
+                </ConfirmButton>
               </td>
             </tr>
           ))}
@@ -922,9 +982,15 @@ function MenuDesk() {
             </option>
           ))}
         </select>
-        <button type="button" className="btn btn--sm" onClick={() => void add()}>
+        <ConfirmButton
+          question="Add this door to the menu?"
+          detail="It goes on the menu at the place picked above, at the end of its line."
+          className="btn btn--sm"
+          title="Adds the label and address typed above as a door on the menu."
+          onConfirm={() => add()}
+        >
           Add the door
-        </button>
+        </ConfirmButton>
       </div>
     </>
   );

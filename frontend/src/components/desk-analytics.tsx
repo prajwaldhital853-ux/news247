@@ -475,7 +475,7 @@ function Reviews({ rows, onOpen }: { rows: ReviewRow[]; onOpen: (id: number) => 
     <ul className="dash-reviews">
       {rows.map((r) => (
         <li key={r.id}>
-          <button type="button" className="li-btn" onClick={() => onOpen(r.id)}>
+          <button type="button" className="li-btn" title="Opens this piece in the editor so an editor can read it and decide on it." onClick={() => onOpen(r.id)}>
             <span className="dash-bar-title">{r.title}</span>
             <span className="hint">
               {r.author} · {r.kind === 'news' ? 'News' : 'Opinion'} · filed {fmtWhen(r.at)}
@@ -593,11 +593,11 @@ export function DashboardPane({
           </p>
         </div>
         <div className="actions">
-          <button className="btn btn--ghost btn--sm" type="button" onClick={() => setTick((n) => n + 1)}>
+          <button className="btn btn--ghost btn--sm" type="button" title="Reads the live tables again so every number catches up with the site." onClick={() => setTick((n) => n + 1)}>
             Read again
           </button>
           {onNew && (
-            <button className="btn btn--go btn--sm" type="button" onClick={onNew}>
+            <button className="btn btn--go btn--sm" type="button" title="Opens the blank form so you can file a new article." onClick={onNew}>
               New article
             </button>
           )}
@@ -681,10 +681,7 @@ export function DashboardPane({
           <p className="hint">The same tables as files. Traffic covers the last 30 days unless the desk asks otherwise.</p>
           <div className="dash-reports">
             {REPORTS.map(([kind, label]) => (
-              <button
-                className="btn btn--ghost btn--sm"
-                type="button"
-                key={kind}
+              <button key={kind} type="button" className="btn btn--ghost btn--sm" title={`Downloads the ${label.toLowerCase()} report as a CSV file.`}
                 disabled={filing !== ''}
                 onClick={() => void grab(kind)}
               >
