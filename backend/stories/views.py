@@ -85,6 +85,8 @@ def clock_in():
         trigger_letters(due_ids)
         from alerts.push import trigger_piece_push
         trigger_piece_push(due_ids)
+        from editions.service import schedule_auto_translations
+        schedule_auto_translations(due_ids)
 
 
 def ranked(filter_name, pool='all', scope='river'):

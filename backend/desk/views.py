@@ -399,6 +399,8 @@ def piece_edit(request, piece_id):
     # The same line as at filing: only a publishing seat moves the top-of-list marks (5).
     if not may_publish(role):
         allowed = [k for k in allowed if k not in ('featured', 'trending')]
+    from editions.service import mark_source_updated, source_hash_of
+    source_before = source_hash_of(piece)
     for k in allowed:
         if k in request.data:
             value = clean_body(request.data[k]) if k == 'body' else request.data[k]
@@ -418,6 +420,8 @@ def piece_edit(request, piece_id):
         piece.published_at = None
     settle_mins(piece)
     piece.save()
+    if source_hash_of(piece) != source_before:
+        mark_source_updated(piece)
     stamp(piece, request.user)
     audit(request.user, 'edit', piece.slug)
     return Response(piece_dict(piece))
@@ -449,6 +453,9 @@ def piece_publish(request, piece_id):
         piece.save()
         audit(request.user, 'unpublish', piece.slug)
     bust_home_cache()
+    if action == 'publish':
+        from editions.service import schedule_auto_translations
+        schedule_auto_translations([piece.pk])
     if action == 'publish' and not was_live:
         from letter.delivery import trigger_letters
         from alerts.push import trigger_piece_push
@@ -500,10 +507,14 @@ def piece_revert(request, piece_id):
                'mins', 'mins_locked', 'clickable', 'font_family', 'font_size',
                'img', 'alt', 'credit', 'body', 'ads_every', 'no_ads',
                'featured', 'trending']
+    from editions.service import mark_source_updated, source_hash_of
+    source_before = source_hash_of(piece)
     for k in allowed:
         if k in snap:
             setattr(piece, k, snap[k])
     piece.save()
+    if source_hash_of(piece) != source_before:
+        mark_source_updated(piece)
     # Restoring an earlier version does not delete the newer one (9.2).
     stamp(piece, request.user)
     audit(request.user, 'revert', piece.slug)
@@ -545,6 +556,7 @@ def piece_bulk(request):
         return Response({'detail': 'Your role cannot do that to these pieces.'}, status=403)
     done = 0
     newly_live = []
+    published_ids = []
     for piece in Piece.objects.filter(pk__in=ids):
         if action not in owner_only and (not role or not can_touch(role, piece.kind)):
             continue
@@ -594,9 +606,14 @@ def piece_bulk(request):
         stamp(piece, request.user)
         audit(request.user, f'bulk_{action}', piece.slug)
         done += 1
-        if action == 'publish' and not was_live:
-            newly_live.append(piece.pk)
+        if action == 'publish':
+            published_ids.append(piece.pk)
+            if not was_live:
+                newly_live.append(piece.pk)
     bust_home_cache()
+    if published_ids:
+        from editions.service import schedule_auto_translations
+        schedule_auto_translations(published_ids)
     if newly_live:
         from letter.delivery import trigger_letters
         from alerts.push import trigger_piece_push
@@ -645,6 +662,8 @@ def piece_approve(request, piece_id):
     audit(request.user, 'approve', piece.slug)
     if request.data.get('action') == 'publish':
         bust_home_cache()
+        from editions.service import schedule_auto_translations
+        schedule_auto_translations([piece.pk])
         if not was_live:
             from letter.delivery import trigger_letters
             from alerts.push import trigger_piece_push

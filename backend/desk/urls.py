@@ -1,5 +1,7 @@
 from django.urls import path
 
+from editions import views as editions_views
+
 from . import views
 
 urlpatterns = [
@@ -9,6 +11,9 @@ urlpatterns = [
     path('library/', views.library),
     path('pieces/', views.piece_create),
     path('pieces/bulk/', views.piece_bulk),
+    path('pieces/<int:piece_id>/translations/', editions_views.desk_translations),
+    path('pieces/<int:piece_id>/translations/generate/', editions_views.desk_translations_generate),
+    path('pieces/<int:piece_id>/translations/<str:lang>/', editions_views.desk_translation_detail),
     path('pieces/<int:piece_id>/', views.piece_edit),
     path('pieces/<int:piece_id>/publish/', views.piece_publish),
     path('pieces/<int:piece_id>/submit/', views.piece_submit),

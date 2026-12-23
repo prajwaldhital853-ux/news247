@@ -9,6 +9,7 @@ import { AuditPane } from './desk-audit';
 import { ConfirmButton } from './desk-ask';
 import { HomepagePane, TaxonomyPane } from './desk-site';
 import { RichEditor } from './desk-editor';
+import { TranslationsPanel } from './desk-translations';
 import { Pager } from './Pager';
 import DeskSignIn from './desk-signin';
 import { AccessPane } from './desk-access';
@@ -2663,9 +2664,9 @@ export function Desk() {
                   </span>
                 </div>
                 <p className="hint">
-                  The edition a reader picks at the top of the page turns the whole site into that language. A writer
-                  may file in more than one edition; until then a reader in another edition is offered the original,
-                  never a machine&apos;s guess at it.
+                  Written in the original language. Use Translations below to generate the other five languages once and save
+                  them, then review, edit, approve and publish each one. Readers only see a translation marked Published;
+                  other languages show the original text until its translation is live.
                 </p>
 
                 <div className="field">
@@ -2831,6 +2832,8 @@ export function Desk() {
                     {c.publish === 'draft' ? 'Save draft' : c.publish === 'later' ? 'Schedule it' : 'Publish'}
                   </ConfirmButton>
                 </div>
+
+                <TranslationsPanel pieceId={editing} sourceLang={c.lang} />
 
                 <div className="desk-notes">
                   <h3>Editor notes</h3>

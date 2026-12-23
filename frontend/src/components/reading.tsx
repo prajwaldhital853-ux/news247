@@ -176,7 +176,7 @@ function LetterLine() {
   );
 }
 
-interface AutoText { title: string; dek: string; body: string; lang: string; machine: boolean }
+interface AutoText { title: string; dek: string; body: string; lang: string }
 
 const autoTextCache = new Map<string, AutoText>();
 
@@ -190,7 +190,8 @@ export function ReadPage({ piece }: { piece: PieceDetail }) {
   const [autoText, setAutoText] = useState<AutoText | null>(null);
   const [trBusy, setTrBusy] = useState(false);
   useEffect(() => {
-    if (lang === 'en' || lang === sourceLang || (lang === 'ne' && piece.title_ne)) {
+    const humanPair = (piece.pair || []).some((p) => p.lang === lang);
+    if (lang === sourceLang || humanPair || (lang === 'ne' && piece.title_ne)) {
       setAutoText(null);
       setTrBusy(false);
       return;
@@ -205,7 +206,7 @@ export function ReadPage({ piece }: { piece: PieceDetail }) {
       .then((d) => {
         if (!on) return;
         if (d && d.title && (d.translated || d.human)) {
-          const row: AutoText = { title: d.title, dek: d.dek || '', body: d.body || '', lang, machine: !!d.translated && !d.human };
+          const row: AutoText = { title: d.title, dek: d.dek || '', body: d.body || '', lang };
           autoTextCache.set(key, row);
           setAutoText(row);
         } else {
@@ -215,7 +216,7 @@ export function ReadPage({ piece }: { piece: PieceDetail }) {
       })
       .catch(() => { if (on) { setAutoText(null); setTrBusy(false); } });
     return () => { on = false; };
-  }, [lang, piece.slug, piece.lang, piece.title_ne, sourceLang]);
+  }, [lang, piece.slug, piece.lang, piece.title_ne, sourceLang, piece.pair]);
 
   const activeTr = autoText && autoText.lang === lang ? autoText : null;
   const viewBody = activeTr ? activeTr.body : piece.body;
@@ -395,8 +396,8 @@ export function ReadPage({ piece }: { piece: PieceDetail }) {
         piece.dek ? <p className="dek">{piece.dek}</p> : null
       )}
 
-      {(trBusy || (activeTr && activeTr.machine)) && (
-        <p className="mt-note hint">{trBusy ? ui('Translating article...') : ui('Machine translated for this language setting.')}</p>
+      {trBusy && (
+        <p className="mt-note hint">{ui('Translating article...')}</p>
       )}
 
       <div className="toolbar">
