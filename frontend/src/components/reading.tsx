@@ -194,6 +194,7 @@ export function ReadPage({ piece, preview = false }: { piece: PieceDetail; previ
   const { ui, lang, locDate, locNum, fmtViews, toast } = useEdition();
   const isNews = piece.kind === 'news';
   const src = imgSrc(piece.img);
+  const [badImg, setBadImg] = useState<string | null>(null);
   const langAttr = lang === 'en' ? undefined : lang;
 
   const sourceLang = (piece.lang || 'en') as string;
@@ -389,19 +390,19 @@ export function ReadPage({ piece, preview = false }: { piece: PieceDetail; previ
 
       <h1 lang={textLang} data-lang={textLang}>{viewTitle}</h1>
 
-      {!isNews && <AuthorLine item={piece} big />}
+      {!isNews && !piece.sponsored && <AuthorLine item={piece} big />}
 
-      {src && (
+      {src && badImg !== src && (
         <figure>
           <div className={isNews ? 'shot shot--news' : 'shot'}>
-            <img src={src} alt={piece.alt || viewTitle} loading="eager" fetchPriority="high" decoding="async" onError={(e) => e.currentTarget.remove()} />
+            <img ref={(el) => { if (el && el.complete && el.naturalWidth === 0) setBadImg(src); }} src={src} alt={piece.alt || viewTitle} loading="eager" fetchPriority="high" decoding="async" onError={() => setBadImg(src)} />
           </div>
           {piece.credit && <figcaption className="credit latin">{piece.credit}</figcaption>}
         </figure>
       )}
 
       <p className="byline">
-        {isNews && piece.author && <span className="who latin">{piece.author}</span>}
+        {(isNews || piece.sponsored) && piece.author && <span className="who latin">{piece.author}</span>}
         <span>{locDate(piece.when)}</span>
         {piece.time && <span>{piece.time}</span>}
         {!isNews && piece.mins > 0 && (
@@ -411,6 +412,25 @@ export function ReadPage({ piece, preview = false }: { piece: PieceDetail; previ
       </p>
 
       {viewDek ? <p className="dek" lang={textLang} data-lang={textLang}>{viewDek}</p> : null}
+
+      <div className="toolbar">
+        <span className="toolbar-k">{ui('Share')}</span>
+        <button className="share-btn" data-share="email" type="button" onClick={() => share('email')}>{ui('Email')}</button>
+        <button className="share-btn" data-share="fb" type="button" onClick={() => share('fb')}>Facebook</button>
+        <button className="share-btn" data-share="wa" type="button" onClick={() => share('wa')}>WhatsApp</button>
+        <button className="share-btn" data-share="x" type="button" onClick={() => share('x')}>X</button>
+        <button className="share-btn" data-share="copy" type="button" onClick={() => share('copy')}>{ui('Copy link')}</button>
+        <button className="share-btn" data-share="native" type="button" onClick={() => share('native')}>{ui('More')}</button>
+        <span className="toolbar-gap"></span>
+        <button
+          className={saved ? 'share-btn is-on' : 'share-btn'}
+          data-save={piece.title}
+          type="button"
+          onClick={onSave}
+        >
+          {ui(saved ? 'Saved on this device' : 'Save for later')}
+        </button>
+      </div>
 
       {piece.sponsored && (
         <p className="mt-note" role="note">
@@ -450,25 +470,6 @@ export function ReadPage({ piece, preview = false }: { piece: PieceDetail; previ
           </button>
         </div>
       )}
-
-      <div className="toolbar">
-        <span className="toolbar-k">{ui('Share')}</span>
-        <button className="share-btn" data-share="email" type="button" onClick={() => share('email')}>{ui('Email')}</button>
-        <button className="share-btn" data-share="fb" type="button" onClick={() => share('fb')}>Facebook</button>
-        <button className="share-btn" data-share="wa" type="button" onClick={() => share('wa')}>WhatsApp</button>
-        <button className="share-btn" data-share="x" type="button" onClick={() => share('x')}>X</button>
-        <button className="share-btn" data-share="copy" type="button" onClick={() => share('copy')}>{ui('Copy link')}</button>
-        <button className="share-btn" data-share="native" type="button" onClick={() => share('native')}>{ui('More')}</button>
-        <span className="toolbar-gap"></span>
-        <button
-          className={saved ? 'share-btn is-on' : 'share-btn'}
-          data-save={piece.title}
-          type="button"
-          onClick={onSave}
-        >
-          {ui(saved ? 'Saved on this device' : 'Save for later')}
-        </button>
-      </div>
 
       {/* The sub-sections inside News, built from the desk's own list. */}
       {isNews && (
@@ -524,18 +525,20 @@ export function ReadPage({ piece, preview = false }: { piece: PieceDetail; previ
       {!preview && <LetterLine />}
       </section>
 
-      <aside className="aside">
-        {related.length > 0 && (
-          <div className="panel">
-            <h4>{ui(isNews ? 'Related news' : 'Related pieces')}</h4>
-            <ul className="list">
-              {related.map((item) => <PlainCard key={item.slug} item={item} />)}
-            </ul>
-          </div>
-        )}
-        {/* A no-ads piece carries nothing paid anywhere on its page (1.1). */}
-        {!preview && !piece.no_ads && piece.ads_enabled !== false && <AdTall ad={slot3} slotLabel={ui('Slot 3.')} />}
-      </aside>
+      {(related.length > 0 || (!preview && !piece.no_ads && piece.ads_enabled !== false && !!slot3 && slot3.state !== 'closed')) && (
+        <aside className="aside">
+          {related.length > 0 && (
+            <div className="panel">
+              <h4>{ui(isNews ? 'Related news' : 'Related pieces')}</h4>
+              <ul className="list">
+                {related.map((item) => <PlainCard key={item.slug} item={item} />)}
+              </ul>
+            </div>
+          )}
+          {/* A no-ads piece carries nothing paid anywhere on its page (1.1). */}
+          {!preview && !piece.no_ads && piece.ads_enabled !== false && <AdTall ad={slot3} slotLabel={ui('Slot 3.')} />}
+        </aside>
+      )}
     </div>
   );
 }

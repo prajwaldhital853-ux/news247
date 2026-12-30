@@ -79,9 +79,10 @@ function CardShot({ item, eager = false }: { item: Piece; eager?: boolean }) {
   const { txt } = useEdition();
   const s = txt(item);
   const src = imgSrc(item.img);
+  const [badSrc, setBadSrc] = useState<string | null>(null);
   const clickable = item.clickable !== false;
   const href = pieceHref(item);
-  if (!src) return null;
+  if (!src || badSrc === src) return null;
   const img = (
     <img
       key={src}
@@ -90,7 +91,8 @@ function CardShot({ item, eager = false }: { item: Piece; eager?: boolean }) {
       loading={eager ? 'eager' : 'lazy'}
       fetchPriority={eager ? 'high' : undefined}
       decoding="async"
-      onError={(e) => e.currentTarget.remove()}
+      ref={(el) => { if (el && el.complete && el.naturalWidth === 0) setBadSrc(src); }}
+      onError={() => setBadSrc(src)}
     />
   );
   return clickable
@@ -121,7 +123,7 @@ export function Card({ item }: { item: Piece }) {
         </p>
         <h3 lang={langAttr}>{clickable ? <a href={href}>{s.title}</a> : s.title}</h3>
         {s.dek ? <p className="dek" lang={langAttr}>{s.dek}</p> : null}
-        {!isNews && <AuthorLine item={item} />}
+        {!isNews && !item.sponsored && <AuthorLine item={item} />}
         <CardShot item={item} />
         <p className="foot-row">
           <Meta item={item} />
@@ -170,7 +172,7 @@ export function Feature({ item }: { item: Piece }) {
       </p>
       <h2 lang={langAttr}>{clickable ? <a href={href}>{s.title}</a> : s.title}</h2>
       {s.dek ? <p className="dek" lang={langAttr}>{s.dek}</p> : null}
-      {!isNews && <AuthorLine item={item} />}
+      {!isNews && !item.sponsored && <AuthorLine item={item} />}
       <CardShot item={item} eager />
       <p className="foot-row">
         <Meta item={item} />

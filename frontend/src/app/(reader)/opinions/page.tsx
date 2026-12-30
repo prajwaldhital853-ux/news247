@@ -29,6 +29,7 @@ export default function OpinionsPage() {
         <section>
           <River
             tags={SUBJECT_TAGS}
+            hideMainRail
             showSubs={true}
             subPool="opinion"
             pool="opinion"

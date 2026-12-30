@@ -89,7 +89,7 @@ p { margin: 0; }
   margin-inline-start: 0;
 }
 .logo { display: inline-flex; align-items: center; }
-.logo-img { height: 60px; width: auto; display: block; }
+.logo-img { height: 44px; width: auto; display: block; }
 
 .quicksearch { flex: 1; display: flex; gap: 8px; justify-content: flex-end; }
 .quicksearch input {
@@ -120,7 +120,7 @@ p { margin: 0; }
 @media (max-width: 620px) {
   .masthead-in { flex-wrap: wrap; }
   .mark { flex: 1; }
-  .logo-img { height: 48px; }
+  .logo-img { height: 32px; }
   .quicksearch { order: 3; flex-basis: 100%; justify-content: flex-start; padding-bottom: 10px; }
   .quicksearch input { max-width: none; }
 }
@@ -500,7 +500,7 @@ a.author-name:hover { color: var(--accent); }
 
 /* ------------------------------------------------------------------ article */
 
-.read { max-width: 720px; margin: 0 auto; padding: 20px 16px 46px; }
+.read { max-width: 720px; width: 100%; justify-self: center; margin: 0 auto; padding: 20px 16px 46px; }
 @media (max-width: 620px) { .read { padding: 18px 22px 40px; } }
 .read .kicker-row { margin-bottom: 10px; }
 .read h1 { font-size: clamp(26px, 6vw, 40px); }
@@ -947,6 +947,14 @@ button[disabled] { cursor: progress; opacity: .72; }
 }
 .pref:hover { border-color: #6a6a72; color: #fff; }
 .pref.is-on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+/* The in-piece letter form sits on page paper rather than the dark footer, so in
+   light mode its ticks and boxes fill white and the selected tick wears a dark ring. */
+.read .news-signup { border-top-color: var(--line); }
+.read .news-signup p { color: var(--muted); }
+.read .pref { background: var(--field); border-color: var(--line); color: var(--ink); }
+.read .pref:hover { border-color: var(--ink); color: var(--ink); }
+.read .pref.is-on { background: var(--field); border-color: var(--ink); color: var(--ink); }
+.read .signup-row .input { background: var(--field); border-color: var(--line); color: var(--ink); }
 .signup-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .signup-row .input { flex: 1; min-width: 200px; background: #17171a; border-color: #2e2e33; color: #fff; }
 .fine { font-size: 12px; color: #7e7e86; margin-top: 20px; max-width: 76ch; }

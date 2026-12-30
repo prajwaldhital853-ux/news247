@@ -1,7 +1,7 @@
 import { HOME_TAGS } from "@/lib/i18n";
 import { River } from "@/components/River";
 import { AdSlot1, Aside } from "@/components/aside";
-import { InBriefBand, MostReadBand, Ticker } from "@/components/home";
+import { Ticker } from "@/components/home";
 
 export default function HomePage() {
   return (
@@ -9,7 +9,6 @@ export default function HomePage() {
       <Ticker />
       <div className="layout layout--2">
         <section>
-          <div className="bands"><MostReadBand /><InBriefBand /></div>
           <River
             rail="row"
             tags={HOME_TAGS}

@@ -68,11 +68,13 @@ export function River({
   initialTag,
   underLeadAd,
   moreLabel = 'Load older',
+  hideMainRail = false,
 }: {
   endNote: string;
   authoredLead?: React.ReactNode;
   beforeTitle?: React.ReactNode;
   tags?: [string, string, string?][];
+  hideMainRail?: boolean;
   /** row: a horizontal chip line inside the page's own section. strip: the home page.
       none: a feed without a filter row. */
   rail?: 'row' | 'strip' | 'none';
@@ -294,11 +296,14 @@ export function River({
     }
   }
 
+  const mainRow = hideMainRail ? [] : index;
   const railBlock = rail !== 'none' && !lock ? (
     <>
-      <div className="tagrail" id="tags">
-        {index.map((c) => tagChip(c))}
-      </div>
+      {mainRow.length > 0 && (
+        <div className="tagrail" id="tags">
+          {mainRow.map((c) => tagChip(c))}
+        </div>
+      )}
       {subChips.length > 0 && (
         <div className="rail-subs">{subChips.map((c) => tagChip(c, true))}</div>
       )}
