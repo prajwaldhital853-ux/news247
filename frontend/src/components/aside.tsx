@@ -163,64 +163,53 @@ export function OpinionsAside() {
       </div>
       <div className="panel">
         <h4>{ui('The article letter')}</h4>
-        <p>{ui('Every opinion piece we publish, once in your inbox. Free, no account needed beyond an email.')}</p>
+        <p>{ui('Tick the subjects you want and only those pieces reach your inbox, free. No account or password needed, just one click to confirm your email.')}</p>
+        <p style={{ marginTop: '10px' }}>
+          <a className="btn btn--ghost btn--sm" href="/#foot">{ui('Choose letter subjects')}</a>
+        </p>
       </div>
       <AdTall ad={sideAd} slotLabel={ui('Side column slot.')} />
     </aside>
   );
 }
 
-export function Aside({ archiveHref = '/archive' }: { archiveHref?: string }) {
+function urlB64ToUint8(base64String: string) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = window.atob(base64);
+  return Uint8Array.from(Array.from(raw).map((ch) => ch.charCodeAt(0)));
+}
+
+/* Real Web Push subscribe/unsubscribe shared by the home rail and Saved page
+   (7.3, 7.4, 7.7). All hooks sit at the top so it can render anywhere safely. */
+export function PushAlertsCard({ bare = false }: { bare?: boolean }) {
   const { ui, toast } = useEdition();
-  const cfg = useHome();
-  const [opinionWeek, setOpinionWeek] = useState<Piece[]>([]);
-  const [shelf, setShelf] = useState<Piece[]>([]);
-  const [slot3, setSlot3] = useState<AdCreative | null>(null);
-
-  useEffect(() => {
-    let on = true;
-    void shelvesData().then((d) => {
-      if (!on || !d) return;
-      setOpinionWeek(d.opinionWeek || []);
-      setShelf(d.archiveShelf || []);
-    });
-    void adsSlots().then((slots) => { if (on) setSlot3(slots['3'] || null); });
-    return () => { on = false; };
-  }, []);
-
-  /* The whole column is the desk's call (10.1): closed, the river takes the page. */
-  if (cfg && !cfg.bands.aside) return null;
-
   const [pushOn, setPushOn] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   useEffect(() => {
     if (typeof window === 'undefined' || !('serviceWorker' in navigator) || !('PushManager' in window)) return;
-    navigator.serviceWorker.getRegistration('/sw.js').then((reg) => reg && reg.pushManager.getSubscription())
-      .then((sub) => setPushOn(!!sub)).catch(() => {});
+    navigator.serviceWorker.getRegistration('/sw.js')
+      .then((reg) => (reg ? reg.pushManager.getSubscription() : null))
+      .then((sub) => setPushOn(!!sub))
+      .catch(() => {});
   }, []);
-
-  const urlB64ToUint8 = (base64String: string) => {
-    const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
-    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
-    const raw = window.atob(base64);
-    return Uint8Array.from(Array.from(raw).map((ch) => ch.charCodeAt(0)));
-  };
 
   const alertClick = async () => {
     if (typeof window === 'undefined' || !('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) {
-      toast(ui('This browser cannot receive site alerts. On an iPhone, add News247 to the Home Screen first.'));
+      toast(ui('This browser cannot receive site alerts directly. On an iPhone, add News247 to the Home Screen first.'));
       return;
     }
     setPushBusy(true);
     try {
       const reg = await navigator.serviceWorker.register('/sw.js');
+      await navigator.serviceWorker.ready;
       const existing = await reg.pushManager.getSubscription();
       if (pushOn && existing) {
         await fetch('/api/alerts/subscribe/', {
           method: 'DELETE',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ endpoint: existing.endpoint }),
-        });
+        }).catch(() => {});
         await existing.unsubscribe();
         setPushOn(false);
         toast(ui('Alerts are off for this browser.'));
@@ -246,13 +235,56 @@ export function Aside({ archiveHref = '/archive' }: { archiveHref?: string }) {
       });
       if (!res.ok) throw new Error('Save failed');
       setPushOn(true);
-      toast(ui('Alerts are on. Breaking pieces and the day\'s opinion will reach this device.'));
+      toast(ui('Alerts are on. Breaking alerts will link straight to the story.'));
     } catch {
       toast(ui('The browser could not turn on alerts right now.'));
     } finally {
       setPushBusy(false);
     }
   };
+
+  const body = (
+    <>
+      <p>{ui('At most three alerts a day, only for breaking news or the day\'s lead opinion. Every alert opens the piece itself.')}</p>
+      <p style={{ marginTop: '10px' }}>
+        <button className="btn btn--accent btn--sm" id="alertBtn" type="button" disabled={pushBusy} onClick={alertClick}>
+          {ui(pushOn ? 'Turn off alerts' : pushBusy ? 'Working...' : 'Turn on alerts')}
+        </button>
+      </p>
+      <p className="hint" style={{ marginTop: '8px' }}>
+        {ui('Android and desktop browsers work directly. On an iPhone, add News247 to the Home Screen first and allow notifications in the two iOS prompts; Apple drops an unused Home Screen registration after about a week. To unsubscribe anytime, press Turn off alerts above or block News247 in your browser site permission settings.')}
+      </p>
+    </>
+  );
+  if (bare) return body;
+  return (
+    <div className="panel">
+      <h4>{ui('Breaking alerts')}</h4>
+      {body}
+    </div>
+  );
+}
+
+export function Aside({ archiveHref = '/archive' }: { archiveHref?: string }) {
+  const { ui } = useEdition();
+  const cfg = useHome();
+  const [opinionWeek, setOpinionWeek] = useState<Piece[]>([]);
+  const [shelf, setShelf] = useState<Piece[]>([]);
+  const [slot3, setSlot3] = useState<AdCreative | null>(null);
+
+  useEffect(() => {
+    let on = true;
+    void shelvesData().then((d) => {
+      if (!on || !d) return;
+      setOpinionWeek(d.opinionWeek || []);
+      setShelf(d.archiveShelf || []);
+    });
+    void adsSlots().then((slots) => { if (on) setSlot3(slots['3'] || null); });
+    return () => { on = false; };
+  }, []);
+
+  /* The whole column is the desk's call (10.1): closed, the river takes the page. */
+  if (cfg && !cfg.bands.aside) return null;
 
   return (
     <aside className="aside">
@@ -273,18 +305,7 @@ export function Aside({ archiveHref = '/archive' }: { archiveHref?: string }) {
         </p>
       </div>
 
-      <div className="panel">
-        <h4>{ui('Breaking alerts')}</h4>
-        <p>{ui('We send an alert only for breaking news and for the day\'s lead opinion. Nothing else.')}</p>
-        <p style={{ marginTop: '10px' }}>
-          <button className="btn btn--accent btn--sm" id="alertBtn" type="button" disabled={pushBusy} onClick={alertClick}>
-            {ui(pushOn ? 'Turn off alerts' : pushBusy ? 'Turning on...' : 'Turn on alerts')}
-          </button>
-        </p>
-        <p className="hint" style={{ marginTop: '8px' }}>
-          {ui('On an iPhone, add News247 to the Home Screen first. Safari only delivers alerts to an installed site.')}
-        </p>
-      </div>
+      <PushAlertsCard />
 
       <AdTall ad={slot3} slotLabel={ui('Side column slot.')} />
     </aside>

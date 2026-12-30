@@ -23,6 +23,7 @@ interface TrRow {
 interface TrPack {
   source_lang: string;
   piece_published: boolean;
+  sync_translations: boolean;
   rows: TrRow[];
 }
 
@@ -130,6 +131,61 @@ export function TranslationsPanel({ pieceId, sourceLang }: { pieceId: number | n
     }
   };
 
+  const toggleSync = async () => {
+    if (pieceId == null || !pack) return;
+    const next = !pack.sync_translations;
+    setBusy(true);
+    try {
+      const res = await deskApi(`/api/desk/pieces/${pieceId}/translations/`, {
+        method: 'PATCH',
+        body: JSON.stringify({ sync_translations: next }),
+      });
+      const d = await res.json().catch(() => null);
+      if (!res.ok || !d) {
+        toast((d && d.detail) || 'Could not save the sync setting.');
+        return;
+      }
+      setPack(d);
+      toast(next
+        ? 'Sync on: outdated translations are hidden from readers when the original changes.'
+        : 'Sync off: published translations stay live until you unpublish them.');
+    } catch {
+      toast('The desk API could not be reached.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const bulk = async (action: 'approve' | 'publish' | 'unpublish') => {
+    if (pieceId == null) return;
+    setBusy(true);
+    try {
+      const res = await deskApi(`/api/desk/pieces/${pieceId}/translations/publish/`, {
+        method: 'POST',
+        body: JSON.stringify({ action }),
+      });
+      const d = await res.json().catch(() => null);
+      if (!res.ok || !d) {
+        toast((d && d.detail) || 'That batch action could not be saved.');
+        return;
+      }
+      setPack(d);
+      if (action === 'approve') {
+        toast(d.skipped
+          ? `Approved ${d.changed} language(s). Skipped ${d.skipped} that still need updating from the latest original.`
+          : `Approved ${d.changed} language(s). They are not live until Published.`);
+      } else if (action === 'publish') {
+        toast(`Published ${d.changed} approved translation(s) together${pack && !pack.piece_published ? ' with the original' : ''}.`);
+      } else {
+        toast(`Moved ${d.changed} live translation(s) back to Approved. Readers now see the original text.`);
+      }
+    } catch {
+      toast('The desk API could not be reached.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const openEditor = (row: TrRow) => {
     if (openLang === row.lang) {
       setOpenLang('');
@@ -157,6 +213,9 @@ export function TranslationsPanel({ pieceId, sourceLang }: { pieceId: number | n
   const pendingList = rows.filter((r) => !r.generated || r.needs_review || r.status === 'pending' || r.status === 'ai_translated' || r.status === 'under_review');
   const missingOrStale = rows.filter((r) => !r.generated || r.needs_review || r.status === 'pending');
   const approvedReady = rows.filter((r) => r.status === 'approved');
+  const publishableApproved = approvedReady.filter((r) => r.title);
+  const liveRows = rows.filter((r) => r.status === 'published');
+  const syncOn = pack ? pack.sync_translations : true;
   const unsavedLangNote = pack && pack.source_lang !== sourceLang;
 
   return (
@@ -168,6 +227,17 @@ export function TranslationsPanel({ pieceId, sourceLang }: { pieceId: number | n
       <p className="hint">
         Statuses: Pending (in queue) &middot; AI translated (draft saved) &middot; Under review &middot; Approved (editors accepted) &middot; Published (live for readers). Only Published translations are shown to readers.
       </p>
+      <div className="field" style={{ margin: '8px 0' }}>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+          <input type="checkbox" checked={syncOn} disabled={busy || pack == null} onChange={() => void toggleSync()} />
+          <strong>Keep original and translations synchronized</strong>
+        </label>
+        <p className="hint" style={{ margin: '4px 0 0' }}>
+          {syncOn
+            ? 'On: if the original is edited, outdated translations are hidden from readers straight away until you update and publish them. Approve the languages, then press Publish together so everything goes live at the same time.'
+            : 'Off: the last published translation stays live even after the original changes, until you unpublish or replace it.'}
+        </p>
+      </div>
       {unsavedLangNote && (
         <p className="hint">Original language was changed to {LANG_LABEL[sourceLang] || sourceLang}. Save the piece first so translation targets update.</p>
       )}
@@ -185,8 +255,40 @@ export function TranslationsPanel({ pieceId, sourceLang }: { pieceId: number | n
         >
           {busy ? 'Translating...' : 'Translate missing or updated'}
         </ConfirmButton>
+        <ConfirmButton
+          className="btn btn--ghost btn--sm"
+          disabled={busy || unsavedLangNote || !rows.some((r) => (r.status === 'ai_translated' || r.status === 'under_review') && r.title)}
+          question="Approve all up-to-date reviewed drafts?"
+          detail="Every AI translated or Under review version that matches the current original moves to Approved. Any language still needing update is skipped."
+          title="Approve the current batch for release"
+          onConfirm={async () => { await bulk('approve'); }}
+        >
+          Approve all ready
+        </ConfirmButton>
+        <ConfirmButton
+          className="btn btn--sm"
+          disabled={busy || unsavedLangNote || publishableApproved.length === 0}
+          question="Publish all approved translations together?"
+          detail={`All ${publishableApproved.length} approved language(s) go live at the same moment${pack && !pack.piece_published ? ', and the original article is published too' : ''}. Use this after reviewing so readers get matching versions.`}
+          title="Publish original and approved translations together"
+          onConfirm={async () => { await bulk('publish'); }}
+        >
+          Publish approved together
+        </ConfirmButton>
+        {liveRows.length > 0 && (
+          <ConfirmButton
+            className="btn btn--ghost btn--sm"
+            disabled={busy}
+            question="Unpublish all live translations?"
+            detail="All published translations return to Approved (kept, not deleted). Readers see the original language until you publish again."
+            title="Take all AI translations off reader pages"
+            onConfirm={async () => { await bulk('unpublish'); }}
+          >
+            Unpublish all
+          </ConfirmButton>
+        )}
         {approvedReady.length > 0 && (
-          <span className="hint">{approvedReady.length} approved translation(s) accepted, not yet live.</span>
+          <span className="hint">{approvedReady.length} approved translation(s) accepted.</span>
         )}
       </div>
 
@@ -199,6 +301,9 @@ export function TranslationsPanel({ pieceId, sourceLang }: { pieceId: number | n
             <span className={STATUS_CHIP[row.status]}>{STATUS_LABEL[row.status]}</span>
             {row.edited && <span className="chip chip--draft">Edited by desk</span>}
             {row.needs_review && <span className="chip chip--clock">Original updated: review</span>}
+            {row.status === 'published' && row.needs_review && syncOn && (
+              <span className="chip chip--draft">Hidden from readers until updated</span>
+            )}
           </div>
           {row.error && <p className="hint" style={{ color: 'var(--accent)' }}>{row.error}</p>}
           {row.generated && (

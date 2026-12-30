@@ -4,6 +4,7 @@ from datetime import timedelta
 from xml.sax.saxutils import escape
 
 from django.http import HttpResponse
+from django.db.models.functions import TruncMonth
 from django.utils import timezone
 
 from stories.models import Piece
@@ -63,14 +64,25 @@ def news_sitemap(request):
 
 
 def sitemap_xml(request):
+    """Rolling list (12.4): newest pieces first under a hard cap so the file never
+    balloons, plus the background archive month pages for search indexing (11.2)."""
     base = site_base()
     rows = []
-    for path, prio in (('/', '1.0'), ('/news', '0.9'), ('/opinions', '0.9'), ('/stories', '0.8'), ('/about', '0.5'), ('/contact', '0.5')):
+    for path, prio in (('/', '1.0'), ('/news', '0.9'), ('/opinions', '0.9'), ('/stories', '0.8'),
+                       ('/search', '0.5'), ('/write', '0.4'), ('/advertise', '0.4'),
+                       ('/about', '0.5'), ('/contact', '0.5')):
         rows.append(f'<url><loc>{base}{path}</loc><priority>{prio}</priority></url>')
+    months = (
+        Piece.objects.filter(published=True, deleted_at__isnull=True, published_at__isnull=False)
+        .annotate(month=TruncMonth('published_at'))
+        .values_list('month', flat=True).distinct().order_by('-month')[:240]
+    )
+    for m in months:
+        rows.append(f'<url><loc>{base}/archive/?m={m.strftime("%Y-%m")}</loc><priority>0.4</priority></url>')
     pieces = (
         Piece.objects.filter(published=True, deleted_at__isnull=True)
         .defer('body')
-        .order_by('-published_at')[:45000]
+        .order_by('-published_at')[:5000]
     )
     for p in pieces:
         loc = base + piece_path(p)

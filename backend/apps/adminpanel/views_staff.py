@@ -26,6 +26,8 @@ from .journal import record
 from .models import StaffAccount
 
 ROLES = {choice for choice, _label in StaffAccount.Role.choices}
+# 8.1 three publishing roles plus 8.2 filing-only reporters and contributors; legacy editor/admanager rows keep working.
+GRANTABLE_ROLES = ('owner', 'opinion', 'news', 'reporter', 'contributor')
 # The username is what the person types at the door, so it is checked here rather
 # than trusted to a form in the console: dots and underscores only, and nothing
 # that reads as two accounts when said out loud.
@@ -186,8 +188,8 @@ def staff_grant(request):
     role = (request.data.get('role') or StaffAccount.Role.CONTRIBUTOR).strip()
     if not username:
         return Response({'detail': 'Choose the account by username.'}, status=400)
-    if role not in ROLES:
-        return Response({'detail': 'Choose one of the roles on the roster.'}, status=400)
+    if role not in GRANTABLE_ROLES:
+        return Response({'detail': 'Choose a role: Owner, Opinion Editor, News Editor, Reporter or Contributor (8.1, 8.2).'}, status=400)
     user = User.objects.filter(username__iexact=username).first()
     if user is None:
         return Response(
@@ -250,8 +252,8 @@ def staff_create(request):
 
     if not _USERNAME.match(username):
         return Response({'detail': 'Use 3-30 letters, numbers, dots or underscores for the username.'}, status=400)
-    if role not in ROLES:
-        return Response({'detail': 'Choose one of the roles on the roster.'}, status=400)
+    if role not in GRANTABLE_ROLES:
+        return Response({'detail': 'Choose a role: Owner, Opinion Editor, News Editor, Reporter or Contributor (8.1, 8.2).'}, status=400)
     caller = request.staff_account
     if role not in rbac.MANAGEABLE[caller.effective_role]:
         return rbac.denial('permission_required', 'Only the Owner hands out seats.')
@@ -329,25 +331,30 @@ def staff_update(request, username):
     if _editing_self(staff, caller) and any(field in data for field in ('role', 'granted_keys', 'denied_keys')):
         return Response(_SELF_EDIT, status=400)
     fields = []
+    detail_parts = []
 
     if 'role' in data:
         role = (data.get('role') or '').strip()
-        if role not in ROLES:
-            return Response({'detail': 'Choose one of the roles on the roster.'}, status=400)
+        if role not in GRANTABLE_ROLES:
+            return Response({'detail': 'Choose a role: Owner, Opinion Editor, News Editor, Reporter or Contributor (8.1, 8.2).'}, status=400)
         if role not in rbac.MANAGEABLE[caller.effective_role]:
             return rbac.denial('permission_required', 'Only the Owner sets a seat\'s role.')
         if staff.effective_role == rbac.OWNER and role != rbac.OWNER and _superadmins_left(staff.pk) == 0:
             return Response(_LAST_CLIENT, status=400)
+        old_role = staff.role
         staff.role = role
         fields.append('role')
+        detail_parts.append(f'role: {old_role} -> {role}')
 
     if 'is_enabled' in data:
         enabled = bool(data.get('is_enabled'))
         if not enabled and staff.effective_role == rbac.OWNER and _superadmins_left(staff.pk) == 0:
             return Response(_LAST_CLIENT, status=400)
+        was_enabled = staff.is_enabled
         staff.is_enabled = enabled
         staff.revoked_at = None if enabled else timezone.now()
         fields += ['is_enabled', 'revoked_at']
+        detail_parts.append(f'access: {"enabled" if was_enabled else "disabled"} -> {"enabled" if enabled else "disabled"}')
 
     for field in ('granted_keys', 'denied_keys'):
         if field in data:
@@ -374,7 +381,7 @@ def staff_update(request, username):
         staff.user.is_staff = True
         staff.user.save(update_fields=['is_staff'])
     _desk_seat(staff.user, staff.effective_role if staff.is_enabled else None)
-    record(caller.user, 'update_staff', staff.user.username, ', '.join(fields))
+    record(caller.user, 'update_staff', staff.user.username, '; '.join(detail_parts) or ', '.join(fields))
     return Response(_row(staff))
 
 

@@ -7,25 +7,27 @@ import { LANGS } from '@/lib/i18n';
 import { apiUrl } from '@/lib/config';
 import { useMenu } from './home';
 
-/* Kept off the tab row on purpose: these are desk doors, not sections a reader browses. */
+/* Kept off the main pair on purpose: these sit after the section links (1.5). */
 export const EXTRA: [string, string][] = [
   ['/write', 'Write for us'],
   ['/advertise', 'Advertise'],
+  ['/contact', 'Contact'],
 ];
 
 export const LINKS: [string, string][] = [
   ['/', 'Home'],
+  ['/opinions', 'Opinions'],
   ['/news', 'News'],
-  ['/stories', 'All stories'],
-  ['/opinions', 'Opinion'],
   ['/archive', 'Archive'],
-  ['/saved', 'Saved articles'],
+  ['/search', 'Search'],
+  ['/saved', 'Saved Articles'],
   ['/about', 'About'],
 ];
 
 /* The desk's section index, read once per page and shared by the river and the index door. */
 export interface SubjectsIndex {
   newsSubs?: string[];
+  opinionSubs?: string[];
   letterSubjects?: string[];
   doors?: { key: string; label: string; labelNe: string; group: string }[];
 }
@@ -86,13 +88,13 @@ function PlainLinks() {
 }
 
 export function Masthead() {
-  const { lang, ui, setLang, theme, setTheme, toast, pairLinks } = useEdition();
+  const { lang, ui, setLang, theme, setTheme } = useEdition();
   const [open, setOpen] = useState(false);
 
   return (
     <div className="masthead">
       <div className="wrap masthead-in">
-        <a className="mark" href="/" aria-label="News247 home"><Logo /></a>
+        <a className="mark" href="/" aria-label="NNA Media Nepal home"><Logo /></a>
         <form className="quicksearch" action="/search" role="search">
           <input type="search" name="q" aria-label={ui('Search')} placeholder={ui('Search articles, authors, subjects')} />
           <button type="submit" className="btn btn--sm">{ui('Go')}</button>
@@ -104,17 +106,8 @@ export function Masthead() {
               className="lang-sel"
               value={lang}
               onChange={(e) => {
-                const target = e.target.value;
-                setLang(target as typeof lang);
-                /* A piece filed in another edition is its own door: the picker opens that
-                   story rather than leaving the reader on words in the wrong tongue. */
-                const href = pairLinks[target];
-                if (href) {
-                  toast(ui('Opening this story in the other edition.'));
-                  window.location.href = href;
-                  return;
-                }
-                toast(ui('Language switched. The language a piece was written in is the one that stands.'));
+                /* One URL per piece: switching language re-renders this very page (5.2, 5.10). */
+                setLang(e.target.value as typeof lang);
               }}
             >
               {LANGS.map(([code, name]) => (

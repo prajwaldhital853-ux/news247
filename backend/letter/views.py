@@ -11,7 +11,9 @@ from rest_framework.response import Response
 from .delivery import (
     CONFIRM_MAX_AGE, _shell, _unpack, subscriber_for_confirm, trigger_confirm,
 )
-from .models import Subscriber
+from .models import Subscriber, SubscriberLog
+
+LANG_CODES = tuple(code for code, _ in Subscriber.LANG_CHOICES)
 
 
 def _clean_subjects(raw):
@@ -41,14 +43,22 @@ def subscribe(request):
         validate_email(email)
     except ValidationError:
         return Response({'detail': 'A valid email address is required.'}, status=400)
+    lang = str(request.data.get('lang') or 'en').strip().lower()
+    if lang not in LANG_CODES:
+        return Response({'detail': 'Pick a language the letter is published in.'}, status=400)
     picked = _clean_subjects(request.data.get('subjects'))
     if not picked:
         return Response({'detail': 'Choose at least one subject.'}, status=400)
-    sub, _ = Subscriber.objects.update_or_create(
+    sub, created = Subscriber.objects.update_or_create(
         email=email,
-        defaults={'subjects': picked},
+        defaults={'subjects': picked, 'lang': lang},
     )
     cache.delete('desk:reader_subjects:v1')
+    SubscriberLog.objects.create(
+        email=email,
+        event='subscribe' if created else 'update',
+        detail=f'lang {lang}; subjects: {", ".join(picked)}'[:200],
+    )
     confirm_sent = False
     if not sub.confirmed and cache.add(f'letter:confirm_sent:{sub.pk}', 1, 60):
         trigger_confirm(sub.pk)
@@ -57,6 +67,7 @@ def subscribe(request):
         'ok': True,
         'email': sub.email,
         'subjects': sub.subjects,
+        'lang': sub.lang,
         'confirmed': sub.confirmed,
         'confirmSent': confirm_sent,
     })
@@ -102,6 +113,7 @@ def confirm_sub(request):
         sub.confirmed = True
         sub.save(update_fields=['confirmed'])
         cache.delete('desk:reader_subjects:v1')
+        SubscriberLog.objects.create(email=sub.email, event='confirm', detail=f'lang {sub.lang}')
     marks = ', '.join(html.escape(s) for s in (sub.subjects or []))
     return _page(
         'Your subscription is confirmed',
@@ -125,6 +137,11 @@ def unsubscribe(request):
     row = Subscriber.objects.filter(pk=pk, email=email).first()
     if row is not None:
         row.delete()
+    SubscriberLog.objects.create(
+        email=email,
+        event='unsubscribe',
+        detail=f'lang {row.lang}' if row else 'address was already off the list',
+    )
     cache.delete('desk:reader_subjects:v1')
     return _page(
         'You are unsubscribed',

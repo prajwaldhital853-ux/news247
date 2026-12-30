@@ -17,6 +17,11 @@ class SeatSerializer(serializers.ModelSerializer):
         model = Seat
         fields = ['id', 'name', 'email', 'role']
 
+    def validate_role(self, value):
+        if value not in ('owner', 'opinion', 'news', 'reporter', 'contributor'):
+            raise serializers.ValidationError('Choose Owner, Opinion Editor, News Editor, Reporter or Contributor (8.1, 8.2).')
+        return value
+
     def create(self, validated_data):
         user_data = validated_data.pop('user')
         # A seat laid without a password gets one nobody holds; it is opened by a reset.

@@ -23,6 +23,7 @@ def search(request):
     q = (request.GET.get('q') or '').strip()
     author = (request.GET.get('author') or '').strip()
     cat = (request.GET.get('cat') or '').strip()
+    section = (request.GET.get('section') or '').strip()
     kind = (request.GET.get('kind') or '').strip()
     page = _int_arg(request.GET.get('page'), 1, 1, 1000000)
     size = _int_arg(request.GET.get('size'), 20, 1, 50)
@@ -31,17 +32,25 @@ def search(request):
     # every reader river.
     qs = Piece.objects.filter(published=True, deleted_at__isnull=True).exclude(rank__gte=90)
     if q:
+        tr_ids = Piece.objects.filter(
+            Q(auto_texts__title__icontains=q) | Q(auto_texts__dek__icontains=q) | Q(auto_texts__body__icontains=q),
+            auto_texts__status__in=('approved', 'published'),
+        ).values('pk')
         qs = qs.filter(
             Q(title__icontains=q)
             | Q(dek__icontains=q)
             | Q(author__icontains=q)
             | Q(subject__icontains=q)
+            | Q(section__icontains=q)
             | Q(body__icontains=q)
+            | Q(pk__in=tr_ids)
         )
     if author:
         qs = qs.filter(author__icontains=author)
     if cat:
         qs = qs.filter(subject=cat)
+    if section:
+        qs = qs.filter(section__iexact=section)
     if kind in KIND_MAP:
         qs = qs.filter(kind=KIND_MAP[kind])
     qs = qs.defer('body').order_by('-published_at', '-pk')

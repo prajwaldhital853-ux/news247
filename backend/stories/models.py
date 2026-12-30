@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.core.cache import cache
 from django.db import connection, models
 from django.db.models.functions import Upper
@@ -15,12 +16,14 @@ class Piece(models.Model):
     LABEL_OPINION = 'Opinion'
     LABEL_COMMENTARY = 'Commentary'
     LABEL_GUEST = 'Guest contribution'
+    LABEL_FEATURED = 'Featured by the Desk'
     LABEL_NEWS = 'News'
     LABEL_CHOICES = [
         (LABEL_EDITORIAL, LABEL_EDITORIAL),
         (LABEL_OPINION, LABEL_OPINION),
         (LABEL_COMMENTARY, LABEL_COMMENTARY),
         (LABEL_GUEST, LABEL_GUEST),
+        (LABEL_FEATURED, LABEL_FEATURED),
         (LABEL_NEWS, LABEL_NEWS),
     ]
 
@@ -56,6 +59,9 @@ class Piece(models.Model):
     # The other half of this piece's language pair (1.1); one hop both ways resolves it.
     translation_of = models.ForeignKey('self', null=True, blank=True, on_delete=models.SET_NULL,
                                        related_name='translations')
+    # When on, a published translation only reaches readers while it matches the
+    # current original text; editors can switch it off per piece.
+    translation_sync = models.BooleanField(default=True)
     mins = models.PositiveSmallIntegerField(default=0)
     # Once the desk takes the clock over, the counted reading time stands aside (1.1).
     mins_locked = models.BooleanField(default=False)
@@ -65,6 +71,18 @@ class Piece(models.Model):
     ])
     font_size = models.CharField(max_length=12, blank=True, default='', choices=[
         ('', 'Default size'), ('small', 'Smaller'), ('large', 'Larger'),
+    ])
+    # Per-piece typography (9.4): headline size, headline weight and body size move
+    # independently and never touch the site's own typography.
+    headline_size = models.CharField(max_length=12, blank=True, default='', choices=[
+        ('', 'Site default'), ('small', 'Smaller'), ('large', 'Larger'),
+    ])
+    headline_weight = models.CharField(max_length=12, blank=True, default='', choices=[
+        ('', 'Site default'), ('400', 'Regular 400'), ('500', 'Medium 500'),
+        ('600', 'Semibold 600'), ('700', 'Bold 700'),
+    ])
+    body_size = models.CharField(max_length=12, blank=True, default='', choices=[
+        ('', 'Site default'), ('small', 'Smaller'), ('large', 'Larger'),
     ])
     views = models.PositiveIntegerField(default=0)
     # Either a bare picture name from the site's own image folder, or the address a
@@ -77,6 +95,9 @@ class Piece(models.Model):
     # story flips no_ads and no band ever lands in it.
     ads_every = models.PositiveSmallIntegerField(default=0)
     no_ads = models.BooleanField(default=False)
+    # What the desk changed after publication; published_at never moves for it (4.6).
+    correction = models.TextField(blank=True, default='')
+    correction_at = models.DateTimeField(null=True, blank=True)
     # Desk ranking: smaller sorts higher. Breaking leads inside a filter (3.7). A piece
     # the desk never placed files straight into the top band, so a new filing leads every
     # river it belongs to until someone moves it down on purpose.
@@ -97,6 +118,21 @@ class Piece(models.Model):
     # so a wrong click costs nothing (2).
     deleted_at = models.DateTimeField(null=True, blank=True)
     in_letter = models.BooleanField(default=True)
+    # Per-piece desk feature switches (8.7): push alerts and automatic translation.
+    no_push = models.BooleanField(default=False)
+    translate_on_publish = models.BooleanField(default=True)
+    # Automatic social publishing (18.3): an editor's per-article choice. Website
+    # publication never waits on the post going out.
+    fb_on = models.BooleanField(default=False)
+    fb_caption = models.TextField(blank=True, default='')
+    # Guest contribution sign-off on the final text before publication (9.7).
+    writer_signoff = models.BooleanField(default=False)
+    writer_signoff_at = models.DateTimeField(null=True, blank=True)
+    # Who set the clock: a scheduled piece that fires on time logs that seat (8.9).
+    scheduled_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name='scheduled_pieces',
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -133,7 +169,10 @@ class Section(models.Model):
     ('all', 'breaking', 'affairs', 'news', 'article'), a beat ('cat:Politics') or a
     news sub-section ('sub:Cricket')."""
 
-    GROUP_CHOICES = [('mode', 'Desk mode'), ('beat', 'Beat'), ('sub', 'Sub-section')]
+    GROUP_CHOICES = [
+        ('mode', 'Desk mode'), ('beat', 'Beat'),
+        ('sub', 'Sub-section'), ('osub', 'Opinion sub-section'),
+    ]
 
     key = models.CharField(max_length=60, unique=True)
     label = models.CharField(max_length=60)
@@ -143,6 +182,10 @@ class Section(models.Model):
     on = models.BooleanField(default=True)
     # A beat the letter can be narrowed to (6.3); modes are never letter subjects.
     in_letter = models.BooleanField(default=True)
+    # Desk feature switches for a whole section (8.7).
+    ads_on = models.BooleanField(default=True)
+    alerts_on = models.BooleanField(default=True)
+    auto_translate = models.BooleanField(default=True)
 
     class Meta:
         ordering = ['order', 'label']

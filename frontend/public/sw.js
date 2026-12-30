@@ -37,3 +37,19 @@ self.addEventListener('notificationclick', (event) => {
     })
   );
 });
+
+self.addEventListener('pushsubscriptionchange', (event) => {
+  event.waitUntil(
+    self.registration.pushManager
+      .subscribe(event.oldSubscription ? event.oldSubscription.options : { userVisibleOnly: true })
+      .then((sub) => {
+        const json = sub.toJSON();
+        return fetch('/api/alerts/subscribe/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ endpoint: sub.endpoint, keys: json.keys || {} }),
+        });
+      })
+      .catch(() => {})
+  );
+});

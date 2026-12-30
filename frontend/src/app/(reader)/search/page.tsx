@@ -3,8 +3,8 @@ import type { Metadata } from 'next';
 import SearchClient from './search-client';
 
 export const metadata: Metadata = {
-  title: 'Search. News247',
-  description: 'Search News247 articles by keyword, author or subject.',
+  title: 'Search. NNA Media Nepal',
+  description: 'Search NNA Media Nepal articles by keyword, author or subject.',
 };
 
 async function SearchResults({

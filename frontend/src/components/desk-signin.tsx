@@ -248,7 +248,7 @@ export default function DeskSignIn() {
       <div className="dlogin-brand">
         <div className="dlogin-lockup">
           <span className="dlogin-mark" aria-hidden="true">N</span>
-          <p className="dlogin-kicker">News247 · The desk</p>
+          <p className="dlogin-kicker">NNA Media Nepal · The desk</p>
         </div>
         <p className="dlogin-foot">
           The console behind www.news-24.today. Lost your phone or your codes? An owner can

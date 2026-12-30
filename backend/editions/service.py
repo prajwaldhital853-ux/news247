@@ -16,14 +16,26 @@ from .models import PieceTranslation
 
 logger = logging.getLogger(__name__)
 
-SUPPORTED_LANGS = ('en', 'ne', 'hi', 'zh', 'es', 'fr')
+from django.conf import settings as django_settings
+
+# The seven editions ship on by default; adding Arabic, Indonesian, German,
+# Portuguese or Japanese later is a setting row, never a schema rewrite (5.4).
+SUPPORTED_LANGS = tuple(getattr(
+    django_settings, 'EDITION_LANGUAGES', ('en', 'ne', 'hi', 'zh', 'es', 'ru', 'fr'),
+))
 LANG_NAMES = {
     'en': 'English',
     'ne': 'Nepali',
     'hi': 'Hindi',
     'zh': 'Simplified Chinese',
     'es': 'Spanish',
+    'ru': 'Russian',
     'fr': 'French',
+    'ar': 'Arabic',
+    'id': 'Indonesian',
+    'de': 'German',
+    'pt': 'Portuguese',
+    'ja': 'Japanese',
 }
 TAG_SPLIT = re.compile(r'(<[^>]+>)')
 TAG_ONLY = re.compile(r'<[^>]+>')
@@ -201,6 +213,9 @@ def mark_source_updated(piece):
 def auto_generate_piece(piece):
     """Publish trigger: pre-approved clean translations go live at once; any missing
     or stale target language is translated once and saved for the editor to review."""
+    from alerts.push import piece_auto_translate_enabled
+    if not piece_auto_translate_enabled(piece):
+        return
     cur_hash = source_hash_of(piece)
     for row in piece.auto_texts.filter(status='approved', needs_review=False):
         if row.source_hash == cur_hash and row.title:

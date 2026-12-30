@@ -1,7 +1,9 @@
 'use client';
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { deskApi, deskUpload, imgSrc, pieceHref, PUBLISHING_ROLES } from '@/lib/config';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { apiUrl, deskApi, deskUpload, imgSrc, PUBLISHING_ROLES } from '@/lib/config';
+import type { PieceDetail } from '@/lib/config';
+import { ReadPage } from './reading';
 import { useEdition } from './Edition';
 import { AlertQueue, InboxPane, LibraryPane, ReadersPane, SectionsPane, TodayPane } from './desk-admin';
 import { DashboardPane } from './desk-analytics';
@@ -43,11 +45,11 @@ type Src = 'idle' | 'api' | 'mock';
 const PERMS: Record<Role, TabName[]> = {
   owner: ['dashboard', 'today', 'new', 'scheduled', 'library', 'history', 'sections', 'homepage', 'taxonomy', 'ads', 'alerts', 'readers', 'inbox', 'editors', 'activity'],
   editor: ['dashboard', 'today', 'new', 'scheduled', 'library', 'history', 'sections', 'taxonomy', 'alerts', 'readers', 'inbox', 'activity'],
-  reporter: ['today', 'new', 'scheduled', 'library', 'history', 'inbox'],
+  reporter: ['today', 'new', 'library', 'history', 'inbox'],
   contributor: ['today', 'new', 'library', 'history', 'inbox'],
   admanager: ['dashboard', 'ads', 'activity'],
-  opinion: ['today', 'new', 'scheduled', 'library', 'history', 'sections', 'alerts', 'readers', 'inbox'],
-  news: ['today', 'new', 'scheduled', 'library', 'history', 'sections', 'inbox'],
+  opinion: ['today', 'new', 'scheduled', 'library', 'history', 'sections', 'taxonomy', 'alerts', 'readers', 'inbox'],
+  news: ['today', 'new', 'scheduled', 'library', 'history', 'sections', 'taxonomy', 'inbox'],
 };
 
 const ROLE_NOTES: Record<Role, string> = {
@@ -62,16 +64,15 @@ const ROLE_NOTES: Record<Role, string> = {
 
 /* The seats the owner can hand out, by the value the API stores. */
 const SEAT_ROLES: [string, string][] = [
-  ['editor', 'Editor'],
-  ['reporter', 'Reporter / author'],
-  ['contributor', 'Contributor'],
-  ['admanager', 'Ad manager'],
+  ['owner', 'Owner / Super Admin'],
   ['opinion', 'Opinion editor'],
   ['news', 'News editor'],
+  ['reporter', 'Reporter (drafts only)'],
+  ['contributor', 'Contributor (drafts only)'],
 ];
 
 const SEAT_LABEL: Record<string, string> = {
-  owner: 'Super admin',
+  owner: 'Owner / Super Admin',
   editor: 'Editor',
   reporter: 'Reporter / author',
   contributor: 'Contributor',
@@ -258,6 +259,8 @@ const MOCK_NOTICES: BellItem[] = [
 const SUBJECTS = ['Politics', 'Economics', 'International', 'Society', 'Sports'];
 /* The quick marks a desk puts above a headline, and the datelines it files from (1.1). */
 const KICKERS = ['Exclusive', 'Analysis', 'Developing', 'Fact Check', 'Explainer', 'Live', 'Interview'];
+/* 2.2 / 3.9: editor-chosen news label above the headline, with no Latest or New chip by default. */
+const NEWS_KICKERS = ['Breaking', 'Exclusive', 'Developing', 'Fact Check', 'Interview'];
 const PLACES = ['Kathmandu', 'Pokhara', 'Lalitpur', 'Biratnagar', 'Bharatpur', 'Butwal', 'Hetauda', 'Dhangadhi', 'Janakpur', 'Nepalgunj'];
 const BASE_SUBS = ['Sports', 'Politics', 'Business', 'World', 'Society'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -275,7 +278,14 @@ const RANK_PIN = (rank: number): string =>
   rank >= 90 ? 'Archive shelf' : rank <= 1 ? 'Top of the river' : rank <= 30 ? 'In the river' : 'Late in the river';
 
 const UNPUBLISH_TOAST = 'Moved back to draft. The schedule is empty and nothing published.';
-const PUBLISH_TOAST = 'Published. It is on the All stories river now.';
+const PUBLISH_TOAST = 'Published. It is live on its Opinion or News page now.';
+const kindFields = (kind: 'article' | 'news') => ({
+  kind,
+  label: kind === 'news' ? 'News' : 'Opinion',
+  sub: '',
+  newSub: '',
+  kicker: kind === 'news' ? '' : 'Analysis',
+});
 const DRAFT_TOAST = 'Draft saved. Nothing is live until you or an editor publishes it.';
 const SCHEDULE_TOAST = 'Scheduled. It publishes on the Nepal time you set.';
 const DEMO_PANE_NOTE =
@@ -377,11 +387,23 @@ function fmtNpt(when: string): string {
   return `${Number(d)} ${MONTHS[Number(mo) - 1]} ${y}, ${h}:${mi} NPT`;
 }
 
-/* The composer's default clock: an hour from now in local datetime-local form. */
+/* Every wall clock in the composer is Nepal Time (9.1), whatever zone the seat's laptop uses. */
+function nptWall(d: Date): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kathmandu',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(d);
+  const pick = (t: string) => parts.find((p) => p.type === t)?.value || '00';
+  return `${pick('year')}-${pick('month')}-${pick('day')}T${pick('hour')}:${pick('minute')}`;
+}
+
 function nextHourLocal(): string {
-  const d = new Date(Date.now() + 60 * 60 * 1000);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return nptWall(new Date(Date.now() + 60 * 60 * 1000));
 }
 
 function snapshotText(snapshot: unknown): string {
@@ -563,10 +585,17 @@ interface ComposerState {
   paid: boolean;
   letter: boolean;
   clickable: boolean;
-  fontFamily: string;
-  fontSize: string;
+  headlineSize: string;
+  headlineWeight: string;
+  bodySize: string;
   pair: PairHit | null;
   noAds: boolean;
+  noPush: boolean;
+  autoTranslate: boolean;
+  fbOn: boolean;
+  fbCaption: string;
+  writerSignoff: boolean;
+  correction: string;
   adsEvery: string;
   expires: string;
   publish: 'draft' | 'now' | 'later';
@@ -646,10 +675,17 @@ export function Desk() {
     paid: false,
     letter: true,
     clickable: true,
-    fontFamily: '',
-    fontSize: '',
+    headlineSize: '',
+    headlineWeight: '',
+    bodySize: '',
     pair: null,
     noAds: false,
+    noPush: false,
+    autoTranslate: true,
+    fbOn: false,
+    fbCaption: '',
+    writerSignoff: false,
+    correction: '',
     adsEvery: '3',
     expires: '',
     publish: 'now',
@@ -658,6 +694,7 @@ export function Desk() {
   const [photoName, setPhotoName] = useState('No picture chosen. One image per piece, no gallery and no video.');
   const [uploading, setUploading] = useState(false);
   const [subs, setSubs] = useState<string[]>(BASE_SUBS);
+  const [osubs, setOsubs] = useState<string[]>([]);
   const [composerNote, setComposerNote] = useState('');
   /* A name typed into the cover field only becomes an image once the file exists on disk;
      a miss keeps the frame empty rather than printing a broken picture. */
@@ -792,9 +829,10 @@ export function Desk() {
   const [ads, setAds] = useState<AdSlotState[]>(MOCK_ADS.map((a) => ({ ...a })));
   const [adsSrc, setAdsSrc] = useState<Src>('idle');
   const [pushWho, setPushWho] = useState<'breaking' | 'opinion'>('breaking');
-  const [pushTitle, setPushTitle] = useState('Parliament passes the local finance calendar');
-  const [pushBody, setPushBody] = useState('The vote closed a session stalled twice on one clause.');
-  const [pushLink, setPushLink] = useState('/news/parliament-local-finance-calendar');
+  const [manualKind, setManualKind] = useState<'breaking' | 'lead_opinion'>('breaking');
+  const [pushTitle, setPushTitle] = useState('');
+  const [pushBody, setPushBody] = useState('');
+  const [pushLink, setPushLink] = useState('');
   const [alertsMax, setAlertsMax] = useState(3);
   const [alertsSrc, setAlertsSrc] = useState<Src>('idle');
   /* Bumped whenever the queue changes so the list under the form asks again. */
@@ -983,6 +1021,44 @@ export function Desk() {
     };
   }, [tab, auth, loadHistory]);
 
+  /* An open desk tab keeps the NPT clock moving once a minute while the tab is visible (6.2, 9.1). */
+  useEffect(() => {
+    if (auth !== 'in') return undefined;
+    let busy = false;
+    const tick = () => {
+      if (busy || document.visibilityState !== 'visible') return;
+      busy = true;
+      fetch(apiUrl('/api/clock/'))
+        .catch(() => {})
+        .finally(() => {
+          busy = false;
+        });
+    };
+    tick();
+    const id = setInterval(tick, 60000);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, [auth]);
+
+  const [pulledRows, setPulledRows] = useState<{ id: number; title: string; slug: string; author?: string }[]>([]);
+  useEffect(() => {
+    if (tab !== 'history' || auth !== 'in') return undefined;
+    let alive = true;
+    deskApi('/api/desk/library/?state=all&size=50')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { items?: { id: number; title: string; slug: string; author?: string; published?: boolean }[] } | null) => {
+        if (!alive || !d) return;
+        setPulledRows((d.items || []).filter((p) => !p.published).slice(0, 10).map((p) => ({ id: p.id, title: p.title, slug: p.slug, author: p.author })));
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [tab, auth, libTick]);
+
   /* --------------------------------------------------------------- mount */
 
   /* The seat's cookie is the whole session, so the desk asks the API who is standing
@@ -1077,6 +1153,7 @@ export function Desk() {
   /* Featuring is the same editorial call: an opinion editor puts their pick at the head
      of the list, a filing seat does not (5, client note). */
   const canFeature = PUBLISHING_ROLES.indexOf(role) !== -1;
+  const canPublish = canFeature;
 
   /* applyRole() also snapped the open desk and the publication line to what the seat
      allows. That adjustment is made against the previous role during render, the way
@@ -1085,8 +1162,8 @@ export function Desk() {
   if (prevRole !== role) {
     setPrevRole(role);
     if (allowed.indexOf(tab) === -1) setTab(allowed[0]);
-    if (role === 'opinion' && c.kind === 'news') setC((p) => ({ ...p, kind: 'article' }));
-    if (role === 'news' && c.kind === 'article') setC((p) => ({ ...p, kind: 'news' }));
+    if (role === 'opinion' && c.kind === 'news') setC((p) => ({ ...p, ...kindFields('article') }));
+    if (role === 'news' && c.kind === 'article') setC((p) => ({ ...p, ...kindFields('news') }));
     if (role === 'opinion' && mode === 'news') setMode('article');
     if (role === 'news' && mode === 'article') setMode('news');
   }
@@ -1095,8 +1172,8 @@ export function Desk() {
   const [prevMode, setPrevMode] = useState(mode);
   if (prevMode !== mode) {
     setPrevMode(mode);
-    if (mode === 'news' && c.kind !== 'news') setC((p) => ({ ...p, kind: 'news' }));
-    if (mode === 'article' && c.kind !== 'article') setC((p) => ({ ...p, kind: 'article' }));
+    if (mode === 'news' && c.kind !== 'news') setC((p) => ({ ...p, ...kindFields('news') }));
+    if (mode === 'article' && c.kind !== 'article') setC((p) => ({ ...p, ...kindFields('article') }));
   }
 
   const reqClass = (name: TabName) => (allowed.indexOf(name) === -1 ? ' is-locked' : '');
@@ -1111,10 +1188,13 @@ export function Desk() {
       .then((d: { sections?: { label: string; group: string; on: boolean }[] } | null) => {
         if (!alive || !d || !Array.isArray(d.sections)) return;
         const names: string[] = [];
+        const onames: string[] = [];
         for (const s of d.sections) {
           if (s.group === 'sub' && s.on && s.label && names.indexOf(s.label) === -1) names.push(s.label);
+          if (s.group === 'osub' && s.on && s.label && onames.indexOf(s.label) === -1) onames.push(s.label);
         }
         setSubs(BASE_SUBS.concat(names.filter((s) => BASE_SUBS.indexOf(s) === -1)));
+        setOsubs(onames);
       })
       .catch(() => {});
     return () => {
@@ -1142,11 +1222,39 @@ export function Desk() {
       setC((p) => ({ ...p, newSub: '', sub: name }));
       toast(
         res.ok
-          ? `${name} is open inside News. Readers and every editor see it now.`
+          ? `${name} is open inside News and appears on the reader page once a published news item uses it.`
           : `${name} is already on the News list.`,
       );
     } catch {
       toast('The desk API is unreachable. The sub-section was not opened.');
+    }
+  };
+
+  const addOSub = async () => {
+    const name = c.newSub.trim().slice(0, 40);
+    if (!name) {
+      toast('Give the Opinion sub-section a name first.');
+      return;
+    }
+    try {
+      const res = await deskApi('/api/desk/sections/', {
+        method: 'POST',
+        body: JSON.stringify({ label: name, group: 'osub', on: true, in_letter: false }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok && !(res.status === 400 && data && data.code === 'duplicate_key')) {
+        toast((data && data.detail) || 'The Opinion sub-section could not be opened.');
+        return;
+      }
+      setOsubs((prev) => (prev.indexOf(name) !== -1 ? prev : prev.concat(name)));
+      setC((p) => ({ ...p, newSub: '', sub: name }));
+      toast(
+        res.ok
+          ? `${name} is open under Opinions. Readers and editors see it now.`
+          : `${name} is already on the Opinion sub-section list.`,
+      );
+    } catch {
+      toast('The desk API is unreachable. The Opinion sub-section was not opened.');
     }
   };
 
@@ -1189,7 +1297,7 @@ export function Desk() {
   };
 
   const editPiece = (p: DeskPiece) => {
-    const marks = (p.tags || []).filter((t) => t !== 'breaking');
+    const marks = (p.tags || []).filter((t) => t.toLowerCase() !== 'breaking');
     /* The pair is restored from the link itself when it is there, so a piece that carries
        two halves keeps the one the desk tied it to. */
     const rows = p.pair || [];
@@ -1211,7 +1319,7 @@ export function Desk() {
       minsOverride: p.mins_locked && p.mins ? String(p.mins) : '',
       url: p.slug,
       tags: marks.join(', '),
-      breaking: (p.tags || []).indexOf('breaking') !== -1,
+      breaking: (p.tags || []).some((t) => t.toLowerCase() === 'breaking'),
       featured: !!p.featured,
       trending: !!p.trending,
       pin: RANK_PIN(p.rank == null ? 1 : p.rank),
@@ -1221,12 +1329,19 @@ export function Desk() {
       paid: !!p.sponsored,
       letter: p.in_letter !== false,
       clickable: p.clickable !== false,
-      fontFamily: p.font_family || '',
-      fontSize: p.font_size || '',
+      headlineSize: p.headline_size || '',
+      headlineWeight: p.headline_weight || '',
+      bodySize: p.body_size || '',
       pair: hit ? { id: hit.id, title: hit.title, lang: hit.lang } : null,
       noAds: !!p.no_ads,
+      noPush: !!p.no_push,
+      autoTranslate: p.translate_on_publish !== false,
+      fbOn: !!p.fb_on,
+      fbCaption: p.fb_caption || '',
+      writerSignoff: !!p.writer_signoff,
+      correction: p.correction || '',
       adsEvery: String(p.ads_every == null ? 3 : p.ads_every),
-      expires: p.expires_at ? p.expires_at.slice(0, 16) : '',
+      expires: p.expires_at ? nptWall(new Date(p.expires_at)) : '',
       publish: p.published ? 'now' : p.scheduled_at ? 'later' : 'draft',
       when: p.scheduled_input || prev.when,
     }));
@@ -1269,9 +1384,14 @@ export function Desk() {
       setComposerNote('Choose when this piece should publish before scheduling it.');
       return;
     }
-    if (mode === 'later' && new Date(c.when).getTime() < Date.now() - 60000) {
-      toast('That time has already passed. Pick a later time or choose Publish now.');
-      setComposerNote('The schedule time is in the past. Pick a time ahead of now, or choose Publish now.');
+    if (mode === 'later' && c.when < nptWall(new Date())) {
+      toast('That Nepal Time has already passed. Pick a later time or choose Publish now.');
+      setComposerNote('The schedule time is in the past (Nepal Time). Pick a time ahead of now, or choose Publish now.');
+      return;
+    }
+    if (mode !== 'draft' && c.label === 'Guest contribution' && !c.writerSignoff) {
+      toast('A guest contribution needs the writer sign-off switch before it can publish or be scheduled.');
+      setComposerNote('Writer sign-off is still off. Get the final text signed off and switch it on first (9.7).');
       return;
     }
     const marks = c.tags
@@ -1287,16 +1407,22 @@ export function Desk() {
       title_ne: c.lang === 'ne' ? c.title : '',
       dek_ne: c.lang === 'ne' ? c.dek : '',
       body: c.body,
-      label: c.label,
+      label: c.kind === 'news' ? 'News' : (c.label === 'News' ? 'Opinion' : c.label),
       subject: c.subject,
-      section: c.kind === 'news' ? c.sub : '',
+      section: c.sub,
       /* Lower case: the breaking filter on the API reads the tag as written. */
       tags: c.breaking ? marks.concat(marks.indexOf('breaking') === -1 ? ['breaking'] : []) : marks,
       sponsored: c.paid,
       in_letter: c.letter,
       clickable: c.clickable,
-      font_family: c.fontFamily,
-      font_size: c.fontSize,
+      headline_size: c.headlineSize,
+      headline_weight: c.headlineWeight,
+      body_size: c.bodySize,
+      no_push: c.noPush,
+      translate_on_publish: c.autoTranslate,
+      fb_on: c.fbOn,
+      fb_caption: c.fbCaption,
+      ...(canPublish ? { writer_signoff: c.writerSignoff } : {}),
       /* The cover the upload filed. Without it the picture lives only in this tab's
          preview and the piece goes out naked. */
       img: c.img,
@@ -1314,14 +1440,15 @@ export function Desk() {
       ...(c.minsOverride !== '' ? { mins: Math.max(1, parseInt(c.minsOverride, 10) || 1) } : {}),
       ads_every: Math.max(0, parseInt(c.adsEvery, 10) || 0),
       no_ads: c.noAds,
-      expires_at: c.expires || null,
+      correction: c.correction.trim(),
+      expires_at: c.expires ? `${c.expires}:00+05:45` : null,
       featured: c.featured,
       trending: c.trending,
       rank: PIN_RANK[c.pin],
     };
     const schedule =
       mode === 'later'
-        ? { scheduled_at: c.when }
+        ? { scheduled_at: `${c.when}:00+05:45` }
         : mode === 'draft'
           ? { scheduled_at: null, status: 'draft' }
           : {};
@@ -1701,6 +1828,12 @@ export function Desk() {
       toast('Demo view only. Sign in to the desk to save ad settings.');
       return;
     }
+    // A live banner runs only with alt text (10.5); the API refuses it without one.
+    const missing = ads.find((s) => s.live && s.fill === 'banner' && s.img && !s.alt.trim());
+    if (missing) {
+      toast(`Slot ${missing.n} needs alt text for its banner. Describe the picture for a reader who cannot see it, then save again.`);
+      return;
+    }
     let failed = 0;
     for (const s of ads) {
       const state = !s.live || s.fill === 'off' ? 'closed' : s.fill;
@@ -1724,23 +1857,57 @@ export function Desk() {
 
   /* -------------------------------------------------------------- alerts */
 
-  const queueAlert = async () => {
+  const saveAlertSettings = async () => {
     const kinds = pushWho === 'breaking' ? ['breaking'] : ['breaking', 'lead_opinion'];
     if (!(auth === 'in')) {
-      toast('The desk API is unreachable, so no alert was queued.');
+      toast('The desk API is unreachable, so alert settings were not saved.');
       return;
     }
     try {
       const res = await deskApi('/api/desk/alerts/', {
         method: 'PATCH',
-        body: JSON.stringify({ max_per_day: alertsMax, kinds }),
+        body: JSON.stringify({ max_per_day: Math.max(1, Math.min(3, alertsMax)), kinds }),
       });
       if (!res.ok) throw new Error('alerts');
+      toast('Alert mode and daily cap saved.');
+      setAlertTick((n) => n + 1);
+    } catch {
+      toast('The desk API refused that. Alert settings are unchanged (only an owner or opinion editor saves these).');
+    }
+  };
+
+  useEffect(() => {
+    if (tab !== 'alerts' || auth !== 'in') return;
+    deskApi('/api/desk/alerts/')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: AlertsApiData | null) => {
+        if (!d) return;
+        setPushWho((d.kinds || []).indexOf('lead_opinion') !== -1 ? 'opinion' : 'breaking');
+        if (typeof d.max_per_day === 'number') setAlertsMax(Math.min(3, Math.max(1, d.max_per_day)));
+        setAlertsSrc('api');
+      })
+      .catch(() => {});
+  }, [tab, auth]);
+
+  const queueAlert = async () => {
+    if (!(auth === 'in')) {
+      toast('The desk API is unreachable, so no alert was sent.');
+      return;
+    }
+    if (!pushTitle.trim() || !pushLink.trim()) {
+      toast('An alert needs a headline and a direct link to the piece on this site.');
+      return;
+    }
+    try {
       const queued = await deskApi('/api/desk/alerts/queue/', {
         method: 'POST',
-        body: JSON.stringify({ title: pushTitle, body: pushBody, url: pushLink, kind: pushWho }),
+        body: JSON.stringify({ title: pushTitle.trim(), body: pushBody.trim(), url: pushLink.trim(), kind: manualKind }),
       });
-      if (!queued.ok) throw new Error('queue');
+      if (!queued.ok) {
+        const err: { detail?: string } = await queued.json().catch(() => ({}));
+        toast(err.detail || 'The desk API refused that. No alert was sent.');
+        return;
+      }
       const qd: { sent_to?: number } = await queued.json();
       setAlertTick((n) => n + 1);
       toast(`Alert sent to ${qd.sent_to || 0} subscribed browser${qd.sent_to === 1 ? '' : 's'}.`);
@@ -1763,6 +1930,50 @@ export function Desk() {
   const plainBody = c.body.replace(/<[^>]+>/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ').trim();
   const words = plainBody ? plainBody.split(/\s+/).length : 0;
   const readMin = Math.max(1, Math.round(words / 220));
+  const previewPiece = useMemo<PieceDetail>(() => {
+    const marks = c.tags.split(',').map((s) => s.trim()).filter(Boolean).map((s) => s.toLowerCase());
+    if (c.breaking && marks.indexOf('breaking') === -1) marks.push('breaking');
+    return {
+      kind: c.kind,
+      slug: c.url || 'draft-preview',
+      label: c.kind === 'news' ? 'News' : c.label || 'Opinion',
+      subject: c.subject,
+      section: c.sub,
+      tags: marks,
+      sponsored: c.paid,
+      title: c.title || 'Headline goes here',
+      dek: c.dek || 'The one line that makes a reader stay.',
+      title_card: c.titleCard,
+      title_ne: '',
+      dek_ne: '',
+      kicker: c.kicker,
+      author: c.author,
+      place: c.place,
+      lang: c.lang || 'en',
+      translation_of: c.pair ? c.pair.id : null,
+      mins: c.minsOverride ? Math.max(1, parseInt(c.minsOverride, 10) || readMin) : readMin,
+      mins_locked: c.minsOverride !== '',
+      views: 0,
+      img: c.img,
+      alt: c.alt,
+      credit: c.credit,
+      clickable: c.clickable,
+      ads_every: Math.max(0, parseInt(c.adsEvery, 10) || 0),
+      no_ads: c.noAds,
+      ads_enabled: !c.noAds,
+      correction: c.correction.trim(),
+      expires_at: null,
+      when: '',
+      date_iso: new Date().toISOString(),
+      headline_size: c.headlineSize,
+      headline_weight: c.headlineWeight,
+      body_size: c.bodySize,
+      featured: c.featured,
+      in_letter: c.letter,
+      body: c.body || '<p>First paragraph.</p>',
+      pair: [],
+    };
+  }, [c, readMin]);
 
   /* Every step of the door lives in the card: the address and password, the temporary
      password swap, the QR, the code or a recovery sheet, and the mailed reset. The desk
@@ -1777,7 +1988,7 @@ export function Desk() {
             <span className="dlogin-mark" aria-hidden="true">
               N
             </span>
-            <p className="dlogin-kicker">News247 · The desk</p>
+            <p className="dlogin-kicker">NNA Media Nepal · The desk</p>
           </div>
           <p className="dlogin-foot">
             The console behind www.news-24.today. Everything the site carries is filed from here.
@@ -1814,7 +2025,7 @@ export function Desk() {
         <div className="sdrawer-brand">
           <span className="sdrawer-glyph" aria-hidden="true">N</span>
           <span className="sdrawer-names">
-            <b>News247</b>
+            <b>NNA Media Nepal</b>
             <em>Desk console</em>
           </span>
         </div>
@@ -1877,7 +2088,7 @@ export function Desk() {
             <span className="sdrawer-avatar" aria-hidden="true">{(me ? me.name : 'G').charAt(0).toUpperCase()}</span>
             <span className="sdrawer-who">
               <b>{me ? me.name : 'Guest'}</b>
-              <em>{role === 'owner' ? 'Super admin' : role === 'opinion' ? 'Opinion editor' : 'News editor'}</em>
+              <em>{SEAT_LABEL[role] || role}</em>
             </span>
           </div>
           <ConfirmButton
@@ -2007,7 +2218,7 @@ export function Desk() {
 
         <div className="desk-head">
           <p className="desk-crumb">
-            <b>News247</b> <span>▸</span> {crumb}
+            <b>NNA Media Nepal</b> <span>▸</span> {crumb}
           </p>
         </div>
 
@@ -2104,7 +2315,7 @@ export function Desk() {
                         ? 'Publication line: Article. An editorial, opinion column, commentary or guest contribution, and it carries a read count.'
                         : LOCKED_TITLE}
                       onClick={() => {
-                        up('kind', 'article');
+                        setC((p) => ({ ...p, ...kindFields('article') }));
                         setMode('article');
                       }}
                     >
@@ -2118,7 +2329,7 @@ export function Desk() {
                         ? 'Publication line: News. A desk written news item. No read count is shown to readers.'
                         : LOCKED_TITLE}
                       onClick={() => {
-                        up('kind', 'news');
+                        setC((p) => ({ ...p, ...kindFields('news') }));
                         setMode('news');
                       }}
                     >
@@ -2133,30 +2344,36 @@ export function Desk() {
                 </div>
 
                 <div className="field">
-                  <span className="label">Piece font and size (optional)</span>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                    <select
-                      className="select"
-                      aria-label="Headline and body typeface"
-                      value={c.fontFamily}
-                      onChange={(e) => up('fontFamily', e.target.value)}
-                    >
-                      <option value="">Site default typeface</option>
-                      <option value="serif">Serif</option>
-                      <option value="sans">Sans-serif</option>
-                    </select>
-                    <select
-                      className="select"
-                      aria-label="Headline and body font size"
-                      value={c.fontSize}
-                      onChange={(e) => up('fontSize', e.target.value)}
-                    >
-                      <option value="">Default font size</option>
-                      <option value="small">Smaller type</option>
-                      <option value="large">Larger type</option>
-                    </select>
+                  <span className="label">Piece typography (this piece only, site default otherwise)</span>
+                  <div className="grid-2" style={{ rowGap: 10 }}>
+                    <div className="field">
+                      <label className="label" htmlFor="cHSize">Headline size</label>
+                      <select className="select" id="cHSize" value={c.headlineSize} onChange={(e) => up('headlineSize', e.target.value)}>
+                        <option value="">Site default</option>
+                        <option value="small">Smaller headline</option>
+                        <option value="large">Larger headline</option>
+                      </select>
+                    </div>
+                    <div className="field">
+                      <label className="label" htmlFor="cHWeight">Headline weight</label>
+                      <select className="select" id="cHWeight" value={c.headlineWeight} onChange={(e) => up('headlineWeight', e.target.value)}>
+                        <option value="">Site default weight</option>
+                        <option value="400">Regular (400)</option>
+                        <option value="500">Medium (500)</option>
+                        <option value="600">Semibold (600)</option>
+                        <option value="700">Bold (700)</option>
+                      </select>
+                    </div>
+                    <div className="field">
+                      <label className="label" htmlFor="cBSize">Body size</label>
+                      <select className="select" id="cBSize" value={c.bodySize} onChange={(e) => up('bodySize', e.target.value)}>
+                        <option value="">Site default body size</option>
+                        <option value="small">Smaller body text</option>
+                        <option value="large">Larger body text</option>
+                      </select>
+                    </div>
                   </div>
-                  <p className="hint">Applies to this piece's headline and body text on its reading page.</p>
+                  <p className="hint">Headline size, headline weight and body size apply to this piece alone. The typeface and the rest of the site stay unchanged.</p>
                 </div>
 
                 <div className="desk-flags">
@@ -2168,15 +2385,16 @@ export function Desk() {
                       onChange={(e) => up('breaking', e.target.checked)}
                     />
                     <span>
-                      <strong>Hot news</strong>
+                      <strong>Breaking tag</strong>
                       <br />
-                      <span className="hint">Leads the river, wears the Breaking chip, and is allowed an alert.</span>
+                      <span className="hint">A tag, not a section. Works on an article or a news item, wears the Breaking chip and is eligible for a push alert.</span>
                     </span>
                   </label>
                   <label className="switch-row">
                     <input
                       className="switch"
                       type="checkbox"
+                      disabled={!canFeature}
                       checked={c.pin === 'Top of the river'}
                       onChange={(e) =>
                         up(
@@ -2207,7 +2425,7 @@ export function Desk() {
                       <strong>Feature at the top</strong>
                       <br />
                       <span className="hint">
-                        Leads its list: the Opinion page, its beat, the river, until the desk takes it off (2).
+                        Sits above all others on Opinion and at the top of its own subject list, whatever the publish date, until switched off (8.3).
                       </span>
                     </span>
                   </label>
@@ -2265,29 +2483,33 @@ export function Desk() {
 
                 <div className="field">
                   <label className="label" htmlFor="cKicker">
-                    Kicker
+                    {c.kind === 'news' ? 'News label above headline' : 'Kicker'}
                   </label>
                   <input
                     className="input"
                     id="cKicker"
                     value={c.kicker}
-                    placeholder="Blank prints none"
+                    placeholder={c.kind === 'news' ? 'Blank prints News (or Breaking on a breaking item)' : 'Blank prints none'}
                     onChange={(e) => up('kicker', e.target.value)}
                   />
                   <div className="cat-row" style={{ marginTop: 8 }}>
-                    {KICKERS.map((k) => (
+                    {(c.kind === 'news' ? NEWS_KICKERS : KICKERS).map((k) => (
                       <button
                         key={k}
                         type="button"
                         className={`cat-chip${c.kicker === k ? ' is-on' : ''}`}
-                        title={`Sets the kicker to ${k}. It prints beside the publication line on the piece and on its card. Click again to keep the typed kicker.`}
-                        onClick={() => up('kicker', k)}
+                        title={c.kind === 'news' ? `Prints "${k}" as the label above this news headline.` : `Sets the kicker to ${k}. Click to set it.`}
+                        onClick={() => up('kicker', c.kind === 'news' && c.kicker === k ? '' : k)}
                       >
                         {k}
                       </button>
                     ))}
                   </div>
-                  <p className="hint">Prints beside the publication line on the piece and on its card.</p>
+                  <p className="hint">
+                    {c.kind === 'news'
+                      ? 'The News label above the headline (Breaking, News, etc.) is yours to choose.'
+                      : 'Prints beside the opinion label as a small extra mark. The label above the headline is set under Opinion subject below.'}
+                  </p>
                 </div>
 
                 <div className="grid-2">
@@ -2329,14 +2551,14 @@ export function Desk() {
                 </div>
 
                 <div className="field">
-                  <span className="label">News category</span>
+                  <span className="label">{c.kind === 'news' ? 'News category' : 'Opinion subject'}</span>
                   <div className="cat-row">
                     {SUBJECTS.map((s) => (
                       <button
                         key={s}
                         type="button"
                         className={`cat-chip${c.subject === s ? ' is-on' : ''}`}
-                        title={`Files this piece under ${s}. That is the beat the reader filters it by.`}
+                        title={c.kind === 'news' ? `Files this news item under ${s}.` : `Prints "Opinion: ${s}" above the headline when the label is Opinion, and drives the Opinions filter.`}
                         onClick={() => up('subject', s)}
                       >
                         {s}
@@ -2344,17 +2566,25 @@ export function Desk() {
                     ))}
                   </div>
                   <div className="grid-2" style={{ marginTop: 10 }}>
-                    <div className="field">
-                      <label className="label" htmlFor="cLabel">
-                        Label
-                      </label>
-                      <select className="select" id="cLabel" value={c.label} onChange={(e) => up('label', e.target.value)}>
-                        <option>Opinion</option>
-                        <option>Editorial</option>
-                        <option>Commentary</option>
-                        <option>Guest contribution</option>
-                      </select>
-                    </div>
+                    {c.kind === 'article' ? (
+                      <div className="field">
+                        <label className="label" htmlFor="cLabel">
+                          Label above headline
+                        </label>
+                        <select className="select" id="cLabel" value={c.label === 'News' ? 'Opinion' : c.label} onChange={(e) => up('label', e.target.value)}>
+                          <option value="Opinion">Opinion: subject</option>
+                          <option value="Featured by the Desk">Featured by the Desk</option>
+                          <option value="Editorial">Editorial</option>
+                          <option value="Guest contribution">Guest Contribution</option>
+                          <option value="Commentary">Commentary</option>
+                        </select>
+                      </div>
+                    ) : (
+                      <div className="field">
+                        <span className="label">Label above headline</span>
+                        <p className="hint" style={{ margin: '8px 0 0' }}>{c.kicker || (c.breaking ? 'Breaking' : 'News')} (set in News label above)</p>
+                      </div>
+                    )}
                     <div className="field">
                       <label className="label" htmlFor="cUrl">
                         Address
@@ -2369,10 +2599,76 @@ export function Desk() {
                     </div>
                   </div>
                   <p className="hint">
-                    The mark stays granular on the piece. The reader is offered one door called Current affairs, and
-                    the address carries no date, so a piece from last year does not announce its age.
+                    {c.kind === 'news'
+                      ? 'The subject keeps search and tags tidy. News items never show a read count, and the address carries no date.'
+                      : 'Opinion, Featured by the Desk, Editorial, Guest Contribution or Opinion: subject. A paid piece is marked Sponsored and never filed as Editorial or Commentary.'}
                   </p>
                 </div>
+
+                {c.kind === 'article' && (
+                <div className="field">
+                  <span className="label">Opinion sub-section (optional)</span>
+                  <p className="hint">
+                    The five standing Opinion labels (politics, economics, international relations, society, Sports) already filter Opinions.
+                    Open extra sub-sections here at the Opinion Editor&apos;s discretion; they join the sub-label row on the Opinions page.
+                  </p>
+                  {osubs.length > 0 && (
+                    <div className="desk-subs" id="oSubChips">
+                      {osubs.map((s) => (
+                        <button
+                          type="button"
+                          className={`desk-sub${c.sub === s ? ' is-on' : ''}`}
+                          key={s}
+                          aria-pressed={c.sub === s}
+                          title={`Files this article inside Opinions under ${s}. Click to untick.`}
+                          onClick={() => up('sub', c.sub === s ? '' : s)}
+                        >
+                          {s}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <div className="grid-2" style={{ marginTop: 10 }}>
+                    <div className="field">
+                      <label className="label" htmlFor="cOSub">
+                        File this article under an extra sub-section
+                      </label>
+                      <select className="select" id="cOSub" value={c.sub} onChange={(e) => up('sub', e.target.value)}>
+                        <option value="">Subject label only (no extra sub-section)</option>
+                        {c.sub && osubs.indexOf(c.sub) === -1 && <option value={c.sub}>{c.sub}</option>}
+                        {osubs.map((s) => (
+                          <option key={s}>{s}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="field">
+                      <label className="label" htmlFor="newOSub">
+                        Open a new Opinion sub-section
+                      </label>
+                      <input
+                        className="input"
+                        id="newOSub"
+                        maxLength={40}
+                        value={c.newSub}
+                        onChange={(e) => up('newSub', e.target.value)}
+                        placeholder="For example Media or Climate"
+                      />
+                    </div>
+                  </div>
+                  <div className="actions" style={{ marginTop: 2 }}>
+                    <ConfirmButton
+                      className="btn btn--ghost btn--sm"
+                      id="addOSubBtn"
+                      title="Opens the Opinion sub-section on the server so it appears on the Opinions page."
+                      question="Open this sub-section under Opinions?"
+                      detail={`${c.newSub.trim() || 'This name'} will appear among the Opinion sub-labels and this article will be filed in it.`}
+                      onConfirm={addOSub}
+                    >
+                      Open the Opinion sub-section
+                    </ConfirmButton>
+                  </div>
+                </div>
+                )}
 
                 {c.kind === 'news' && (
                 <div className="field">
@@ -2450,7 +2746,7 @@ export function Desk() {
                 </div>
 
                 <div className="field">
-                  <span className="label">{c.kind === 'news' ? 'Picture (optional)' : 'Cover image'}</span>
+                  <span className="label">Picture (optional)</span>
                   <div className="cover-prev">
                     {imgSrc(c.img) && imgOk ? (
                       <img src={imgSrc(c.img) || ''} alt={c.alt} onError={() => setImgOk(false)} />
@@ -2532,9 +2828,83 @@ export function Desk() {
                   <div>
                     <strong>Include in the article letter</strong>
                     <br />
-                    <span className="hint">Free to switch off per piece.</span>
+                    <span className="hint">When off, this piece stays out of every email send, even after publishing (6.5). Switching it off mid-send stops further letter emails for it.</span>
                   </div>
                 </div>
+                <div className="switch-row">
+                  <input
+                    className="switch"
+                    type="checkbox"
+                    id="cNoPush"
+                    checked={c.noPush}
+                    onChange={(e) => up('noPush', e.target.checked)}
+                  />
+                  <div>
+                    <strong>No push alert for this piece</strong>
+                    <br />
+                    <span className="hint">Keeps this piece out of browser push alerts even when it carries the breaking tag (8.7).</span>
+                  </div>
+                </div>
+                <div className="switch-row">
+                  <input
+                    className="switch"
+                    type="checkbox"
+                    id="cAutoTr"
+                    checked={c.autoTranslate}
+                    onChange={(e) => up('autoTranslate', e.target.checked)}
+                  />
+                  <div>
+                    <strong>Auto-translate on publish</strong>
+                    <br />
+                    <span className="hint">Switches automatic translation on or off for this piece (8.7).</span>
+                  </div>
+                </div>
+                <div className="switch-row">
+                  <input
+                    className="switch"
+                    type="checkbox"
+                    id="cFbOn"
+                    checked={c.fbOn}
+                    onChange={(e) => up('fbOn', e.target.checked)}
+                  />
+                  <div>
+                    <strong>Post to the Facebook page on publish</strong>
+                    <br />
+                    <span className="hint">When this piece goes live, the desk page gets one post with the headline, a short description, the picture and the link. The site still publishes even if Facebook fails (18.3).</span>
+                  </div>
+                </div>
+                {c.fbOn && (
+                  <div className="switch-row" style={{ display: 'block' }}>
+                    <label htmlFor="cFbCap"><strong>Facebook post text</strong></label>
+                    <textarea
+                      id="cFbCap"
+                      className="input"
+                      rows={3}
+                      style={{ marginTop: 6, width: '100%', resize: 'vertical' }}
+                      placeholder="Leave empty to use the headline, the description and the link."
+                      value={c.fbCaption}
+                      onChange={(e) => up('fbCaption', e.target.value)}
+                    />
+                    <span className="hint">Optional. Your own text replaces the default headline-plus-description line. One post goes out per piece; editing after a successful post does not send a second one.</span>
+                  </div>
+                )}
+                {c.label === 'Guest contribution' && (
+                  <div className="switch-row" title={canPublish ? undefined : 'Only a publishing editor switches writer sign-off.'}>
+                    <input
+                      className="switch"
+                      type="checkbox"
+                      id="cWriterSignoff"
+                      disabled={!canPublish}
+                      checked={c.writerSignoff}
+                      onChange={(e) => up('writerSignoff', e.target.checked)}
+                    />
+                    <div>
+                      <strong>Writer signed off the final text</strong>
+                      <br />
+                      <span className="hint">Required before a guest contribution can publish, be scheduled or be approved to go live (9.7).</span>
+                    </div>
+                  </div>
+                )}
 
                 {c.kind === 'news' && (
                   <div className="switch-row">
@@ -2587,7 +2957,7 @@ export function Desk() {
                   </div>
                   <div className="field">
                     <label className="label" htmlFor="cExpires">
-                      Takes itself down at
+                      Takes itself down at (Nepal Time, NPT)
                     </label>
                     <input
                       className="input"
@@ -2601,18 +2971,36 @@ export function Desk() {
                 </div>
 
                 <div className="field">
-                  <span className="label">Publication date &amp; time</span>
+                  <label className="label" htmlFor="cCorrection">
+                    Correction note (optional)
+                  </label>
+                  <textarea
+                    className="textarea"
+                    id="cCorrection"
+                    rows={3}
+                    placeholder="What changed, for example: Corrects the minister's name in the third paragraph."
+                    value={c.correction}
+                    onChange={(e) => up('correction', e.target.value)}
+                  />
+                  <p className="hint">Printed at the foot of the piece with the original publication date kept visible. Clear the box to remove the note.</p>
+                </div>
+
+                <div className="field">
+                  <span className="label">Publication date &amp; time (Nepal Time, NPT)</span>
                   <div className="seg">
                     {(['draft', 'now', 'later'] as const).map((m) => (
                       <button
                         key={m}
                         type="button"
+                        disabled={m !== 'draft' && (!canPublish || !(c.kind === 'article' ? okArticle : okNews))}
                         className={c.publish === m ? 'is-on' : undefined}
-                        title={m === 'draft'
-                          ? 'Draft. The piece is saved on the desk only and no reader sees it.'
-                          : m === 'now'
-                            ? 'Publish now. The piece goes onto the All stories river the moment it saves.'
-                            : 'Schedule. Holds the piece until the date and time below, Nepal time.'}
+                        title={m !== 'draft' && (!canPublish || !(c.kind === 'article' ? okArticle : okNews))
+                          ? 'Your seat files drafts only and cannot publish or schedule this line.'
+                          : m === 'draft'
+                            ? 'Draft. The piece is saved on the desk only and no reader sees it.'
+                            : m === 'now'
+                              ? 'Publish now. The piece goes live on its Opinion or News page the moment it saves.'
+                              : 'Schedule. Holds the piece until the Nepal Time set below.'}
                         onClick={() => up('publish', m)}
                       >
                         {m === 'draft' ? 'Draft' : m === 'now' ? 'Publish now' : 'Schedule'}
@@ -2623,15 +3011,15 @@ export function Desk() {
                     <div className="grid-2" style={{ marginTop: 8 }}>
                       <div className="field">
                         <label className="label" htmlFor="cWhen">
-                          Date and time
+                          Date and time (Nepal Time, NPT)
                         </label>
                         <input className="input" id="cWhen" type="datetime-local" value={c.when} onChange={(e) => up('when', e.target.value)} />
                       </div>
                       <div className="field">
                         <label className="label" htmlFor="cZone">
-                          Zone
+                          Clock zone
                         </label>
-                        <input className="input" id="cZone" value="Nepal time, UTC+5:45" readOnly />
+                        <input className="input" id="cZone" value="Nepal Time (NPT, UTC+5:45)" readOnly />
                       </div>
                     </div>
                   )}
@@ -2639,7 +3027,7 @@ export function Desk() {
                     {c.publish === 'draft'
                       ? 'Visible on the desk only.'
                       : c.publish === 'now'
-                        ? 'Onto the All stories river as soon as it saves.'
+                        ? 'Live on its Opinion or News page as soon as it saves.'
                         : 'The desk clock is Nepal time and the stored moment is absolute, so a scheduled piece lands on the same second in Kathmandu and abroad.'}
                   </p>
                 </div>
@@ -2657,6 +3045,7 @@ export function Desk() {
                     <option value="hi">Hindi</option>
                     <option value="zh">Chinese</option>
                     <option value="es">Spanish</option>
+                    <option value="ru">Russian</option>
                     <option value="fr">French</option>
                   </select>
                   <span className="hint">
@@ -2664,7 +3053,7 @@ export function Desk() {
                   </span>
                 </div>
                 <p className="hint">
-                  Written in the original language. Use Translations below to generate the other five languages once and save
+                  Written in the original language. Use Translations below to generate the other six languages once and save
                   them, then review, edit, approve and publish each one. Readers only see a translation marked Published;
                   other languages show the original text until its translation is live.
                 </p>
@@ -2721,31 +3110,9 @@ export function Desk() {
                 {/* keyed by the piece so switching drafts reseeds the field; typing never re-renders it */}
                 <RichEditor key={`rt-${editing ?? 'new'}`} html={c.body} onHtml={(v) => up('body', v)} />
 
-                <div className="preview" id="preview">
-                  <p className="pv-kicker">
-                    {c.kind === 'news' ? 'News' : 'Opinion'} <span className="dot">.</span> {c.subject}
-                    {c.kicker && (
-                      <>
-                        <span className="dot">.</span> {c.kicker}
-                      </>
-                    )}
-                    {c.breaking && (
-                      <>
-                        <span className="dot">.</span> Breaking
-                      </>
-                    )}
-                  </p>
-                  <h4 className="pv-title">{c.title || 'Headline goes here'}</h4>
-                  <p className="pv-dek">{c.dek || 'The one line that makes a reader stay.'}</p>
-                  {imgSrc(c.img) && imgOk ? (
-                    <div className="shot pv-shot">
-                      <img src={imgSrc(c.img) || ''} alt={c.alt} onError={() => setImgOk(false)} />
-                    </div>
-                  ) : null}
-                  <div
-                    className="pv-body prose-lite"
-                    dangerouslySetInnerHTML={{ __html: c.body || '<p>First paragraph.</p>' }}
-                  />
+                <div className="preview-exact" id="preview">
+                  <p className="label">Live template preview (the exact public page, before publishing)</p>
+                  <ReadPage piece={previewPiece} preview />
                 </div>
 
                 {composerNote && <p className="hint">{composerNote}</p>}
@@ -2763,35 +3130,31 @@ export function Desk() {
                   <button
                     className="btn btn--ghost"
                     type="button"
-                    disabled={editing == null}
-                    title={editing == null
-                      ? 'Save the piece first; a preview opens its address on the site.'
-                      : 'Preview. Opens the piece on the site in a new tab, as a reader sees it.'}
-                    onClick={() => {
-                      if (editing == null) return;
-                      window.open(pieceHref({ kind: c.kind, slug: c.url }), '_blank', 'noopener');
-                    }}
+                    title="Scrolls to the preview rendered on the exact public article or news template. No save needed."
+                    onClick={() => document.getElementById('preview')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
                   >
                     Preview
                   </button>
-                  {editing != null && !reviewing && (
+                  {editing != null && (
                     <ConfirmButton
                       className="btn btn--ghost"
                       question="Send this piece for review?"
                       detail="An editor decides what publishes. The piece stops being yours to file."
                       title="Submit for review. Hands the piece to an editor."
+                      disabled={reviewing}
                       onConfirm={submitForReview}
                     >
-                      Submit for review
+                      {reviewing ? 'In review' : 'Submit for review'}
                     </ConfirmButton>
                   )}
-                  {editing != null && reviewing && PUBLISHING_ROLES.indexOf(role) !== -1 && (
+                  {editing != null && (
                     <>
                       <ConfirmButton
                         className="btn btn--ghost"
                         question="Approve this piece?"
                         detail="It is cleared for publishing, but it stays unpublished until someone presses publish."
                         title="Approve. Clears the piece for publishing without publishing it."
+                        disabled={!canPublish}
                         onConfirm={() => approvePiece(false)}
                       >
                         Approve
@@ -2801,6 +3164,7 @@ export function Desk() {
                         question="Approve and publish this piece?"
                         detail="It goes live on the site the moment the desk saves it."
                         title="Approve & publish. Clears the piece and puts it live in one move."
+                        disabled={!canPublish}
                         onConfirm={() => approvePiece(true)}
                       >
                         Approve & publish
@@ -2895,6 +3259,11 @@ export function Desk() {
               pool={mode}
               onPoolChange={(v) => setMode(v as 'all' | 'news' | 'article')}
               refreshKey={libTick}
+              onHistory={(p) => {
+                histRequested.current = true;
+                void loadHistory(p.id, p.title, 1);
+                goTab('history');
+              }}
             />
               </>
             )}
@@ -2938,6 +3307,7 @@ export function Desk() {
                         question="Move this piece back to draft?"
                         detail="It comes off the clock and stops being due to publish. The text is kept."
                         title="Move to draft. Takes the piece off the clock."
+                        disabled={!canPublish}
                         onConfirm={() => unschedule(row)}
                       >
                         Move to draft
@@ -2986,6 +3356,7 @@ export function Desk() {
                             question="Publish this piece now?"
                             detail="It goes live on the site the moment this saves, instead of waiting on its clock."
                             title="Publish now. Puts this scheduled piece live straight away."
+                            disabled={!canPublish}
                             onConfirm={() => publishDraft(row)}
                           >
                             Publish now
@@ -3078,23 +3449,34 @@ export function Desk() {
                 <thead>
                   <tr>
                     <th>Piece</th>
-                    <th>Reason printed</th>
-                    <th>Unpublished</th>
-                    <th>By</th>
+                    <th>Address kept</th>
+                    <th className="ta-r">Desk</th>
                   </tr>
                 </thead>
                 <tbody>
-                  <tr>
-                    <td data-label="Piece">A budget that reads like a wish list</td>
-                    <td data-label="Reason">Legal review pending</td>
-                    <td data-label="Unpublished">09 Dec 2026</td>
-                    <td data-label="By">Super admin</td>
-                  </tr>
+                  {pulledRows.map((p) => (
+                    <tr key={p.id}>
+                      <td data-label="Piece">{p.title}</td>
+                      <td data-label="Address kept"><code>{p.slug}</code></td>
+                      <td className="ta-r" data-label="Desk">
+                        <button className="btn btn--ghost btn--sm" type="button" title="Opens this unpublished piece in the composer." onClick={() => void openById(p.id)}>
+                          Open
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                  {pulledRows.length === 0 && (
+                    <tr>
+                      <td colSpan={3}>
+                        <p className="hint">No unpublished pieces in the latest fifty.</p>
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
               <p className="hint">
-                An unpublished piece leaves the river and the sitemap but keeps its address, so an old share still shows
-                what happened to it instead of a dead page.
+                An unpublished piece leaves public feeds and the sitemap but keeps its address and full version history.
+                Pieces are never hard-deleted; there is no purge button.
               </p>
             </div>
               </>
@@ -3254,8 +3636,8 @@ export function Desk() {
                 </div>
               </div>
               <p className="hint">
-                A new seat gets an email with a link that expires. No password is ever chosen by the desk or sent in
-                plain text.
+                Staff sign in on the separate staff door with their authenticator, never as readers. Seats start at 3 to 5
+                News Editors if you like, and an Owner can create as many as needed (8.4).
               </p>
               <div className="actions">
                 <ConfirmButton
@@ -3285,7 +3667,11 @@ export function Desk() {
                 </li>
                 <li>
                   <a href="#">News editor</a>
-                  <span>News items, their tags and their schedule. Cannot publish an article</span>
+                  <span>News items, their tags, sub-sections and their schedule. Cannot publish an article</span>
+                </li>
+                <li>
+                  <a href="#">Reporter and contributor</a>
+                  <span>File drafts only. They cannot publish, feature or schedule</span>
                 </li>
               </ul>
               <p className="hint" style={{ marginTop: 10 }}>
@@ -3440,7 +3826,7 @@ export function Desk() {
             <div className="desk-split">
               <div className="block">
                 <div className="field">
-                  <span className="label">Who receives it</span>
+                  <span className="label">Automatic alert mode (7.6)</span>
                   <label className="choice">
                     <input
                       type="radio"
@@ -3452,7 +3838,7 @@ export function Desk() {
                     <span>
                       <strong>Breaking only</strong>
                       <br />
-                      <span className="hint">Readers who allowed alerts and asked for breaking news.</span>
+                      <span className="hint">Only pieces carrying the breaking tag ring browsers.</span>
                     </span>
                   </label>
                   <label className="choice">
@@ -3466,41 +3852,76 @@ export function Desk() {
                     <span>
                       <strong>Breaking and the day&apos;s lead opinion</strong>
                       <br />
-                      <span className="hint">The full list. Use it once a day.</span>
+                      <span className="hint">Breaking pieces plus the piece sitting in the Opinion lead slot.</span>
                     </span>
                   </label>
                   <div className="field" style={{ marginTop: 12 }}>
-                    <label className="label" htmlFor="alertsMaxInput">Most automatic alerts a day</label>
+                    <label className="label" htmlFor="alertsMaxInput">Most push alerts a day (1 to 3)</label>
                     <input
                       className="input"
                       id="alertsMaxInput"
                       type="number"
                       min={1}
-                      max={10}
+                      max={3}
                       style={{ maxWidth: 120 }}
                       value={alertsMax}
-                      onChange={(e) => setAlertsMax(Math.max(1, Math.min(10, Number(e.target.value) || 1)))}
+                      onChange={(e) => setAlertsMax(Math.max(1, Math.min(3, Number(e.target.value) || 1)))}
                     />
-                    <p className="hint">Applies to automatic alerts when a breaking piece or opinion goes live. A manual send always goes.</p>
+                    <p className="hint">Never above three in a Nepal Time day. The cap covers both automatic and manual alerts.</p>
+                  </div>
+                  <div className="actions">
+                    <ConfirmButton
+                      className="btn"
+                      id="saveAlertMode"
+                      question="Save these alert mode settings?"
+                      detail="Automatic triggers and manual sends both follow this mode and daily cap."
+                      title="Saves the breaking-only or breaking-plus-lead-opinion mode and the daily cap."
+                      disabled={role !== 'owner' && role !== 'opinion'}
+                      onConfirm={saveAlertSettings}
+                    >
+                      Save alert settings
+                    </ConfirmButton>
+                  </div>
+                </div>
+
+                <hr />
+
+                <div className="field">
+                  <span className="label">Manual alert</span>
+                  <p className="hint">Only for breaking news or the day&apos;s lead opinion, linking straight to the piece (7.2).</p>
+                  <div className="seg" style={{ marginTop: 8 }}>
+                    <button type="button" className={manualKind === 'breaking' ? 'is-on' : undefined} onClick={() => setManualKind('breaking')}>
+                      Breaking
+                    </button>
+                    <button
+                      type="button"
+                      className={manualKind === 'lead_opinion' ? 'is-on' : undefined}
+                      disabled={pushWho === 'breaking'}
+                      title={pushWho === 'breaking' ? 'Desk alerts are set to breaking only. Switch mode above first.' : 'Send as lead opinion.'}
+                      onClick={() => setManualKind('lead_opinion')}
+                    >
+                      Lead opinion
+                    </button>
                   </div>
                 </div>
                 <div className="field">
                   <label className="label" htmlFor="pTitle">
                     Alert headline
                   </label>
-                  <input className="input" id="pTitle" value={pushTitle} onChange={(e) => setPushTitle(e.target.value)} />
+                  <input className="input" id="pTitle" value={pushTitle} onChange={(e) => setPushTitle(e.target.value)} placeholder="Headline as it rings on a phone" />
                 </div>
                 <div className="field">
                   <label className="label" htmlFor="pBody">
-                    One line
+                    One line (optional)
                   </label>
-                  <input className="input" id="pBody" value={pushBody} onChange={(e) => setPushBody(e.target.value)} />
+                  <input className="input" id="pBody" value={pushBody} onChange={(e) => setPushBody(e.target.value)} placeholder="A short line under the headline" />
                 </div>
                 <div className="field">
                   <label className="label" htmlFor="pLink">
-                    Opens
+                    Direct link to the piece
                   </label>
-                  <input className="input" id="pLink" value={pushLink} onChange={(e) => setPushLink(e.target.value)} />
+                  <input className="input" id="pLink" value={pushLink} onChange={(e) => setPushLink(e.target.value)} placeholder="/news/the-piece-address or https://www.news-24.today/..." />
+                  <p className="hint">Must be an address on this site, never /admin or the home page.</p>
                 </div>
                 {alertsSrc === 'mock' && <p className="hint">{DEMO_PANE_NOTE}</p>}
                 <div className="actions">
@@ -3508,8 +3929,9 @@ export function Desk() {
                     className="btn btn--accent"
                     id="sendPush"
                     question="Send this alert now?"
-                    detail="It goes straight to browsers subscribed to site alerts, and opens the address above."
-                    title="Send the alert to subscribed browsers now."
+                    detail="It goes straight to subscribed browsers and opens the piece address above, subject to the daily cap."
+                    title="Sends this alert to subscribed browsers now without changing the saved alert mode."
+                    disabled={role !== 'owner' && role !== 'opinion'}
                     onConfirm={queueAlert}
                   >
                     Send the alert
@@ -3522,8 +3944,9 @@ export function Desk() {
                 <div className="block" style={{ marginTop: 18 }}>
                   <h3>Rules we keep</h3>
                   <p className="hint">
-                    Three alerts a day at most, breaking or lead opinion only, and every alert has the piece it opens.
-                    Unsubscribe sits in the browser&apos;s own site settings, and the letter carries its own line.
+                    At most three alerts in a Nepal Time day, breaking or lead opinion only, each opening the piece directly.
+                    Breaking is a tag that can sit on an article or a news item. Readers subscribe and unsubscribe in the browser;
+                    an iPhone needs the Home Screen install and two iOS permission prompts.
                   </p>
                 </div>
               </div>
@@ -3540,58 +3963,54 @@ export function Desk() {
                   </span>
                 </li>
                 <li>
-                  <span className="lt">A scheduled piece fires when the clock publishes it</span>
+                  <span className="lt">A scheduled piece fires at its Nepal Time</span>
                   <span>
-                    The publish clock runs on reader and desk requests, at most once every ten seconds per process, and
-                    publishes every piece whose scheduled Nepal time has passed. Render runs no separate cron job, so a
-                    scheduled piece goes out at the first request at or after its minute, not at an exact unattended second.
+                    The clock checks Nepal Time on reader requests and once a minute in open desk tabs. For exact-minute
+                    firing even with zero traffic, ping /api/clock/ once a minute from an external scheduler (6.2, 9.1).
                   </span>
                 </li>
                 <li>
-                  <span className="lt">The subject mark on the piece is the key</span>
+                  <span className="lt">Subject ticks match the piece subject</span>
                   <span>
-                    A confirmed reader gets the piece only when their ticks include the piece&apos;s subject (Politics,
-                    Economics, International, Society or Sports). Sub-sections inside News organise the reading page; the
-                    main subject tick decides who receives the letter.
+                    A confirmed reader gets the piece only when a ticked subject matches the piece&apos;s own subject label
+                    (for example Economics on an Opinion piece). Sub-sections organise the reading page.
                   </span>
                 </li>
                 <li>
-                  <span className="lt">Only confirmed addresses get articles</span>
+                  <span className="lt">One-click confirmation, no account</span>
                   <span>
-                    A new address gets one confirmation note whose link lasts 7 days. Until it is clicked, that address
-                    receives nothing. Every letter carries a one-click unsubscribe link at the foot and a List-Unsubscribe
-                    header, and an unsubscribed address is deleted from the list.
+                    A new address ticks at least one subject and clicks a confirmation link once, with no password and no
+                    account. Every letter carries a one-click unsubscribe link that changes nothing else.
                   </span>
                 </li>
                 <li>
                   <span className="lt">Once per piece, ever</span>
                   <span>
-                    Each piece gets one send record on the server. Unpublishing and publishing again, editing, or
-                    reverting to an earlier version never sends the same piece a second time.
+                    Each piece and address pair is recorded once on the server. Unpublishing and publishing again, editing,
+                    or reverting to an earlier version never sends the same piece a second time to the same address.
                   </span>
                 </li>
                 <li>
                   <span className="lt">Switched off per piece</span>
                   <span>
                     Turn off &quot;Include in the article letter&quot; and the piece enters no letter, published now or
-                    later.
+                    later, and switching it off mid-send stops remaining queued sends for that piece.
                   </span>
                 </li>
                 <li>
                   <span className="lt">What the letter carries</span>
                   <span>
-                    Headline, dek, the subject it was filed under, the picture, the Nepal-time publish stamp, a Sponsored
-                    mark when the piece is paid, a link to the full piece, and an unsubscribe link.
+                    Headline, summary line, subject label, photo, Nepal-time timestamp, a short preview link, and a Sponsored
+                    mark when the piece is paid. Staff addresses never appear as reply-to.
                   </span>
                 </li>
               </ul>
               <p className="hint" style={{ marginTop: 10 }}>
                 Delivery runs on the server through Resend over HTTPS. On Render, set EMAIL_BACKEND to
                 apps.common.email.EmailBackend with RESEND_API_KEY and a DEFAULT_FROM_EMAIL on a domain verified in Resend;
-                with the default console backend, letters are written to the service log and no inbox receives them. Sends
-                run off the request thread, spaced under Resend&apos;s per-second ceiling with retries on rate limits. The
-                Readers desk lists the latest 10 sends with matched, sent and failed counts; a redeploy in the middle of a
-                very large batch can stop the unsent tail, which shows as Sent below Matching readers.
+                with the default console backend, letters are written to the service log and no inbox receives them. Queued
+                recipient rows are stored per piece so a restart resumes the unsent remainder without re-emailing anyone.
+                The Readers desk lists the latest 10 sends with matched, sent and failed counts.
               </p>
             </div>
               </>

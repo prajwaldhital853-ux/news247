@@ -41,6 +41,7 @@ export interface DeskPiece {
   mins_locked?: boolean;
   ads_every?: number;
   no_ads?: boolean;
+  correction?: string;
   expires_at?: string | null;
   featured?: boolean;
   trending?: boolean;
@@ -56,6 +57,15 @@ export interface DeskPiece {
   scheduled_input?: string;
   when?: string;
   body?: string;
+  headline_size?: string;
+  headline_weight?: string;
+  body_size?: string;
+  no_push?: boolean;
+  translate_on_publish?: boolean;
+  writer_signoff?: boolean;
+  fb_on?: boolean;
+  fb_caption?: string;
+  fb?: { status: string; url: string; error: string } | null;
 }
 
 interface Door {
@@ -67,6 +77,9 @@ interface Door {
   order: number;
   on: boolean;
   in_letter: boolean;
+  ads_on?: boolean;
+  alerts_on?: boolean;
+  auto_translate?: boolean;
 }
 
 interface Act {
@@ -85,12 +98,19 @@ interface Mail {
   message: string;
   handled: boolean;
   at: string;
+  kind?: string;
+  argument?: string;
+  evidence?: string;
+  bio?: string;
+  original_signoff?: boolean;
+  writer_final_signoff?: boolean;
 }
 
 interface Reader {
   id: number;
   email: string;
   subjects: string[];
+  lang?: string;
   confirmed: boolean;
   at: string;
 }
@@ -128,12 +148,18 @@ function when(iso: string): string {
   if (!iso) return 'Not set';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}, ${String(d.getHours()).padStart(2, '0')}:${String(
-    d.getMinutes()
-  ).padStart(2, '0')}`;
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kathmandu',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(d);
+  const pick = (t: string) => parts.find((p) => p.type === t)?.value || '';
+  return `${pick('day')} ${pick('month')} ${pick('year')}, ${pick('hour')}:${pick('minute')} NPT`;
 }
-
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /* ------------------------------------------------------------------ today */
 
@@ -317,6 +343,7 @@ export function LibraryPane({
   pool,
   onPoolChange,
   refreshKey = 0,
+  onHistory,
 }: {
   seated: boolean;
   role: string;
@@ -324,6 +351,7 @@ export function LibraryPane({
   pool: string;
   onPoolChange: (v: string) => void;
   refreshKey?: number;
+  onHistory?: (p: DeskPiece) => void;
 }) {
   const { toast } = useEdition();
   const [state, setState] = useState('all');
@@ -420,19 +448,13 @@ export function LibraryPane({
 
   const drop = async (p: DeskPiece) => {
     const ok = await send(`/api/desk/pieces/${p.id}/`, 'DELETE');
-    toast(ok ? 'In the trash. It keeps its address and its history until it is purged.' : 'Only an owner may pull a piece off the floor.');
+    toast(ok ? 'Pulled from public lists. It keeps its address and its full history.' : 'Only an owner may pull a piece off the floor.');
     if (ok) setTick((t) => t + 1);
   };
 
   const restore = async (p: DeskPiece) => {
     const ok = await send(`/api/desk/pieces/${p.id}/restore/`, 'POST');
     toast(ok ? 'Back on the desk, unpublished exactly as it went in.' : 'The desk API refused that.');
-    if (ok) setTick((t) => t + 1);
-  };
-
-  const purge = async (p: DeskPiece) => {
-    const ok = await send(`/api/desk/pieces/${p.id}/?purge=1`, 'DELETE');
-    toast(ok ? 'Erased for good. The address is free again.' : 'The desk API refused that.');
     if (ok) setTick((t) => t + 1);
   };
 
@@ -452,6 +474,8 @@ export function LibraryPane({
   const standing = (p: DeskPiece) => p.status || (p.published ? 'published' : p.scheduled_at ? 'scheduled' : 'draft');
   /* The standing calls, publish and feature, are an editor's (5). */
   const canFeature = PUBLISHING_ROLES.indexOf(role) !== -1;
+  const canTouchRow = (p: DeskPiece) =>
+    canFeature && (role === 'owner' || role === 'editor' || (role === 'opinion' && p.kind === 'article') || (role === 'news' && p.kind === 'news'));
 
   return (
     <>
@@ -562,6 +586,7 @@ export function LibraryPane({
               question="Publish every picked piece?"
               detail="They go on the reader site straight away."
               title="Publishes every picked piece to the reader site straight away."
+              disabled={!canFeature}
               onConfirm={() => bulk('publish')}
             >
               Publish
@@ -571,6 +596,7 @@ export function LibraryPane({
               question="Pull every picked piece back off the river?"
               detail="They stay filed but stop being live."
               title="Pulls every picked piece back off the river so none of them stay live."
+              disabled={!canFeature}
               onConfirm={() => bulk('unpublish')}
             >
               Pull
@@ -578,8 +604,9 @@ export function LibraryPane({
             <ConfirmButton
               className="btn btn--ghost btn--sm"
               question="Feature every picked piece?"
-              detail="Each one leads its list until the desk says otherwise."
+              detail="Each one sits above the others on its list until switched off."
               title="Features every picked piece so each one leads its list."
+              disabled={!canFeature}
               onConfirm={() => bulk('feature')}
             >
               Feature
@@ -589,6 +616,7 @@ export function LibraryPane({
               question="Take the featured mark off every picked piece?"
               detail="They go back to the list's own order."
               title="Takes the featured mark off every picked piece."
+              disabled={!canFeature}
               onConfirm={() => bulk('unfeature')}
             >
               Unfeature
@@ -597,34 +625,21 @@ export function LibraryPane({
               className="btn btn--ghost btn--sm"
               question="Move every picked piece to the archive shelf?"
               title="Moves every picked piece onto the archive shelf."
+              disabled={!canFeature}
               onConfirm={() => bulk('archive')}
             >
               Archive
             </ConfirmButton>
-            {role === 'owner' && (
-              <>
-                <ConfirmButton
-                  className="btn btn--ghost btn--sm"
-                  question={state === 'trash' ? 'Bring every picked piece back from the trash?' : 'Move every picked piece to the trash?'}
-                  detail={state === 'trash' ? 'They return to the desk unpublished.' : 'They keep their address and their history until they are purged.'}
-                  title={state === 'trash' ? 'Brings every picked piece back from the trash, unpublished. Only an owner may do this.' : 'Moves every picked piece to the trash. Only an owner may do this.'}
-                  onConfirm={() => bulk(state === 'trash' ? 'restore' : 'trash')}
-                >
-                  {state === 'trash' ? 'Restore' : 'Trash'}
-                </ConfirmButton>
-                {state === 'trash' && (
-                  <ConfirmButton
-                    className="btn btn--ghost btn--sm"
-                    question="Erase every picked piece for good?"
-                    detail="This cannot be undone, and their addresses are free again."
-                    title="Erases every picked piece for good. Only an owner may do this."
-                    onConfirm={() => bulk('purge')}
-                  >
-                    Purge
-                  </ConfirmButton>
-                )}
-              </>
-            )}
+            <ConfirmButton
+              className="btn btn--ghost btn--sm"
+              question={state === 'trash' ? 'Bring every picked piece back from the trash?' : 'Move every picked piece to the trash?'}
+              detail={state === 'trash' ? 'They return to the desk unpublished.' : 'They leave public lists and keep their address and history.'}
+              title={state === 'trash' ? 'Brings every picked piece back from the trash, unpublished. Only an owner may do this.' : 'Soft-pulls every picked piece. Only an owner may do this.'}
+              disabled={role !== 'owner'}
+              onConfirm={() => bulk(state === 'trash' ? 'restore' : 'trash')}
+            >
+              {state === 'trash' ? 'Restore' : 'Trash'}
+            </ConfirmButton>
             <button className="btn btn--ghost btn--sm" type="button" title="Clears the picked rows so nothing is selected." onClick={() => setPicked([])}>
               Clear
             </button>
@@ -689,32 +704,24 @@ export function LibraryPane({
                 {p.trending && <span className="chip">Trending</span>}
                 {(p.tags || []).indexOf('breaking') !== -1 && <span className="chip">Breaking</span>}
                 {p.sponsored && <span className="chip">Paid</span>}
+                {p.fb_on && <span className="chip" title={p.fb?.error || ''}>FB {p.fb?.status === 'sent' ? 'posted' : p.fb?.status === 'failed' ? 'failed' : p.fb?.status === 'queued' ? 'sending' : 'on'}</span>}
               </td>
               <td className="ta-r">
                 <div className="lib-acts">
+                  <button className="btn btn--ghost btn--sm" type="button" title="Opens the saved versions of this piece so you can restore an earlier one without losing newer versions." onClick={() => (onHistory ? onHistory(p) : void open(p))}>
+                    History
+                  </button>
                   {standing(p) === 'trash' ? (
-                    <>
-                      <ConfirmButton
-                        className="btn btn--ghost btn--sm"
-                        question="Bring this piece back from the trash?"
-                        detail="It returns to the desk unpublished, exactly as it went in."
-                        title="Brings this piece back from the trash, unpublished. Only an owner may do this."
-                        disabled={role !== 'owner'}
-                        onConfirm={() => restore(p)}
-                      >
-                        Restore
-                      </ConfirmButton>
-                      <ConfirmButton
-                        className="btn btn--ghost btn--sm"
-                        question="Erase this piece for good?"
-                        detail="The address is free again, and this cannot be undone."
-                        title="Erases this piece for good. Only an owner may do this."
-                        disabled={role !== 'owner'}
-                        onConfirm={() => purge(p)}
-                      >
-                        Purge
-                      </ConfirmButton>
-                    </>
+                    <ConfirmButton
+                      className="btn btn--ghost btn--sm"
+                      question="Bring this piece back from the trash?"
+                      detail="It returns to the desk unpublished, exactly as it went in."
+                      title="Brings this piece back from the trash, unpublished. Only an owner may do this."
+                      disabled={role !== 'owner'}
+                      onConfirm={() => restore(p)}
+                    >
+                      Restore
+                    </ConfirmButton>
                   ) : (
                     <>
                       <button className="btn btn--ghost btn--sm" type="button" title="Opens this piece in the editor so you can read it or change it." onClick={() => open(p)}>
@@ -722,29 +729,33 @@ export function LibraryPane({
                       </button>
                       <ConfirmButton
                         className="btn btn--ghost btn--sm"
-                        question={(p.tags || []).indexOf('breaking') === -1 ? 'Ring this piece as breaking?' : 'Take the breaking mark off this piece?'}
-                        detail={(p.tags || []).indexOf('breaking') === -1 ? 'It leads the river and the wire until the mark comes off.' : 'It keeps its own place in the river.'}
-                        title={(p.tags || []).indexOf('breaking') === -1 ? 'Rings this piece as breaking so it leads the river and the wire.' : 'Takes the breaking mark off this piece.'}
+                        question={(p.tags || []).indexOf('breaking') === -1 ? 'Mark this piece with the breaking tag?' : 'Take the breaking tag off this piece?'}
+                        detail={(p.tags || []).indexOf('breaking') === -1 ? 'It can send a push alert if the alert desk allows it.' : 'It keeps its own place in the river.'}
+                        title="Switches the breaking tag on or off for this piece."
+                        disabled={!canTouchRow(p)}
                         onConfirm={() => ring(p)}
                       >
-                        {(p.tags || []).indexOf('breaking') === -1 ? 'Ring' : 'Unring'}
+                        {(p.tags || []).indexOf('breaking') === -1 ? 'Tag breaking' : 'Untag breaking'}
                       </ConfirmButton>
-                      <ConfirmButton
-                        className="btn btn--ghost btn--sm"
-                        question={p.featured ? 'Take this piece off the top of its list?' : 'Feature this piece at the top of its list?'}
-                        detail={p.featured ? 'The list keeps its own order.' : 'It leads its list until the desk says otherwise.'}
-                        title={p.featured ? 'Takes this piece off the top of its list. An editor decides what leads the list.' : 'Puts this piece at the top of its list. An editor decides what leads the list.'}
-                        disabled={!canFeature}
-                        onConfirm={() => feature(p)}
+                      <label
+                        className="lib-switch"
+                        title={canTouchRow(p) ? 'Keeps this piece above all others on Opinion and at the top of its own subject list until switched off.' : 'Your seat cannot feature this piece.'}
                       >
-                        {p.featured ? 'Unfeature' : 'Feature'}
-                      </ConfirmButton>
+                        <input
+                          type="checkbox"
+                          className="switch"
+                          checked={!!p.featured}
+                          disabled={!canTouchRow(p)}
+                          onChange={() => void feature(p)}
+                        />
+                        Feature at the top
+                      </label>
                       <ConfirmButton
                         className="btn btn--ghost btn--sm"
                         question={p.published ? 'Pull this piece back off the river?' : 'Publish this piece to the reader site?'}
-                        detail={p.published ? 'It stays filed but stops being live.' : 'It goes on the river straight away.'}
-                        title={p.published ? 'Pulls this piece back off the river so it is no longer live. Reporters file; an editor publishes.' : 'Publishes this piece to the reader site straight away. Reporters file; an editor publishes.'}
-                        disabled={!canFeature}
+                        detail={p.published ? 'It leaves public feeds but keeps its address and history.' : 'It goes on the river straight away.'}
+                        title={p.published ? 'Soft-pulls this piece so it is no longer live.' : 'Publishes this piece to the reader site straight away.'}
+                        disabled={!canTouchRow(p)}
                         onConfirm={() => flip(p)}
                       >
                         {p.published ? 'Pull' : 'Publish'}
@@ -752,8 +763,8 @@ export function LibraryPane({
                       <ConfirmButton
                         className="btn btn--ghost btn--sm"
                         question="Move this piece to the trash?"
-                        detail="It keeps its address and its history until it is purged."
-                        title="Moves this piece to the trash. Only an owner may pull a piece off the floor."
+                        detail="It leaves public feeds and keeps its address and its history."
+                        title="Soft-pulls this piece into the trash. Only an owner may do this."
                         disabled={role !== 'owner'}
                         onConfirm={() => drop(p)}
                       >
@@ -784,11 +795,24 @@ export function LibraryPane({
 
 export function SectionsPane({ seated, role = 'owner' }: { seated: boolean; role?: string }) {
   const { toast } = useEdition();
+  const isSubGroup = (g: string) => g === 'sub' || g === 'osub';
+  const roomName = (g: string) => (g === 'osub' ? 'Opinion' : 'News');
+  const defaultGroup = role === 'owner' ? 'beat' : role === 'opinion' ? 'osub' : 'sub';
+  const mayTend = (g: string) => {
+    if (role === 'owner') return true;
+    if (g === 'osub') return role === 'editor' || role === 'opinion';
+    if (g === 'sub') return role === 'editor' || role === 'news';
+    return false;
+  };
   const [rows, setRows] = useState<Door[]>([]);
-  const [draft, setDraft] = useState({ key: '', label: '', label_ne: '', group: role === 'owner' ? 'beat' : 'sub' });
+  const [draft, setDraft] = useState({ key: '', label: '', label_ne: '', group: defaultGroup });
   const isOwner = role === 'owner';
-  const canSub = ['owner', 'editor', 'news'].indexOf(role) !== -1;
-  const visible = isOwner ? rows : rows.filter((r) => r.group === 'sub');
+  const canSub = ['owner', 'editor', 'news', 'opinion'].indexOf(role) !== -1;
+  const visible = rows;
+
+  useEffect(() => {
+    setDraft((d) => (role === 'owner' ? d : { ...d, group: role === 'opinion' ? 'osub' : 'sub' }));
+  }, [role]);
 
   const load = async () => {
     const d = await get<{ sections: Door[] }>('/api/desk/sections/');
@@ -808,18 +832,19 @@ export function SectionsPane({ seated, role = 'owner' }: { seated: boolean; role
   };
 
   const add = async () => {
-    const sub = !isOwner || draft.group === 'sub';
+    const sub = !isOwner || isSubGroup(draft.group);
+    const targetGroup = sub ? (isOwner ? draft.group : defaultGroup) : draft.group;
     if (!draft.label.trim() || (!sub && !draft.key.trim())) {
       toast('A door needs a label and a key before it can open.');
       return;
     }
     const body = sub
-      ? { label: draft.label.trim(), label_ne: draft.label_ne.trim(), group: 'sub', in_letter: false }
+      ? { label: draft.label.trim(), label_ne: draft.label_ne.trim(), group: targetGroup, in_letter: false }
       : draft;
     const ok = await send('/api/desk/sections/', 'POST', body);
     toast(ok ? `${draft.label.trim()} is open.` : 'That name is already on the index, or your role cannot open it.');
     if (ok) {
-      setDraft({ key: '', label: '', label_ne: '', group: sub ? 'sub' : draft.group });
+      setDraft({ key: '', label: '', label_ne: '', group: targetGroup });
       void load();
     }
   };
@@ -830,15 +855,23 @@ export function SectionsPane({ seated, role = 'owner' }: { seated: boolean; role
     if (ok) void load();
   };
 
+  const subTarget = isSubGroup(draft.group) ? draft.group : defaultGroup;
+  const subTargetRoom = roomName(subTarget);
+  const subDetail = subTarget === 'sub'
+    ? 'It appears under News once a published news piece carries it.'
+    : 'It appears on the Opinions sub-section row straight away.';
+
   return (
     <>
-      <h2>{isOwner ? 'The index' : 'News sub-sections'}</h2>
+      <h2>{isOwner ? 'The index' : defaultGroup === 'osub' ? 'Opinion sub-sections' : 'News sub-sections'}</h2>
       <p className="sub">
         {isOwner
-          ? 'The chips above the river, the doors in the drawer and the ticks in the letter all read this one list. A key is the filter the river already understands: a standing mode, cat:Politics for a beat, sub:Cricket for a news sub-section.'
-          : canSub
-            ? 'Sub-sections sit inside News on the reader site. Sports is always there; anything you open here joins it and disappears only when you switch it off or remove it.'
-            : 'These are the sub-sections inside News. Only the owner, desk editors and news editors open or remove them.'}
+          ? 'Beats and standing modes feed the river doors and the letter ticks. News sub-sections sit inside News (sub:Cricket) and Opinion sub-sections sit inside Opinions (osub:Energy). Letter ticks stay the subject beats.'
+          : role === 'editor'
+            ? 'Sub-sections inside News and Opinion sub-sections inside Opinions sit here. Switch one off to hide it on the reader site, or remove it from its list.'
+            : defaultGroup === 'osub'
+              ? 'Sub-sections inside Opinions sit here. Doors your seat cannot change are greyed out rather than hidden. Other doors appear on the index so you can see where yours sits.'
+              : 'Create a sub-section by name here; it shows under News once a published news item uses it. Sports is always there. Doors your seat cannot change are greyed out rather than hidden.'}
       </p>
 
       <table className="table">
@@ -847,16 +880,18 @@ export function SectionsPane({ seated, role = 'owner' }: { seated: boolean; role
             <th>Door</th>
             <th>Nepali</th>
             <th>Key</th>
-            {isOwner && <th>Kind</th>}
+            <th>Kind</th>
             <th>Order</th>
             <th>In the river</th>
-            {isOwner && <th>A letter subject</th>}
+            <th>A letter subject</th>
+            <th>Ads / Alerts / Translate</th>
             <th className="ta-r">Desk</th>
           </tr>
         </thead>
         <tbody>
           {visible.map((r) => {
-            const editable = isOwner || (canSub && r.group === 'sub');
+            const editable = mayTend(r.group);
+            const room = roomName(r.group);
             return (
               <tr key={r.id}>
                 <td>{r.label}</td>
@@ -864,60 +899,74 @@ export function SectionsPane({ seated, role = 'owner' }: { seated: boolean; role
                 <td>
                   <code>{r.key}</code>
                 </td>
-                {isOwner && <td>{r.group}</td>}
+                <td>{r.group}</td>
                 <td>
-                  {editable ? (
-                    <input
-                      className="input input--narrow"
-                      type="number"
-                      value={r.order}
-                      onChange={(e) => void patch(r, { order: Number(e.target.value) })}
-                    />
-                  ) : (
-                    r.order
-                  )}
+                  <input
+                    className="input input--narrow"
+                    type="number"
+                    aria-label={`Order of ${r.label}`}
+                    disabled={!editable}
+                    value={r.order}
+                    onChange={(e) => void patch(r, { order: Number(e.target.value) })}
+                  />
                 </td>
                 <td>
                   <input
                     className="switch"
                     type="checkbox"
+                    aria-label={`Show ${r.label} in the river`}
+                    title={`Switches ${r.label} on or off for readers.`}
                     disabled={!editable}
                     checked={r.on}
                     onChange={(e) => void patch(r, { on: e.target.checked })}
                   />
                 </td>
-                {isOwner && (
-                  <td>
-                    <input
-                      className="switch"
-                      type="checkbox"
-                      disabled={r.group === 'sub'}
-                      title={r.group === 'sub' ? 'A sub-section sits inside News; letter ticks stay the subject beats.' : 'Offer this beat in the letter.'}
-                      checked={r.in_letter && r.group !== 'sub'}
-                      onChange={(e) => void patch(r, { in_letter: e.target.checked })}
-                    />
-                  </td>
-                )}
+                <td>
+                  <input
+                    className="switch"
+                    type="checkbox"
+                    aria-label={`Offer ${r.label} in the letter`}
+                    disabled={!isOwner || isSubGroup(r.group)}
+                    title={isSubGroup(r.group) ? 'A sub-section sits inside its section page; letter ticks stay the subject beats.' : 'Offer this beat in the letter.'}
+                    checked={r.in_letter && !isSubGroup(r.group)}
+                    onChange={(e) => void patch(r, { in_letter: e.target.checked })}
+                  />
+                </td>
+                <td>
+                  <div className="lib-acts">
+                    <label className="lib-switch" title={isOwner ? 'Allow ad slots on pieces in this section.' : 'Only an owner changes ad switches.'}>
+                      <input type="checkbox" className="switch" disabled={!isOwner} checked={r.ads_on !== false} onChange={(e) => void patch(r, { ads_on: e.target.checked })} />
+                      Ads
+                    </label>
+                    <label className="lib-switch" title="Allow automatic push alerts for pieces in this section.">
+                      <input type="checkbox" className="switch" disabled={!editable} checked={r.alerts_on !== false} onChange={(e) => void patch(r, { alerts_on: e.target.checked })} />
+                      Alerts
+                    </label>
+                    <label className="lib-switch" title="Translate pieces published in this section automatically.">
+                      <input type="checkbox" className="switch" disabled={!editable} checked={r.auto_translate !== false} onChange={(e) => void patch(r, { auto_translate: e.target.checked })} />
+                      Translate
+                    </label>
+                  </div>
+                </td>
                 <td className="ta-r">
-                  {editable && (
-                    <ConfirmButton
-                      className="btn btn--ghost btn--sm"
-                      question={r.group === 'sub' ? 'Remove this sub-section from News?' : 'Remove this door from the index?'}
-                      detail={r.group === 'sub' ? 'Pieces already filed under it stay published on the News front page.' : 'The chips, the drawer and the letter stop offering it.'}
-                      title={r.group === 'sub' ? 'Removes this sub-section from inside News.' : 'Removes this door from the index everywhere it appears.'}
-                      onConfirm={() => drop(r)}
-                    >
-                      Remove
-                    </ConfirmButton>
-                  )}
+                  <ConfirmButton
+                    className="btn btn--ghost btn--sm"
+                    question={isSubGroup(r.group) ? `Remove this sub-section from ${room}?` : 'Remove this door from the index?'}
+                    detail={isSubGroup(r.group) ? `Pieces already filed under it stay published on the ${room} front page.` : 'The chips, the drawer and the letter stop offering it.'}
+                    title={isSubGroup(r.group) ? `Removes this sub-section from inside ${room}.` : 'Removes this door from the index everywhere it appears.'}
+                    disabled={!editable}
+                    onConfirm={() => drop(r)}
+                  >
+                    Remove
+                  </ConfirmButton>
                 </td>
               </tr>
             );
           })}
           {visible.length === 0 && (
             <tr>
-              <td colSpan={isOwner ? 8 : 6}>
-                <p className="hint">No sub-sections are open yet. Sports opens by default once the section table is seeded.</p>
+              <td colSpan={9}>
+                <p className="hint">No sub-sections are open yet in this list. Add one below.</p>
               </td>
             </tr>
           )}
@@ -926,7 +975,7 @@ export function SectionsPane({ seated, role = 'owner' }: { seated: boolean; role
 
       {(isOwner || canSub) && (
         <div className="block">
-          <h3>{isOwner && draft.group !== 'sub' ? 'Open a new door' : 'Open a sub-section inside News'}</h3>
+          <h3>{!isOwner || isSubGroup(draft.group) ? `Open a sub-section inside ${roomName(subTarget)}` : 'Open a new door'}</h3>
           <div className="grid-2">
             <div className="field">
               <label className="label" htmlFor="dLabel">
@@ -949,7 +998,7 @@ export function SectionsPane({ seated, role = 'owner' }: { seated: boolean; role
                   <input
                     className="input"
                     id="dKey"
-                    placeholder={draft.group === 'sub' ? 'Filled from the label automatically' : 'cat:Technology'}
+                    placeholder={isSubGroup(draft.group) ? 'Filled from the label automatically' : 'cat:Technology'}
                     value={draft.key}
                     onChange={(e) => setDraft({ ...draft, key: e.target.value })}
                   />
@@ -961,7 +1010,8 @@ export function SectionsPane({ seated, role = 'owner' }: { seated: boolean; role
                   <select className="select" id="dGroup" value={draft.group} onChange={(e) => setDraft({ ...draft, group: e.target.value })}>
                     <option value="mode">Desk mode</option>
                     <option value="beat">Beat</option>
-                    <option value="sub">Sub-section</option>
+                    <option value="sub">News sub-section</option>
+                    <option value="osub">Opinion sub-section</option>
                   </select>
                 </div>
               </>
@@ -970,12 +1020,12 @@ export function SectionsPane({ seated, role = 'owner' }: { seated: boolean; role
           <div className="actions">
             <ConfirmButton
               className="btn"
-              question={!isOwner || draft.group === 'sub' ? 'Open this sub-section inside News?' : 'Add this door to the index?'}
-              detail={!isOwner || draft.group === 'sub' ? 'Readers and every editor see it in the News sub-section row straight away.' : 'It appears in the chips, the drawer and the letter.'}
-              title={!isOwner || draft.group === 'sub' ? 'Adds a sub-section inside News for every reader.' : 'Adds a new door to the index from the label and key above.'}
+              question={!isOwner || isSubGroup(draft.group) ? `Open this sub-section inside ${subTargetRoom}?` : 'Add this door to the index?'}
+              detail={!isOwner || isSubGroup(draft.group) ? subDetail : 'It appears in the doors and the letter.'}
+              title={!isOwner || isSubGroup(draft.group) ? `Adds a sub-section inside ${subTargetRoom}.` : 'Adds a new door to the index from the label and key above.'}
               onConfirm={add}
             >
-              {isOwner && draft.group !== 'sub' ? 'Add it to the index' : 'Open the sub-section'}
+              {isOwner && !isSubGroup(draft.group) ? 'Add it to the index' : 'Open the sub-section'}
             </ConfirmButton>
           </div>
         </div>
@@ -987,26 +1037,43 @@ export function SectionsPane({ seated, role = 'owner' }: { seated: boolean; role
 /* ------------------------------------------------------------------ readers */
 
 type DeliveryRow = { id: number; title: string; subject: string; matched: number; sent: number; failed: number; at: string };
+type HeldGroup = { deliveryId: number; title: string; lang: string; count: number };
+type LogRow = { email: string; event: string; detail: string; at: string };
+type ReadersData = {
+  total: number; confirmed: number;
+  bySubject: Record<string, number>;
+  byLang?: Record<string, number>;
+  held?: HeldGroup[];
+  recent: Reader[];
+  deliveries?: DeliveryRow[];
+  log?: LogRow[];
+};
+
+const LANG_NAMES: Record<string, string> = {
+  en: 'English', ne: 'Nepali', hi: 'Hindi', zh: 'Chinese', es: 'Spanish', fr: 'French', ru: 'Russian',
+};
 
 export function ReadersPane({ seated }: { seated: boolean }) {
   const { toast } = useEdition();
-  const [data, setData] = useState<{
-    total: number; confirmed: number; bySubject: Record<string, number>; recent: Reader[]; deliveries?: DeliveryRow[];
-  } | null>(null);
+  const [data, setData] = useState<ReadersData | null>(null);
   const [page, setPage] = useState(1);
 
   useEffect(() => {
     if (!seated) return;
     let alive = true;
-    get<{ total: number; confirmed: number; bySubject: Record<string, number>; recent: Reader[]; deliveries?: DeliveryRow[] }>(
-      `/api/desk/readers/?page=${page}&size=20`
-    ).then((d) => {
+    get<ReadersData>(`/api/desk/readers/?page=${page}&size=20`).then((d) => {
       if (alive && d) setData(d);
     });
     return () => {
       alive = false;
     };
   }, [seated, page]);
+
+  const reload = () => {
+    get<ReadersData>(`/api/desk/readers/?page=${page}&size=20`).then((d) => {
+      if (d) setData(d);
+    });
+  };
 
   if (!seated) return <Offline />;
 
@@ -1035,6 +1102,16 @@ export function ReadersPane({ seated }: { seated: boolean }) {
 
   const marks = Object.entries(data?.bySubject || {}).sort((a, b) => b[1] - a[1]);
   const top = marks.length ? marks[0][1] : 1;
+  const langs = Object.entries(data?.byLang || {}).sort((a, b) => b[1] - a[1]);
+  const langTop = langs.length ? langs[0][1] : 1;
+
+  const resolve = async (deliveryId: number, lang: string, action: 'send_original' | 'skip') => {
+    const ok = await send('/api/desk/readers/held/', 'POST', { delivery_id: deliveryId, lang, action });
+    toast(ok
+      ? (action === 'skip' ? 'That group is skipped and will not get this letter.' : 'The English original is going out to that group.')
+      : 'The desk API refused that. Owner or editor seats only.');
+    if (ok) reload();
+  };
 
   return (
     <>
@@ -1064,6 +1141,74 @@ export function ReadersPane({ seated }: { seated: boolean }) {
               </li>
             ))}
           </ul>
+        </div>
+      )}
+
+      {langs.length > 0 && (
+        <div className="block">
+          <h3>Reader languages</h3>
+          <ul className="bars">
+            {langs.map(([code, n]) => (
+              <li key={code}>
+                <span>{LANG_NAMES[code] || code}</span>
+                <i style={{ width: `${Math.max(3, Math.round((n / langTop) * 100))}%` }} />
+                <b>{n.toLocaleString()}</b>
+              </li>
+            ))}
+          </ul>
+          <p className="hint" style={{ marginTop: 8 }}>
+            Each reader picks one language in the letter box. Their letter goes out in that language only when a desk-approved translation of the piece exists; otherwise it waits below for your call.
+          </p>
+        </div>
+      )}
+
+      {(data?.held || []).length > 0 && (
+        <div className="block">
+          <h3>Held for your call</h3>
+          <p className="hint" style={{ marginBottom: 8 }}>
+            These readers picked a language with no approved translation of the piece. Nothing was sent. Send them the English original, or skip the group. Your decision, once per group.
+          </p>
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Piece</th>
+                <th>Language</th>
+                <th>Readers held</th>
+                <th className="ta-r">Decision</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data!.held!.map((h) => (
+                <tr key={`${h.deliveryId}:${h.lang}`}>
+                  <td>{h.title}</td>
+                  <td>{LANG_NAMES[h.lang] || h.lang}</td>
+                  <td>{h.count.toLocaleString()}</td>
+                  <td className="ta-r">
+                    <div className="lib-acts">
+                      <ConfirmButton
+                        className="btn btn--ghost btn--sm"
+                        question="Send the English original to this group?"
+                        detail="They receive the piece in English this once; their language choice stays on file."
+                        title="Sends the English original to this held group now."
+                        onConfirm={() => resolve(h.deliveryId, h.lang, 'send_original')}
+                      >
+                        Send original
+                      </ConfirmButton>
+                      <ConfirmButton
+                        className="btn btn--ghost btn--sm"
+                        question="Skip this group for this piece?"
+                        detail="They get nothing for this piece and stay on the list."
+                        title="Skips this held group for this piece."
+                        onConfirm={() => resolve(h.deliveryId, h.lang, 'skip')}
+                      >
+                        Skip
+                      </ConfirmButton>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
 
@@ -1110,6 +1255,7 @@ export function ReadersPane({ seated }: { seated: boolean }) {
           <tr>
             <th>Address</th>
             <th>Ticks</th>
+            <th>Language</th>
             <th>Joined</th>
             <th>Standing</th>
             <th className="ta-r">Desk</th>
@@ -1120,6 +1266,7 @@ export function ReadersPane({ seated }: { seated: boolean }) {
             <tr key={r.id}>
               <td>{r.email}</td>
               <td>{r.subjects.length ? r.subjects.join(', ') : 'None (receives nothing)'}</td>
+              <td>{LANG_NAMES[r.lang || 'en'] || r.lang || 'English'}</td>
               <td>{when(r.at)}</td>
               <td>
                 <span className={`chip chip--${r.confirmed ? 'live' : 'draft'}`}>{r.confirmed ? 'Confirmed' : 'Unconfirmed'}</span>
@@ -1150,13 +1297,43 @@ export function ReadersPane({ seated }: { seated: boolean }) {
           ))}
           {(data?.recent || []).length === 0 && (
             <tr>
-              <td colSpan={5}>
+              <td colSpan={6}>
                 <p className="hint">Nobody has signed up yet. The letter form sits at the foot of every reader page.</p>
               </td>
             </tr>
           )}
         </tbody>
       </table>
+
+      {(data?.log || []).length > 0 && (
+        <div className="block">
+          <h3>Subscriber records</h3>
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Address</th>
+                <th>What happened</th>
+                <th>Detail</th>
+                <th>When</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data!.log!.map((row, i) => (
+                <tr key={`${row.email}:${row.at}:${i}`}>
+                  <td>{row.email}</td>
+                  <td>{row.event}</td>
+                  <td>{row.detail || '-'}</td>
+                  <td>{when(row.at)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="hint" style={{ marginTop: 8 }}>
+            Sign-ups, confirmations, preference changes and unsubscribes stay on record here even after an address leaves the list.
+          </p>
+        </div>
+      )}
+
       <Pager page={page} total={data?.total || 0} size={20} onPage={setPage} unit="readers" />
     </>
   );
@@ -1168,18 +1345,21 @@ export function InboxPane({ seated }: { seated: boolean }) {
   const { toast } = useEdition();
   const [data, setData] = useState<{ open: number; total: number; filtered: number; items: Mail[] } | null>(null);
   const [onlyOpen, setOnlyOpen] = useState(false);
+  const [pitchOnly, setPitchOnly] = useState(false);
   const [page, setPage] = useState(1);
+  const [pieceIds, setPieceIds] = useState<Record<number, string>>({});
 
-  const load = useCallback(async (p: number, openOnly: boolean) => {
+  const load = useCallback(async (p: number, openOnly: boolean, pitches: boolean) => {
     const qs = new URLSearchParams({ page: String(p), size: '20' });
     if (openOnly) qs.set('state', 'open');
+    if (pitches) qs.set('kind', 'pitch');
     const d = await get<{ open: number; total: number; filtered?: number; items: Mail[] }>(`/api/desk/inbox/?${qs.toString()}`);
     if (d) setData({ ...d, filtered: typeof d.filtered === 'number' ? d.filtered : d.total });
   }, []);
 
   useEffect(() => {
-    if (seated) void load(page, onlyOpen);
-  }, [seated, page, onlyOpen, load]);
+    if (seated) void load(page, onlyOpen, pitchOnly);
+  }, [seated, page, onlyOpen, pitchOnly, load]);
 
   if (!seated) return <Offline />;
 
@@ -1187,14 +1367,30 @@ export function InboxPane({ seated }: { seated: boolean }) {
     const ok = await send(`/api/desk/inbox/${m.id}/`, 'PATCH', { handled: !m.handled });
     toast(ok ? (m.handled ? 'Reopened.' : 'Closed. The letter stays on file.') : 'The desk API refused that.');
     if (ok) {
-      if (onlyOpen && m.handled && page > 1 && data && data.items.length <= 1) setPage(page - 1);
-      else void load(page, onlyOpen);
+      if (onlyOpen && !m.handled && page > 1 && data && data.items.length <= 1) setPage(page - 1);
+      else void load(page, onlyOpen, pitchOnly);
     }
+  };
+
+  const signoff = async (m: Mail) => {
+    const next = !m.writer_final_signoff;
+    const pid = Number(pieceIds[m.id] || 0);
+    const body: Record<string, unknown> = { writer_final_signoff: next };
+    if (pid > 0) body.piece_id = pid;
+    const ok = await send(`/api/desk/inbox/${m.id}/`, 'PATCH', body);
+    toast(
+      ok
+        ? next
+          ? 'Final text marked signed off by the writer.'
+          : 'Final text sign-off withdrawn.'
+        : 'The desk API refused that.'
+    );
+    if (ok) void load(page, onlyOpen, pitchOnly);
   };
 
   return (
     <>
-      <h2>Corrections, credits and complaints</h2>
+      <h2>Corrections, credits, complaints and writer pitches</h2>
       <p className="sub">
         {data ? `${data.open} of ${data.total} letters still want an answer. A rightsholder is answered before the next edition.` : 'Reading the mail.'}
       </p>
@@ -1206,6 +1402,14 @@ export function InboxPane({ seated }: { seated: boolean }) {
         <button type="button" className={`tag${onlyOpen ? ' is-on' : ''}`} title="Shows only the letters still waiting on an answer." onClick={() => { setOnlyOpen(true); setPage(1); }}>
           Still open
         </button>
+        <button
+          type="button"
+          className={`tag${pitchOnly ? ' is-on' : ''}`}
+          title="Shows only structured writer pitches (argument, evidence and bio)."
+          onClick={() => { setPitchOnly(!pitchOnly); setPage(1); }}
+        >
+          Writer pitches
+        </button>
       </div>
 
       {(data?.items || []).length === 0 && <p className="hint">Nothing has come in.</p>}
@@ -1216,10 +1420,40 @@ export function InboxPane({ seated }: { seated: boolean }) {
             <header>
               <h3>{m.subject}</h3>
               <p className="hint">
-                {m.name} · {m.email} · {when(m.at)}
+                {m.name} · {m.email} · {when(m.at)} {m.kind === 'pitch' ? '· Writer pitch' : ''}
               </p>
             </header>
-            <p>{m.message}</p>
+            {m.kind === 'pitch' ? (
+              <div>
+                <p><strong>Argument</strong></p>
+                <p className="pre-wrap">{m.argument || m.message}</p>
+                <p><strong>Evidence</strong></p>
+                <p className="pre-wrap">{m.evidence || 'Not given'}</p>
+                <p><strong>Bio</strong></p>
+                <p>{m.bio || 'Not given'}</p>
+                <p className="hint">
+                  Originality and accuracy confirmed at submission: {m.original_signoff ? 'yes' : 'no'} · Desk answers within five working days. Nothing publishes before the writer signs off the final text.
+                </p>
+                <div className="lib-acts">
+                  <label className="lib-switch" title="Records the writer's approval of the final text before publication. Enter a piece ID to sync it onto a guest piece.">
+                    <input type="checkbox" className="switch" checked={!!m.writer_final_signoff} onChange={() => void signoff(m)} />
+                    Writer signed off final text
+                  </label>
+                  <input
+                    className="input input--narrow"
+                    type="number"
+                    min={1}
+                    placeholder="Piece ID (optional)"
+                    aria-label="Piece ID to sync writer sign-off"
+                    title="Optional: ID of the guest piece whose writer sign-off switch should follow this pitch."
+                    value={pieceIds[m.id] || ''}
+                    onChange={(e) => setPieceIds((prev) => ({ ...prev, [m.id]: e.target.value }))}
+                  />
+                </div>
+              </div>
+            ) : (
+              <p className="pre-wrap">{m.message}</p>
+            )}
             <div className="actions">
               <ConfirmButton
                 className="btn btn--ghost btn--sm"
@@ -1230,14 +1464,14 @@ export function InboxPane({ seated }: { seated: boolean }) {
               >
                 {m.handled ? 'Reopen' : 'Mark answered'}
               </ConfirmButton>
-              <a className="btn btn--ghost btn--sm" href={`mailto:${m.email}`}>
+              <a className="btn btn--ghost btn--sm" href={`mailto:${m.email}`} title={`Opens your mail app addressed to ${m.name}. Staff addresses are never used as reader reply-to addresses.`}>
                 Answer by mail
               </a>
             </div>
           </article>
         ))}
       </div>
-      <Pager page={page} total={onlyOpen ? (data?.filtered || 0) : (data?.total || 0)} size={20} onPage={setPage} unit="letters" />
+      <Pager page={page} total={onlyOpen || pitchOnly ? (data?.filtered || 0) : (data?.total || 0)} size={20} onPage={setPage} unit="letters" />
     </>
   );
 }
@@ -1250,6 +1484,9 @@ interface Queued {
   body: string;
   url: string;
   kind: string;
+  sent?: boolean;
+  sent_to?: number;
+  actor?: string;
   at: string;
 }
 
@@ -1270,15 +1507,15 @@ export function AlertQueue({ seated, tick }: { seated: boolean; tick: number }) 
 
   const drop = async (row: Queued) => {
     const ok = await send(`/api/desk/alerts/queue/${row.id}/`, 'DELETE');
-    toast(ok ? 'Taken off the queue.' : 'The desk API refused that.');
+    toast(ok ? 'Taken off the queue.' : 'An alert that already went out to browsers cannot be unsent.');
     if (ok) setRows((list) => list.filter((r) => r.id !== row.id));
   };
 
   return (
     <div className="block">
-      <h3>Waiting to go out</h3>
+      <h3>Recent push alerts</h3>
       {rows.length === 0 ? (
-        <p className="hint">Nothing is queued. A queued alert is held here until the transport sends it.</p>
+        <p className="hint">No alerts have been filed yet. Publishing a breaking-tagged piece or the day&apos;s lead opinion files one automatically, up to three a day.</p>
       ) : (
         <ul className="list">
           {rows.map((a) => (
@@ -1288,13 +1525,16 @@ export function AlertQueue({ seated, tick }: { seated: boolean; tick: number }) 
                 {a.body ? `: ${a.body}` : ''}
               </span>
               <span className="hint">
-                {a.kind} · {when(a.at)} · opens {a.url || 'the home page'}
+                {a.kind === 'lead_opinion' ? 'Lead opinion' : a.kind} · {when(a.at)} · opens {a.url || 'the home page'} ·{' '}
+                {a.sent ? `Sent to ${a.sent_to || 0} browsers` : 'Waiting on transport'}
+                {a.actor ? ` · by ${a.actor}` : ''}
               </span>
               <ConfirmButton
                 className="btn btn--ghost btn--sm"
                 question="Take this alert off the queue?"
-                detail="It will not go out to anyone."
-                title="Takes this alert off the queue before the transport sends it."
+                detail={a.sent ? 'This alert has already gone out to browsers and cannot be unsent.' : 'It will not go out to anyone.'}
+                title={a.sent ? 'Already sent to browsers; a sent notification cannot be recalled.' : 'Takes this alert off the queue before the transport sends it.'}
+                disabled={!!a.sent}
                 onConfirm={() => drop(a)}
               >
                 Drop

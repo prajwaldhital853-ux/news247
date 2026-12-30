@@ -5,8 +5,8 @@ import { EditionProvider } from "@/components/Edition";
 import { SessionProvider } from "@/lib/session";
 
 export const metadata: Metadata = {
-  title: "News247 · Publishing desk",
-  description: "The News247 publishing desk: compose, schedule, keep history, seats, ad slots and alerts.",
+  title: "NNA Media Nepal · Publishing desk",
+  description: "The NNA Media Nepal publishing desk: compose, schedule, keep history, seats, ad slots and alerts.",
   robots: { index: false, follow: false },
 };
 

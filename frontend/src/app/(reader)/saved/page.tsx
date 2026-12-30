@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useEdition } from '@/components/Edition';
 import { Card } from '@/components/pieces';
+import { PushAlertsCard } from '@/components/aside';
 import { Pager } from '@/components/Pager';
 import { Piece, RiverResponse, apiUrl } from '@/lib/config';
 import { savedIds } from '@/lib/store';
@@ -14,7 +15,7 @@ const POOL_SIZE = 48;
 const PAGE_SIZE = 12;
 
 export default function SavedPage() {
-  const { ui, toast } = useEdition();
+  const { ui } = useEdition();
   const [ids, setIds] = useState<string[]>([]);
   const [pool, setPool] = useState<Piece[] | null>(null);
   const [page, setPage] = useState(1);
@@ -51,25 +52,11 @@ export default function SavedPage() {
   }, [pool, ids]);
   const shownRows = rows ? rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE) : null;
 
-  const alertClick = () => {
-    if (typeof window === 'undefined' || !('Notification' in window)) {
-      toast(ui('This browser cannot receive site alerts. On an iPhone, add News247 to the Home Screen first.'));
-      return;
-    }
-    Notification.requestPermission().then((state) => {
-      toast(state === 'granted'
-        ? ui('Alerts are on. Breaking pieces and the day\'s opinion will reach this device.')
-        : ui('You said no. You can turn alerts on again from your browser settings.'));
-    }).catch(() => {
-      toast(ui('The browser refused the request.'));
-    });
-  };
-
   return (
     <main className="wrap" id="main">
       <div className="head">
         <p className="eyebrow" data-ne="खाता छैन, इमेल छैन, पासवर्ड छैन">No account, no email, no password</p>
-        <h1 data-ne="पछि पढ्न सुरक्षित">Saved for later</h1>
+        <h1 data-ne="सुरक्षित लेखहरू">Saved Articles</h1>
       </div>
 
       <div className="layout layout--2">
@@ -95,27 +82,19 @@ export default function SavedPage() {
             }}
           />
           <p className="pager-note">
-            <a className="btn btn--ghost btn--sm" href="/stories" data-ne="धारा फर्कनुहोस्">Back to the river</a>
+            <a className="btn btn--ghost btn--sm" href="/" data-ne="धारा फर्कनुहोस्">Back to the river</a>
           </p>
         </section>
 
         <aside className="aside">
           <div className="panel">
-            <h4 data-ne="लेख सूची">The article letter</h4>
-            <p data-ne="प्रकाशित हरेक विचार लेख तपाईँको इन्बक्समा एक पटक। निःशुल्क। आज यस साइटमा सदस्यता बिक्दैन; कहिले बिक्न थाल्यो भने पहिले सूचनाधिष्टालाई offer हुनेछ।">Every opinion piece we publish, once in your inbox. Free. Paid membership is not part of this site today, and if it ever is, it will be offered
-              to subscribers first.</p>
+            <h4>{ui('The article letter')}</h4>
+            <p>{ui('Tick the subjects you want and only those pieces reach your inbox, free. One email per matching piece, never a paid membership pitch.')}</p>
             <p style={{ marginTop: '12px' }}>
-              <a className="btn btn--accent btn--sm" href="#foot" data-ne="इमेल थप्नुहोस्">Add an email</a>
+              <a className="btn btn--accent btn--sm" href="/#foot">{ui('Choose letter subjects')}</a>
             </p>
           </div>
-          <div className="panel">
-            <h4 data-ne="सूचनाबाट">Alerts instead</h4>
-            <p data-ne="ताजा समाचार र दिनको मुख्य विचार ब्राउजर सूचनाका रूपमा आउन सक्छ। एन्ड्रोइड र डेस्कटपमा सिधै चल्छ। आईफोनमा पहिले साइट होम स्क्रिनमा राख्नुहोस्।">Breaking news and the day&apos;s lead opinion can arrive as browser alerts. Android and desktop work straight away. On an iPhone, add the site to the
-              Home Screen first.</p>
-            <p style={{ marginTop: '12px' }}>
-              <button className="btn btn--ghost btn--sm" id="alertBtn" type="button" onClick={alertClick} data-ne="सूचना चालु गर्नुहोस्">Turn on alerts</button>
-            </p>
-          </div>
+          <PushAlertsCard />
         </aside>
       </div>
     </main>

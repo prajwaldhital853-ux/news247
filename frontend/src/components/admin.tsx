@@ -16,7 +16,7 @@ export function AdminBar() {
     <header className="admin-bar">
       <span className="admin-brand">
         <span className="admin-glyph" aria-hidden="true">N</span>
-        <b>News247</b>
+        <b>NNA Media Nepal</b>
         <span className="admin-tag">Publishing desk</span>
       </span>
       <a className="admin-site" href={siteHref}>View the site ↗</a>

@@ -35,7 +35,7 @@ FAMILIES = (
     ('alerts', 'Breaking alerts', ('alert_',)),
     ('readers', 'Readers and the inbox', ('reader_', 'message_')),
     ('publishing', 'Publishing decisions', ('publish', 'unpublish', 'approve', 'submit', 'revert', 'restore',
-                                           'trash', 'purge', 'bulk_')),
+                                           'trash', 'purge', 'bulk_', 'feature', 'unfeature', 'writer_signoff')),
     ('pieces', 'Pieces and their text', ('create', 'edit', 'note', 'unlock')),
 )
 FAMILY_LABELS = {key: label for key, label, _prefixes in FAMILIES}

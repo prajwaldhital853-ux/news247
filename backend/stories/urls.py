@@ -10,4 +10,5 @@ urlpatterns = [
     path('shelves/', views.shelves),
     path('subjects/', views.subjects),
     path('archive/', views.archive),
+    path('clock/', views.clock_tick),
 ]

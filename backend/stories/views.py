@@ -2,7 +2,8 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from django.core.cache import cache
-from django.db.models import Count, F, Q
+from django.db import connection, transaction
+from django.db.models import Case, Count, F, IntegerField, Q, Value, When
 from django.db.models.functions import TruncMonth
 from django.utils import timezone
 from rest_framework.decorators import api_view
@@ -14,23 +15,19 @@ from analytics.services import log_hit
 from .models import Columnist, HomeSetting, HomeSlot, MenuItem, Piece, Section, Tag, with_tag
 from .serializers import PieceDetailSerializer, PieceSerializer
 
-AFFAIRS_SUBJECTS = ['Politics', 'Economics', 'International', 'Society']
-OPINION_LABELS = ['Opinion', 'Editorial', 'Commentary', 'Guest contribution']
 LOCAL_TZ = ZoneInfo('Asia/Kathmandu')
 
 CACHE_HOME = 'stories:home:v1'
 CACHE_HOME_LIVE = 'stories:home_live:v1'
 CACHE_HOME_SETTING = 'stories:home_setting:v1'
-CACHE_SHELVES = 'stories:shelves:v2'
-CACHE_SUBJECTS = 'stories:subjects:v1'
+CACHE_SHELVES = 'stories:shelves:v3'
+CACHE_SUBJECTS = 'stories:subjects:v2'
 CACHE_CLOCK = 'stories:clock_in'
 
 # The index the prototype shipped with. The desk owns this table now, so the rows are
 # written into Section on first read and every door after that is a database edit.
 DEFAULT_SECTIONS = [
-    ('all', 'All', 'सबै', 'mode', 1, False, False),
     ('breaking', 'Breaking', 'ब्रेकिङ', 'mode', 2, False, False),
-    ('affairs', 'Current affairs', 'समसामयिक', 'mode', 3, False, False),
     ('news', 'News', 'समाचार', 'mode', 4, True, False),
     ('article', 'Opinion', 'विचार', 'mode', 5, True, False),
     ('cat:Politics', 'Politics', 'राजनीति', 'beat', 11, False, True),
@@ -54,65 +51,115 @@ def ensure_sections():
 
 
 def bust_home_cache():
-    cache.delete_many([CACHE_HOME, CACHE_HOME_LIVE, CACHE_HOME_SETTING, CACHE_SHELVES])
+    cache.delete_many([CACHE_HOME, CACHE_HOME_LIVE, CACHE_HOME_SETTING, CACHE_SHELVES, CACHE_SUBJECTS])
 
 
 def bust_subjects_cache():
     cache.delete(CACHE_SUBJECTS)
+    from alerts.push import bust_section_flags_cache
+    bust_section_flags_cache()
 
 
-def clock_in():
-    """The publish clock, read off every river call: a scheduled piece steps onto the
-    floor the moment its time comes (even after the host slept through it), and a
-    notice past its shelf life steps off into the drawer as archived. A pulled piece
-    carries no moment at all, so the clock can never put it back (1.1).
+def clock_in(force=False):
+    """The publish clock, read off every river call and the clock tick door (9.1):
+    a scheduled piece steps onto the floor at its exact Nepal Time moment (even
+    after the host slept through it), and a notice past its shelf life steps off
+    into the drawer as archived. A pulled piece carries no moment at all, so the
+    clock can never put it back. A guest contribution waits until the writer's
+    sign-off on the final text is on file (9.7).
 
-    Runs at most once every ten seconds per process: without that guard every river
-    and home poll wrote two UPDATEs against Postgres on every request."""
-    if not cache.add(CACHE_CLOCK, 1, 10):
-        return
+    One clock run at a time per database (Postgres advisory lock), with per-piece
+    atomic claims so two workers never fire the same piece or its letter twice."""
+    if not force and not cache.add(CACHE_CLOCK, 1, 5):
+        return []
     now = timezone.now()
-    due_ids = list(Piece.objects.filter(
-        published=False, published_at__lte=now, deleted_at__isnull=True).values_list('pk', flat=True))
-    fired = Piece.objects.filter(
-        published=False, published_at__lte=now, deleted_at__isnull=True).update(published=True)
-    expired = Piece.objects.filter(published=True, expires_at__lte=now).update(
-        published=False, published_at=None, archived=True)
-    if fired or expired:
+    fired_ids = []
+    fired_rows = []
+    with transaction.atomic():
+        if connection.vendor == 'postgresql':
+            with connection.cursor() as cur:
+                cur.execute('SELECT pg_try_advisory_xact_lock(727401)')
+                if not cur.fetchone()[0]:
+                    return []
+        candidates = list(
+            Piece.objects.filter(published=False, published_at__lte=now, deleted_at__isnull=True)
+            .filter(Q(label__in=[Piece.LABEL_GUEST], writer_signoff=True) | ~Q(label=Piece.LABEL_GUEST))
+            .select_related('scheduled_by').order_by('published_at', 'pk')[:50]
+        )
+        for piece in candidates:
+            claimed = Piece.objects.filter(pk=piece.pk, published=False).update(published=True)
+            if claimed:
+                piece.published = True
+                fired_ids.append(piece.pk)
+                fired_rows.append(piece)
+        expired = Piece.objects.filter(published=True, expires_at__lte=now).update(
+            published=False, published_at=None, archived=True)
+    if fired_ids or expired:
         bust_home_cache()
-    if fired:
+    for piece in fired_rows:
+        from apps.adminpanel.journal import record
+        record(piece.scheduled_by, 'publish', piece.slug, 'Scheduled publish on Nepal Time clock')
+        from publishing.models import Version
+        from stories.serializers import PieceDetailSerializer
+        snap = PieceDetailSerializer(piece).data
+        snap['body'] = piece.body
+        Version.objects.create(
+            piece=piece,
+            actor=piece.scheduled_by.get_username() if piece.scheduled_by else 'npt-clock',
+            snapshot=snap,
+        )
+    if fired_ids:
         from letter.delivery import trigger_letters
-        trigger_letters(due_ids)
+        trigger_letters(fired_ids)
         from alerts.push import trigger_piece_push
-        trigger_piece_push(due_ids)
+        trigger_piece_push(fired_ids)
         from editions.service import schedule_auto_translations
-        schedule_auto_translations(due_ids)
+        schedule_auto_translations(fired_ids)
+        from social.service import schedule_fb
+        schedule_fb(fired_ids)
+    if cache.add('stories:letter_resume', 1, 30):
+        from letter.delivery import schedule_letter_resume
+        schedule_letter_resume()
+    return fired_ids
+
+
+@api_view(['GET', 'POST'])
+def clock_tick(request):
+    """Idempotent clock door for an external ping (Render runs no shell cron):
+    publishes only pieces the desk already scheduled at a past NPT moment."""
+    import os
+    secret = os.environ.get('CLOCK_SECRET', '').strip()
+    if secret:
+        offered = request.headers.get('X-Clock-Key') or request.query_params.get('key') or ''
+        if offered != secret:
+            return Response({'detail': 'Clock key required.'}, status=403)
+    fired = clock_in(force=True)
+    return Response({'ok': True, 'published': fired, 'at': timezone.now().isoformat()})
 
 
 def ranked(filter_name, pool='all', scope='river'):
-    """The one ordering the river reads from. Newest published moment first, so every
-    new news item or opinion opens at the top of Home and All stories the moment it
-    is published even when it carries no breaking tag. Published pieces only; rank
-    90 and above is the archive shelf, left out unless scope=all is asked for."""
+    """The one ordering the river reads from (3.7): Feature at the top first, then
+    breaking pieces, then desk order (rank, newest first on a tie). Published pieces
+    only; rank 90 and above is the archive shelf, left out unless scope=all is asked."""
     qs = Piece.objects.filter(published=True, deleted_at__isnull=True)
     if scope != 'all':
         qs = qs.exclude(rank__gte=90)
-    if pool == 'articles':
+    if pool in ('articles', 'opinion'):
         qs = qs.filter(kind=Piece.KIND_ARTICLE)
     elif pool == 'news':
         qs = qs.filter(kind=Piece.KIND_NEWS)
-    elif pool == 'opinion':
-        qs = qs.filter(kind=Piece.KIND_ARTICLE, label__in=OPINION_LABELS)
     if filter_name == 'breaking':
         qs = with_tag(qs, 'breaking')
-    elif filter_name == 'affairs':
-        qs = qs.filter(subject__in=AFFAIRS_SUBJECTS)
     elif filter_name == 'news':
         qs = qs.filter(kind=Piece.KIND_NEWS)
-    elif filter_name == 'article':
+    elif filter_name in ('opinion', 'article'):
         qs = qs.filter(kind=Piece.KIND_ARTICLE)
+    elif filter_name == 'editorial':
+        qs = qs.filter(kind=Piece.KIND_ARTICLE, label='Editorial')
+    elif filter_name.startswith('osub:'):
+        qs = qs.filter(kind=Piece.KIND_ARTICLE, section__iexact=filter_name[5:])
     elif filter_name.startswith('sub:'):
-        qs = qs.filter(kind=Piece.KIND_NEWS, section=filter_name[4:])
+        qs = qs.filter(kind=Piece.KIND_NEWS, section__iexact=filter_name[4:])
     elif filter_name.startswith('cat:'):
         qs = qs.filter(subject=filter_name[4:])
     elif filter_name.startswith('tag:'):
@@ -121,7 +168,10 @@ def ranked(filter_name, pool='all', scope='river'):
     elif filter_name.startswith('author:'):
         # A byline page (10.3) prints everything that name ever filed, registered or not.
         qs = qs.filter(author__iexact=filter_name[len('author:'):])
-    return qs.order_by('-featured', '-published_at', '-pk')
+    breaking_ids = with_tag(Piece.objects.all().values('pk'), 'breaking')
+    return qs.annotate(
+        _brk=Case(When(pk__in=breaking_ids, then=Value(1)), default=Value(0), output_field=IntegerField()),
+    ).order_by('-featured', '-_brk', 'rank', '-published_at', '-pk')
 
 
 def _int_arg(raw, default, low, high):
@@ -168,7 +218,7 @@ def piece_list(request):
         if filter_name == 'all':
             lead = front_lead(base)
         else:
-            lead = base.filter(featured=True).first() or with_tag(base, 'breaking').first() or items[0]
+            lead = base.first()
     return Response({
         'lead': PieceSerializer(lead).data if lead else None,
         'items': PieceSerializer(items, many=True).data,
@@ -228,6 +278,7 @@ def _home_payload():
 @api_view(['GET'])
 def home(request):
     """The front page's own arrangement, in one read (10.1, 10.3, 10.4)."""
+    clock_in()
     payload = cache.get(CACHE_HOME)
     if payload is None:
         payload = _home_payload()
@@ -310,6 +361,7 @@ def _live_bands_payload():
 @api_view(['GET'])
 def home_live(request):
     """Lightweight poll for the two home bands that move with reads and filings."""
+    clock_in()
     payload = cache.get(CACHE_HOME_LIVE)
     if payload is None:
         payload = _live_bands_payload()
@@ -340,20 +392,29 @@ def piece_detail(request, slug):
 def shelves(request):
     """The side column: opinion this week, the archive shelf (3.11). How deep each runs is
     the desk's call on the Front page screen, not a number written into this file."""
+    clock_in()
     payload = cache.get(CACHE_SHELVES)
     if payload is not None:
         return Response(payload)
-    clock_in()
     row = HomeSetting.load()
     opinion = list(ranked('article').defer('body')[:row.aside_week])
     most_read = list(
         Piece.objects.filter(published=True, deleted_at__isnull=True, kind=Piece.KIND_ARTICLE)
         .defer('body').order_by('-views', '-published_at', '-pk')[:10]
     )
+    need_shelf = max(1, row.shelf_count or 5)
     shelf = list(
         Piece.objects.filter(published=True, deleted_at__isnull=True, kind=Piece.KIND_ARTICLE, rank__gte=90)
-        .defer('body').order_by('-published_at', '-pk')[:row.shelf_count]
+        .defer('body').order_by('-published_at', '-pk')[:need_shelf]
     )
+    if len(shelf) < need_shelf:
+        used = {p.pk for p in shelf} | {p.pk for p in opinion}
+        older = list(
+            Piece.objects.filter(published=True, deleted_at__isnull=True, kind=Piece.KIND_ARTICLE)
+            .exclude(pk__in=used).exclude(rank__gte=90).defer('body')
+            .order_by('published_at', 'pk')[:need_shelf - len(shelf)]
+        )
+        shelf = _dedupe_cap(shelf + older, need_shelf)
     payload = {
         'opinionWeek': PieceSerializer(opinion, many=True).data,
         'mostRead': PieceSerializer(most_read, many=True).data,
@@ -366,6 +427,7 @@ def shelves(request):
 @api_view(['GET'])
 def subjects(request):
     """Letter subjects are the granular marks (6.3); live news sub-sections (3.4)."""
+    clock_in()
     payload = cache.get(CACHE_SUBJECTS)
     if payload is not None:
         return Response(payload)
@@ -376,19 +438,33 @@ def subjects(request):
         .order_by('section')
         .values_list('section', flat=True).distinct()
     )
+    filed_op = list(
+        Piece.objects.filter(published=True, deleted_at__isnull=True, kind=Piece.KIND_ARTICLE)
+        .exclude(section='')
+        .order_by('section')
+        .values_list('section', flat=True).distinct()
+    )
     rows = list(Section.objects.all())
-    on_subs = [s.label for s in rows if s.group == 'sub' and s.on]
-    off_subs = {s.label for s in rows if s.group == 'sub' and not s.on}
-    ordered = (['Sports'] if 'Sports' in on_subs else []) + [x for x in on_subs if x != 'Sports'] + [
-        x for x in filed if x not in off_subs and x != 'Sports'
-    ]
+    # 3.4 and 3.2: a sub-section reaches the rail once it carries a published piece
+    # and the desk has not switched it off.
+    off_subs = {s.label.lower() for s in rows if s.group == 'sub' and not s.on}
+    live_subs = {s.lower(): s for s in filed if s and s.lower() not in off_subs}
+    sub_order = [s.label.lower() for s in rows if s.group == 'sub' and s.on]
     subs = []
-    for name in ordered:
-        if name and name not in subs:
-            subs.append(name)
+    for name in ['sports'] + [k for k in sub_order if k != 'sports'] + sorted(k for k in live_subs if k != 'sports' and k not in sub_order):
+        if name in live_subs and live_subs[name] not in subs:
+            subs.append(live_subs[name])
+    off_osubs = {s.label.lower() for s in rows if s.group == 'osub' and not s.on}
+    live_osubs = {s.lower(): s for s in filed_op if s and s.lower() not in off_osubs}
+    osub_order = [s.label.lower() for s in rows if s.group == 'osub' and s.on]
+    osubs = []
+    for name in osub_order + sorted(k for k in live_osubs if k not in osub_order):
+        if name in live_osubs and live_osubs[name] not in osubs:
+            osubs.append(live_osubs[name])
     payload = {
         'letterSubjects': [s.label for s in rows if s.in_letter and s.group == 'beat'],
         'newsSubs': subs,
+        'opinionSubs': osubs,
         'doors': [
             {'key': s.key, 'label': s.label, 'labelNe': s.label_ne, 'group': s.group}
             for s in rows if s.on

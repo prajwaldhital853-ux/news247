@@ -28,10 +28,17 @@ class QueuedAlert(models.Model):
     sent = models.BooleanField(default=False)
     sent_to = models.PositiveIntegerField(default=0)
     actor = models.CharField(max_length=80, blank=True)
+    piece = models.ForeignKey('stories.Piece', null=True, blank=True,
+                              on_delete=models.SET_NULL, related_name='push_alerts')
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ['-created_at']
+        constraints = [
+            # One automatic push per piece ever, across every worker and restart (7.2).
+            models.UniqueConstraint(fields=['piece'], condition=models.Q(actor='publish'),
+                                    name='alerts_one_auto_per_piece'),
+        ]
 
     def __str__(self):
         return f'{self.kind}: {self.title}'

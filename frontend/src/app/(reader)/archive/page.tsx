@@ -32,12 +32,25 @@ export default function ArchivePage() {
 
   useEffect(() => {
     let cancelled = false;
+    // Sitemap archive rows carry ?m=YYYY-MM (11.2); land the visitor on that month.
+    const want = /^(\d{4})-(\d{2})$/.exec(new URLSearchParams(window.location.search).get('m') || '');
     fetch(apiUrl('/api/archive/'))
       .then((r) => r.json())
       .then((d: { years?: Record<string, ArchiveRow[]> }) => {
         if (cancelled) return;
         const table = d.years || {};
         setYears(table);
+        if (want) {
+          const year = want[1];
+          const month = Number(want[2]);
+          if ((table[year] || []).some((row) => row.month === month)) {
+            setPicked({ year, month });
+            window.setTimeout(() => {
+              document.getElementById(`month-${year}-${month}`)?.scrollIntoView({ block: 'start' });
+            }, 60);
+            return;
+          }
+        }
         const top = Object.keys(table).sort((a, b) => Number(b) - Number(a))[0];
         const first = top ? table[top][0] : undefined;
         if (top && first) setPicked({ year: top, month: first.month });
@@ -166,7 +179,7 @@ export default function ArchivePage() {
             <h4>What the archive keeps</h4>
             <ul className="list">
               <li><a href="/opinions">Opinion pieces</a><span>Labels: editorial, opinion, commentary, guest</span></li>
-              <li><a href="/stories">News items</a><span>No view count, no comments, one photograph</span></li>
+              <li><a href="/news">News items</a><span>No view count, no comments, one photograph</span></li>
             </ul>
           </div>
           <AdTall ad={slot3} slotLabel={ui('Slot 3.')} />

@@ -56,15 +56,15 @@ CATALOG = (
     ('scheduled', 'Schedule', 'news', (OWNER, EDITOR, REPORTER, OPINION, NEWS)),
     ('library', 'Library', 'news', (OWNER, EDITOR, REPORTER, CONTRIBUTOR, OPINION, NEWS)),
     ('history', 'History', 'news', (OWNER, EDITOR, REPORTER, CONTRIBUTOR, OPINION, NEWS)),
-    ('sections', 'Sections', 'sections', (OWNER, EDITOR, OPINION)),
+    ('sections', 'Sections', 'sections', (OWNER, OPINION, NEWS)),
     ('homepage', 'Front page', 'site', (OWNER,)),
-    ('taxonomy', 'Topics and bylines', 'site', (OWNER, EDITOR)),
-    ('ads', 'Ad slots', 'ads', (OWNER, ADMANAGER)),
-    ('alerts', 'Alerts', 'audience', (OWNER, EDITOR, OPINION)),
+    ('taxonomy', 'Topics and bylines', 'site', (OWNER, OPINION, NEWS)),
+    ('ads', 'Ad slots', 'ads', (OWNER,)),
+    ('alerts', 'Alerts', 'audience', (OWNER, OPINION)),
     ('readers', 'Readers', 'audience', (OWNER, EDITOR, OPINION)),
     ('inbox', 'Inbox', 'mail', (OWNER, EDITOR, REPORTER, CONTRIBUTOR, OPINION, NEWS)),
     ('editors', 'Seats', 'admin', (OWNER,)),
-    ('activity', 'Activity', 'admin', (OWNER, EDITOR, ADMANAGER)),
+    ('activity', 'Activity', 'admin', (OWNER, EDITOR)),
 )
 
 ALL_KEYS = tuple(key for key, _label, _group, _roles in CATALOG)

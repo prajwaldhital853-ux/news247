@@ -12,6 +12,15 @@ class ContactMessage(models.Model):
     # The desk closes a letter once it is answered; a closed letter stays on file.
     handled = models.BooleanField(default=False)
     handled_at = models.DateTimeField(null=True, blank=True)
+    # Structured writer pitch fields (9.7); blank on ordinary contact letters.
+    kind = models.CharField(max_length=20, blank=True, default='')
+    argument = models.TextField(blank=True, default='')
+    evidence = models.TextField(blank=True, default='')
+    bio = models.CharField(max_length=400, blank=True, default='')
+    original_signoff = models.BooleanField(default=False)
+    # The writer's approval of the final text before a guest piece publishes.
+    writer_final_signoff = models.BooleanField(default=False)
+    writer_signoff_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

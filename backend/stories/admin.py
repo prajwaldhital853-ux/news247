@@ -9,7 +9,7 @@ class PieceAdmin(admin.ModelAdmin):
                     'published', 'published_at')
     list_filter = ('kind', 'label', 'subject', 'published', 'sponsored', 'in_letter')
     search_fields = ('title', 'dek', 'author', 'slug', 'body')
-    list_editable = ('rank', 'views', 'published')
+    list_editable = ('rank', 'views')
     readonly_fields = ('created_at', 'updated_at')
 
 

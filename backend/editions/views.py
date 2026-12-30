@@ -23,9 +23,12 @@ logger = logging.getLogger(__name__)
 @api_view(['GET'])
 @permission_classes([permissions.AllowAny])
 def translate_piece(request, slug):
-    """Readers are only ever served a translation an editor has published (or a
-    human-written edition). Nothing is translated at read time, so a reader's click
-    never spends an API call."""
+    """5.3 translate once and save: readers only ever receive a saved copy an
+    editor has approved or published (or a linked human edition), and an
+    editor-published copy is used first. Reading a page NEVER calls an AI
+    translation API: a language that is still in review, or whose source text
+    changed, answers translated: False with its status so the page can say the
+    language version is unavailable and offer the original on explicit click."""
     lang = (request.GET.get('lang') or '').strip().lower()
     if lang not in SUPPORTED_LANGS:
         return Response({'detail': 'Unsupported language.', 'translated': False}, status=400)
@@ -48,15 +51,33 @@ def translate_piece(request, slug):
     if human is not None:
         return Response({
             'lang': lang, 'title': human.title, 'dek': human.dek, 'body': human.body,
-            'translated': False, 'human': True, 'slug': human.slug,
+            'translated': False, 'human': True, 'approved': True, 'published': True,
+            'slug': human.slug,
         })
 
-    row = piece.auto_texts.filter(lang=lang, status='published').first()
-    if row is None or not row.title:
-        return Response({'lang': lang, 'translated': False})
+    rows = list(piece.auto_texts.filter(lang=lang).exclude(title=''))
+    cur_hash = source_hash_of(piece)
+
+    def _fresh(r):
+        if not piece.translation_sync:
+            return True
+        return not r.needs_review and (not r.source_hash or r.source_hash == cur_hash)
+
+    approved = [r for r in rows if r.status in ('published', 'approved') and _fresh(r)]
+    if approved:
+        row = max(approved, key=lambda r: r.status == 'published')
+        return Response({
+            'lang': lang, 'title': row.title, 'dek': row.dek, 'body': row.body,
+            'translated': True, 'published': row.status == 'published', 'status': row.status,
+            'approved': True, 'edited': row.edited,
+        })
+
+    latest = piece.auto_texts.filter(lang=lang).first()
     return Response({
-        'lang': lang, 'title': row.title, 'dek': row.dek, 'body': row.body,
-        'translated': True, 'published': True, 'edited': row.edited,
+        'lang': lang, 'translated': False, 'available': False,
+        'status': latest.status if latest else None,
+        'stale': bool(latest and not _fresh(latest)),
+        'approved': False, 'published': False,
     })
 
 
@@ -110,16 +131,22 @@ def _pack_rows(piece):
     return {
         'source_lang': (piece.lang or 'en').lower(),
         'piece_published': piece.published,
+        'sync_translations': bool(piece.translation_sync),
         'rows': rows,
     }
 
 
-@api_view(['GET'])
+@api_view(['GET', 'PATCH'])
 @permission_classes([permissions.IsAuthenticated])
 def desk_translations(request, piece_id):
     _, piece, err = _desk_guard(request, piece_id)
     if err is not None:
         return err
+    if request.method == 'PATCH':
+        if 'sync_translations' not in request.data or not isinstance(request.data['sync_translations'], bool):
+            return Response({'detail': 'sync_translations must be true or false.'}, status=400)
+        piece.translation_sync = request.data['sync_translations']
+        piece.save(update_fields=['translation_sync'])
     return Response(_pack_rows(piece))
 
 
@@ -159,6 +186,89 @@ def desk_translations_generate(request, piece_id):
 
     pack = _pack_rows(piece)
     pack['errors'] = failures
+    return Response(pack)
+
+
+@api_view(['POST'])
+@permission_classes([permissions.IsAuthenticated])
+def desk_translations_publish(request, piece_id):
+    """Synchronized desk actions: editors approve or publish a batch together, and
+    Publish together can put the original and all approved translations live in one go."""
+    _, piece, err = _desk_guard(request, piece_id)
+    if err is not None:
+        return err
+    action = (request.data.get('action') or '').strip()
+    if action not in ('approve', 'publish', 'unpublish'):
+        return Response({'detail': 'Action must be approve, publish or unpublish.'}, status=400)
+    langs = request.data.get('langs')
+    lang_filter = None
+    if langs is not None:
+        if not isinstance(langs, list):
+            return Response({'detail': 'langs must be a list.'}, status=400)
+        lang_filter = {str(x).strip().lower() for x in langs}
+
+    cur_hash = source_hash_of(piece)
+    now = timezone.now()
+    qs = piece.auto_texts.all()
+    if lang_filter is not None:
+        qs = qs.filter(lang__in=lang_filter)
+
+    changed = 0
+    skipped = 0
+    if action == 'approve':
+        candidates = qs.filter(status__in=('ai_translated', 'under_review'))
+        for row in candidates:
+            if not row.title or row.needs_review or (row.source_hash and row.source_hash != cur_hash):
+                skipped += 1
+                continue
+            row.status = 'approved'
+            row.approved_by = request.user
+            row.approved_at = now
+            row.save(update_fields=['status', 'approved_by', 'approved_at', 'updated_at'])
+            changed += 1
+    elif action == 'publish':
+        if request.data.get('include_original', True) and not piece.published and (
+            piece.label == Piece.LABEL_GUEST and not piece.writer_signoff
+        ):
+            return Response({'detail': 'Writer sign-off on the final text is required before a guest contribution publishes (9.7).',
+                             'code': 'writer_signoff_required'}, status=400)
+        candidates = qs.filter(status='approved')
+        for row in candidates:
+            if not row.title:
+                skipped += 1
+                continue
+            row.status = 'published'
+            row.published_at = now
+            if row.approved_by_id is None:
+                row.approved_by = request.user
+                row.approved_at = now
+            row.save(update_fields=['status', 'published_at', 'approved_by', 'approved_at', 'updated_at'])
+            changed += 1
+        if request.data.get('include_original', True) and not piece.published:
+            from desk.views import bust_home_cache, stamp, audit
+            piece.published = True
+            piece.archived = False
+            if piece.published_at is None or piece.published_at > now:
+                piece.published_at = now
+            piece.save(update_fields=['published', 'archived', 'published_at'])
+            stamp(piece, request.user)
+            audit(request.user, 'publish', piece.slug, 'via translations include_original')
+            bust_home_cache()
+            from letter.delivery import trigger_letters
+            from alerts.push import trigger_piece_push
+            from editions.service import schedule_auto_translations
+            trigger_letters([piece.pk])
+            trigger_piece_push([piece.pk])
+            schedule_auto_translations([piece.pk])
+    else:
+        for row in qs.filter(status='published'):
+            row.status = 'approved'
+            row.save(update_fields=['status', 'updated_at'])
+            changed += 1
+
+    pack = _pack_rows(piece)
+    pack['changed'] = changed
+    pack['skipped'] = skipped
     return Response(pack)
 
 

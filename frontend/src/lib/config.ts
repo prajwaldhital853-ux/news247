@@ -73,10 +73,25 @@ export interface Piece {
   clickable?: boolean;
   font_family?: string;
   font_size?: string;
+  headline_size?: string;
+  headline_weight?: string;
+  body_size?: string;
   ads_every: number;
   no_ads: boolean;
+  ads_enabled?: boolean;
+  featured?: boolean;
+  trending?: boolean;
+  in_letter?: boolean;
+  no_push?: boolean;
+  translate_on_publish?: boolean;
+  writer_signoff?: boolean;
+  published?: boolean;
+  published_at?: string | null;
+  correction?: string;
+  correction_at?: string | null;
   expires_at: string | null;
   when: string;
+  time?: string;
   date_iso: string;
 }
 

@@ -6,9 +6,9 @@ import { Desk } from '@/components/desk';
    proxy sends an admin. host here, and any /admin address on the reader's host is
    redirected to that host. Not indexed. */
 export const metadata: Metadata = {
-  title: 'News247 · Publishing desk',
+  title: 'NNA Media Nepal · Publishing desk',
   description:
-    'The News247 publishing desk: compose, schedule in Nepal time, keep history, seats, ad slots and alerts.',
+    'The NNA Media Nepal publishing desk: compose, schedule in Nepal time, keep history, seats, ad slots and alerts.',
   robots: { index: false, follow: false },
 };
 

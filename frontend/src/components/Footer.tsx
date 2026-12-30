@@ -8,22 +8,21 @@ import { apiUrl } from '@/lib/config';
 import { useMenu } from './home';
 
 const FOOT: [string, [string, string][]][] = [
-  ['News247', [['/about', 'About us'], ['/about#independence', 'Editorial independence'],
+  ['NNA Media Nepal', [['/about', 'About us'], ['/about#independence', 'Editorial independence'],
     ['/about#disclaimer', 'Legal disclaimer'], ['/contact', 'Contact']]],
-  ['Sections', [['/stories', 'All stories'], ['/opinions', 'Opinion'],
-    ['/archive', 'Archive'], ['/saved', 'Saved articles']]],
+  ['Sections', [['/opinions', 'Opinions'], ['/news', 'News'],
+    ['/archive', 'Archive'], ['/saved', 'Saved Articles']]],
   ['Contribute', [['/write', 'Write for us'], ['/advertise', 'Advertise with us']]],
 ];
+
+const publicHref = (href: string) => !href.startsWith('/admin') && !href.startsWith('/desk');
 
 export function Footer() {
   const { ui, lang, toast } = useEdition();
   const [prefs, setPrefs] = useState<string[]>(() => letterPrefs(AFFAIRS));
   const [email, setEmail] = useState('');
-  /* The subjects a reader may ask the letter for: the marks a piece carries, plus the
-     sub-sections the news desk has opened (3.4). */
   const [subjects, setSubjects] = useState<string[]>(AFFAIRS);
-  /* A door the desk put in the footer leads the columns; the filed rows follow it. */
-  const doors = useMenu('footer', []);
+  const doors = useMenu('footer', []).filter(([href]) => publicHref(href));
   const cols: [string, [string, string][]][] = doors.length
     ? [['From the desk', doors], ...FOOT]
     : FOOT;
@@ -48,7 +47,8 @@ export function Footer() {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (prefs.length === 0) {
+    const picked = prefs.filter((s) => subjects.indexOf(s) !== -1);
+    if (picked.length === 0) {
       toast(ui('Tick at least one subject first.'));
       return;
     }
@@ -56,7 +56,7 @@ export function Footer() {
       const res = await fetch(apiUrl('/api/letter/subscribe/'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, subjects: prefs }),
+        body: JSON.stringify({ email, subjects: picked }),
       });
       if (!res.ok) throw new Error();
       const d = await res.json().catch(() => ({}));
@@ -77,29 +77,24 @@ export function Footer() {
             <div key={heading}>
               <h5>{ui(heading)}</h5>
               <ul>
-                {links.map(([href, label]) => (
+                {links.filter(([href]) => publicHref(href)).map(([href, label]) => (
                   <li key={href + label}><a href={href}>{ui(label)}</a></li>
                 ))}
               </ul>
             </div>
           ))}
         </div>
-        <form className="news-signup" onSubmit={submit}>
+        <form className="news-signup" id="foot" style={{ scrollMarginTop: '90px' }} onSubmit={submit}>
           <h5>{ui('The article letter')}</h5>
           <p>{ui('Tick the subjects you want. Only those pieces reach your inbox, free, and you can leave at any time.')}</p>
           <div className="pref-row" role="group" aria-label={ui('Subjects')}>
             {subjects.map((s) => {
               const on = prefs.indexOf(s) !== -1;
               return (
-                <button
-                  key={s}
-                  className={`pref${on ? ' is-on' : ''}`}
-                  type="button"
-                  aria-pressed={on ? 'true' : 'false'}
-                  onClick={() => toggle(s)}
-                >
+                <label key={s} className={`pref${on ? ' is-on' : ''}`}>
+                  <input type="checkbox" checked={on} onChange={() => toggle(s)} />
                   <span lang={lang === 'en' ? undefined : lang}>{ui(s)}</span>
-                </button>
+                </label>
               );
             })}
           </div>
@@ -117,7 +112,7 @@ export function Footer() {
           </div>
         </form>
         <p className="fine">
-          {ui('News247 is an independent opinion publication with a daily news desk. Editions in English, Nepali, Hindi, Chinese, Spanish and French; the language a piece was filed in is the one that stands.')}
+          {ui('NNA Media Nepal is an independent opinion publication with a daily news desk. Editions in English, Nepali, Hindi, Chinese, Spanish, Russian and French; the language a piece was filed in is the one that stands.')}
         </p>
       </div>
     </div>

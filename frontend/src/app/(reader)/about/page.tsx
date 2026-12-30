@@ -2,9 +2,9 @@ import type { Metadata } from 'next';
 import { AdDemoCta } from '@/components/pageforms';
 
 export const metadata: Metadata = {
-  title: 'About us. News247',
+  title: 'About us. NNA Media Nepal',
   description:
-    'Who publishes News247, how the desk works, editorial independence, and the legal disclaimer.',
+    'Who publishes NNA Media Nepal, how the desk works, editorial independence, and the legal disclaimer.',
 };
 
 export default function AboutPage() {
@@ -13,14 +13,14 @@ export default function AboutPage() {
       <div className="head">
         <p className="eyebrow">The publication</p>
         <h1>About us</h1>
-        <p className="sub">News247 is an opinion publication with a daily news beside it. We publish a small number of pieces, each written by a person whose name is printed, with one photograph.</p>
+        <p className="sub">NNA Media Nepal is an opinion publication with a daily news desk beside it. We publish a small number of pieces, each written by a person whose name is printed, with one photograph.</p>
       </div>
 
       <div className="layout layout--2">
         <section className="prose-lite" id="mission">
           <h2>What we publish</h2>
           <p>Two kinds of thing. Articles, which are editorials, signed opinion columns, commentary and guest contributions; and news items, which the desk reports and which carry no opinion in the text. The label above every headline tells you which one you are reading, and the label is not a decoration: an editorial speaks for the publication, a signed column speaks for its writer, and a guest contribution speaks for neither of us.</p>
-          <p>The paper reads in six editions: English, Nepali, Hindi, Chinese, Spanish and French. Pick one at the top of any page and the whole site follows it, including the dates and the numbers. A piece runs in the edition it was filed in, and until the desk files it in yours you read that original rather than a machine&apos;s guess at it. Nothing is published in an edition nobody at the desk can read.</p>
+          <p>The paper reads in seven editions: English, Nepali, Hindi, Chinese, Spanish, Russian and French. Pick one at the top of any page and the whole site follows it, including the dates and the numbers. A piece runs in the edition it was filed in, and until the desk files it in yours you read that original rather than a machine&apos;s guess at it. Nothing is published in an edition nobody at the desk can read.</p>
 
           <h2>How the desk is arranged</h2>
           <p id="staff">One super admin holds the publication, the settings and the staff seats. An opinion editor runs the articles and chooses what is featured on the Opinion page. News editors run the daily news line, and there are several of them on purpose, so that a single absence cannot stop the publication. Editors may schedule a piece in advance; the schedule is kept in Nepal time and the site says so out loud.</p>
@@ -32,11 +32,11 @@ export default function AboutPage() {
           <p>If we get a fact wrong, we correct it at the foot of the piece, name what was wrong, and keep the date of the first publication visible. We do not quietly rewrite history.</p>
 
           <h2 id="disclaimer">Legal disclaimer</h2>
-          <p>Articles are the personal views of their writers and do not necessarily reflect the position of News247 or of NepTech Solutions. Nothing published here is legal, medical, investment or tax advice.</p>
+          <p>Articles are the personal views of their writers and do not necessarily reflect the position of NNA Media Nepal or of NepTech Solutions. Nothing published here is legal, medical, investment or tax advice.</p>
           <p>Photographs are either taken for the publication, supplied with written permission by the person or office named in the caption, or used under a licence that permits it. A credit is printed on the page. If a rightsholder believes an image or a text has been used wrongly, the contact page carries the address and a removal is made without waiting for a legal notice.</p>
-          <p>Where a piece is carried into an edition other than the one it was filed in, a person at the desk translated it and linked the two versions; the edition picker opens that version directly. Site labels and menus translate in every edition, while an article nobody has translated yet stands in its original language. Where two versions disagree, the original governs.</p>
+          <p>Every piece keeps one URL across all seven language editions. Menus, buttons and labels follow the edition picker, and a saved translation is shown only once the desk has reviewed, approved or published it in the content management system. If a translation is still awaiting review, has been flagged after a change to the original, or has not been approved or published, the page says so plainly and offers the original only when you choose to read it. Advertiser copy is never auto-translated. Where a translation differs from the filed text, the original governs.</p>
           <p>External links are pointed at for context. We do not control them and we do not answer for what they say. Advertisements on this site are marked as such; a reader who clicks one is dealing with the advertiser, not with the publication.</p>
-          <p>This site keeps no reader account, asks no reader to log in, and does not comment on what readers say about each other, because there are no comments. What it stores in a browser is the list of pieces you saved.</p>
+          <p>This site keeps no reader account, asks no reader to log in, and does not comment on what readers say about each other, because there are no comments. What it stores in a browser is small and limited to four things: the list of pieces you saved for yourself, the language edition you read in, the light or dark theme you picked, and the subjects you ticked for the free email letter. Nothing else is kept in your browser, and your saved list never leaves it.</p>
 
           <p className="hint" style={{ marginTop: 22 }}>Published by <strong>NepTech Solutions</strong>, Kathmandu, Nepal. Contact, corrections and complaints: <a href="/contact">the contact page</a>.</p>
         </section>

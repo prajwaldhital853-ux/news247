@@ -23,6 +23,12 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  async headers() {
+    return ["/admin", "/admin/:path*", "/desk", "/desk/:path*"].map((source) => ({
+      source,
+      headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
+    }));
+  },
   async rewrites() {
     return [
       { source: "/api/:path*", destination: `${API_ORIGIN}/api/:path*` },

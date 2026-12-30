@@ -6,8 +6,10 @@ from .models import Piece
 
 class PieceSerializer(serializers.ModelSerializer):
     when = serializers.SerializerMethodField()
+    time = serializers.SerializerMethodField()
     date_iso = serializers.SerializerMethodField()
     status = serializers.SerializerMethodField()
+    ads_enabled = serializers.SerializerMethodField()
 
     class Meta:
         model = Piece
@@ -15,10 +17,18 @@ class PieceSerializer(serializers.ModelSerializer):
             'kind', 'slug', 'label', 'subject', 'section', 'tags', 'sponsored',
             'title', 'dek', 'title_card', 'title_ne', 'dek_ne', 'kicker', 'author',
             'place', 'lang', 'translation_of', 'mins', 'mins_locked', 'views',
-            'img', 'alt', 'credit', 'clickable', 'font_family', 'font_size', 'ads_every', 'no_ads', 'expires_at',
+            'img', 'alt', 'credit', 'clickable', 'font_family', 'font_size',
+            'headline_size', 'headline_weight', 'body_size',
+            'ads_every', 'no_ads', 'ads_enabled', 'expires_at',
+            'correction', 'correction_at', 'in_letter', 'no_push', 'translate_on_publish',
+            'writer_signoff', 'writer_signoff_at',
             'featured', 'trending', 'archived', 'deleted_at', 'submitted_at',
-            'when', 'date_iso', 'status',
+            'when', 'time', 'date_iso', 'status',
         ]
+
+    def get_ads_enabled(self, obj):
+        from alerts.push import piece_ads_enabled
+        return piece_ads_enabled(obj)
 
     def get_when(self, obj):
         if not obj.published_at:
@@ -26,6 +36,11 @@ class PieceSerializer(serializers.ModelSerializer):
         # The prototype's data carries zero-padded days ('08 Dec 2026'); %-d is
         # glibc-only and raises on Windows, so keep the padded %d.
         return timezone.localtime(obj.published_at).strftime('%d %b %Y')
+
+    def get_time(self, obj):
+        if not obj.published_at:
+            return ''
+        return timezone.localtime(obj.published_at).strftime('%H:%M')
 
     def get_date_iso(self, obj):
         return timezone.localtime(obj.published_at).date().isoformat() if obj.published_at else ''

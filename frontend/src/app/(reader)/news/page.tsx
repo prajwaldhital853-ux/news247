@@ -1,10 +1,10 @@
 import { NEWS_TAGS, River } from "@/components/River";
-import { MostReadAside } from "@/components/aside";
+import { AdSlot1, MostReadAside } from "@/components/aside";
 
 export const metadata = {
-  title: "News. News247",
+  title: "News. NNA Media Nepal",
   description:
-    "Reported news from the News247 desk, with Sports and the sub-sections the news desk opens.",
+    "Reported news from the NNA Media Nepal news desk, with Sports and the sub-sections the news desk opens.",
 };
 
 export default function NewsPage() {
@@ -21,6 +21,7 @@ export default function NewsPage() {
             initialTag="news"
             tags={NEWS_TAGS}
             pool="news"
+            underLeadAd={<AdSlot1 />}
             endNote="That is every news item we have run. The archive holds the rest."
             moreLabel="Load older"
           />

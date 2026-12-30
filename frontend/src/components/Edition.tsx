@@ -1,7 +1,8 @@
 'use client';
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { LANG_CODES, Lang, TABLES, THOUSAND, fmtViews as fmtViewsFn, locDate as locDateFn, locNum as locNumFn, tr as trFn, txt as txtFn, ui as uiFn } from '@/lib/i18n';
+import { usePathname } from 'next/navigation';
+import { LANG_CODES, Lang, RTL_LANGS, TABLES, THOUSAND, fmtViews as fmtViewsFn, locDate as locDateFn, locNum as locNumFn, tr as trFn, txt as txtFn, ui as uiFn } from '@/lib/i18n';
 import { LANG_KEY, THEME_KEY } from '@/lib/store';
 
 interface EditionCtx {
@@ -9,10 +10,6 @@ interface EditionCtx {
   theme: 'light' | 'dark';
   setLang: (l: Lang) => void;
   setTheme: (t: 'light' | 'dark') => void;
-  /* The piece on screen may be filed in another edition; when it is, the language
-     picker opens that story instead of leaving the reader at the top (1.1). */
-  pairLinks: Record<string, string>;
-  setPairLinks: (m: Record<string, string>) => void;
   ui: (s: string) => string;
   tr: (s: string) => string;
   txt: (item: { title: string; dek: string; title_card?: string; title_ne?: string; dek_ne?: string }) => { title: string; dek: string };
@@ -70,7 +67,7 @@ function runFilePass(lang: Lang) {
     node.childNodes.forEach((child) => {
       if (child.nodeType === Node.TEXT_NODE) {
         const host = child.parentElement;
-        if (!host || host.closest('[data-lang], [data-ne], .creative, script, style')) return;
+        if (!host || host.closest('[data-lang], [data-ne], .creative, .adslot, .latin, .no-tr, script, style')) return;
         if (!FILED.has(child)) {
           const raw = child.textContent || '';
           const key = norm(raw);
@@ -160,21 +157,21 @@ export function FilePass() {
 }
 
 export function EditionProvider({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname() || '';
+  const onDesk = pathname.startsWith('/admin');
   const [lang, setLangState] = useState<Lang>('en');
   const [theme, setThemeState] = useState<'light' | 'dark'>('light');
-  const [pairLinks, setPairLinksState] = useState<Record<string, string>>({});
+  const effLang: Lang = onDesk ? 'en' : lang;
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const setPairLinks = useCallback((m: Record<string, string>) => {
-    setPairLinksState((prev) => (prev === m || (Object.keys(prev).length === 0 && Object.keys(m).length === 0) ? prev : m));
-  }, []);
 
   useEffect(() => {
     try {
       const t = localStorage.getItem(THEME_KEY);
       setThemeState(t === 'dark' ? 'dark' : 'light');
-      const l = localStorage.getItem(LANG_KEY);
-      if (l && (LANG_CODES as string[]).includes(l) && l !== 'en') setLangState(l as Lang);
+      if (!window.location.pathname.startsWith('/admin')) {
+        const l = localStorage.getItem(LANG_KEY);
+        if (l && (LANG_CODES as string[]).includes(l) && l !== 'en') setLangState(l as Lang);
+      }
     } catch {}
   }, []);
 
@@ -184,12 +181,12 @@ export function EditionProvider({ children }: { children: React.ReactNode }) {
     LANG_CODES.forEach((code) => root.classList.remove(`lang-${code}`));
     root.classList.add(`lang-${l}`);
     root.lang = l;
-    root.dir = 'ltr';
+    root.dir = RTL_LANGS.has(l) ? 'rtl' : 'ltr';
   }, []);
 
   useEffect(() => {
-    applyDoc(lang, theme);
-  }, [lang, theme, applyDoc]);
+    applyDoc(effLang, theme);
+  }, [effLang, theme, applyDoc]);
 
   const setLang = useCallback((l: Lang) => {
     try { localStorage.setItem(LANG_KEY, l); } catch {}
@@ -217,21 +214,19 @@ export function EditionProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const value = useMemo<EditionCtx>(() => ({
-    lang,
+    lang: effLang,
     theme,
     setLang,
     setTheme,
-    pairLinks,
-    setPairLinks,
-    ui: (s) => uiFn(lang, s),
-    tr: (s) => trFn(lang, s),
-    txt: (item) => txtFn(lang, item),
-    locNum: (n) => locNumFn(lang, n),
-    locDate: (when) => locDateFn(lang, when),
-    fmtViews: (n) => fmtViewsFn(lang, n),
-    nl: () => (lang === 'en' ? '' : ` lang="${lang}"`),
+    ui: (s) => uiFn(effLang, s),
+    tr: (s) => trFn(effLang, s),
+    txt: (item) => txtFn(effLang, item),
+    locNum: (n) => locNumFn(effLang, n),
+    locDate: (when) => locDateFn(effLang, when),
+    fmtViews: (n) => fmtViewsFn(effLang, n),
+    nl: () => (effLang === 'en' ? '' : ` lang="${effLang}"`),
     toast,
-  }), [lang, theme, setLang, setTheme, pairLinks, setPairLinks, toast]);
+  }), [effLang, theme, setLang, setTheme, toast]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

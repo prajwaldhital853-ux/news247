@@ -1,5 +1,9 @@
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 import re
+import threading
+
+from django.conf import settings
 
 from django.core.cache import cache
 from django.db.models import Count, Q, Sum
@@ -13,13 +17,14 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from advertising.models import AdSlot
-from alerts.models import AlertSetting, QueuedAlert
+from alerts.models import AlertSetting, QueuedAlert, default_kinds
 from analytics.models import Hit
 from apps.adminpanel.journal import record
 from apps.adminpanel.models import AuditLog as Ledger, StaffAccount
-from letter.models import LetterDelivery, Subscriber
+from letter.models import LetterDelivery, LetterRecipient, Subscriber, SubscriberLog
 from pages.models import ContactMessage
 from publishing.models import EditLock, Note, Version
+from social.models import SocialPost
 from stories.models import Columnist, HomeSetting, HomeSlot, MenuItem, Piece, Section, Tag, with_tag
 from stories.serializers import pair_rows, piece_status
 from stories.views import bust_home_cache, bust_subjects_cache, clock_in
@@ -58,12 +63,23 @@ def moment(raw):
         when = raw if isinstance(raw, datetime) else datetime.fromisoformat(str(raw))
     except (ValueError, TypeError):
         return None
-    return when if when.tzinfo else timezone.make_aware(when)
+    return when if when.tzinfo else when.replace(tzinfo=ZoneInfo('Asia/Kathmandu'))
+
+
+NPT = ZoneInfo('Asia/Kathmandu')
 
 
 def role_of(user):
+    if not user.is_authenticated:
+        return None
+    if user.is_superuser:
+        return 'owner'
     seat = getattr(user, 'seat', None)
     return seat.role if seat else None
+
+
+def staff_only(user):
+    return bool(role_of(user)) or user.is_staff
 
 
 def audit(actor, action, target, detail=''):
@@ -96,10 +112,14 @@ def piece_dict(piece):
     data['in_letter'] = piece.in_letter
     data['scheduled_at'] = piece.published_at.isoformat() if piece.published_at else ''
     data['scheduled_input'] = (
-        timezone.localtime(piece.published_at).strftime('%Y-%m-%dT%H:%M')
+        piece.published_at.astimezone(NPT).strftime('%Y-%m-%dT%H:%M')
         if piece.published_at else ''
     )
     data['status'] = piece_status(piece)
+    data['fb_on'] = piece.fb_on
+    data['fb_caption'] = piece.fb_caption
+    post = piece.social_posts.order_by('-created_at', '-pk').first()
+    data['fb'] = {'status': post.status, 'url': post.url, 'error': post.error} if post else None
     return data
 
 
@@ -126,6 +146,8 @@ def stamp(piece, user):
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def queue(request):
+    if not staff_only(request.user):
+        return Response({'detail': 'Staff only.'}, status=403)
     """The publish queue: scheduled pieces first, drafts under them (9.1).
     Paged so a desk with thousands of drafts never pulls them all in one go."""
     clock_in()
@@ -166,6 +188,8 @@ def queue(request):
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def library(request):
+    if not staff_only(request.user):
+        return Response({'detail': 'Staff only.'}, status=403)
     """Every piece the desk owns, live or not, with the columns it sorts on. The queue
     only shows what is unpublished, so the whole floor needs its own door."""
     clock_in()
@@ -266,7 +290,9 @@ def can_touch(role, kind):
         return True
     if role in ('opinion', 'contributor'):
         return kind == Piece.KIND_ARTICLE
-    return kind == Piece.KIND_NEWS
+    if role in ('news', 'reporter'):
+        return kind == Piece.KIND_NEWS
+    return False
 
 
 def may_edit(user, piece):
@@ -298,6 +324,29 @@ def lock_row(piece):
     return holder
 
 
+ARTICLE_LABELS = (
+    Piece.LABEL_OPINION, Piece.LABEL_EDITORIAL, Piece.LABEL_COMMENTARY,
+    Piece.LABEL_GUEST, Piece.LABEL_FEATURED,
+)
+
+
+def normalize_piece_labels(data, piece):
+    """News items always file under the News label; paid pieces never file as
+    Editorial or Commentary (2.1, 2.2, 2.6)."""
+    kind = data.get('kind') or (piece.kind if piece else Piece.KIND_ARTICLE)
+    if kind == Piece.KIND_NEWS:
+        data['label'] = Piece.LABEL_NEWS
+        return data
+    label = data.get('label') or (piece.label if piece else Piece.LABEL_OPINION)
+    sponsored = data.get('sponsored', piece.sponsored if piece else False)
+    if label not in ARTICLE_LABELS:
+        label = Piece.LABEL_OPINION
+    if sponsored and label in (Piece.LABEL_EDITORIAL, Piece.LABEL_COMMENTARY):
+        label = Piece.LABEL_OPINION
+    data['label'] = label
+    return data
+
+
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def piece_create(request):
@@ -308,14 +357,18 @@ def piece_create(request):
     allowed = ['kind', 'slug', 'label', 'subject', 'section', 'tags', 'sponsored',
                'title', 'dek', 'title_card', 'title_ne', 'dek_ne', 'kicker', 'author',
                'place', 'lang', 'mins', 'mins_locked', 'clickable', 'font_family', 'font_size',
+               'headline_size', 'headline_weight', 'body_size',
                'img', 'alt', 'credit', 'body',
-               'rank', 'featured', 'trending', 'in_letter', 'ads_every', 'no_ads']
-    # What leads the list is an editor's call: a filing seat cannot hand itself the mark (5).
+               'rank', 'featured', 'trending', 'in_letter', 'ads_every', 'no_ads', 'correction',
+               'no_push', 'translate_on_publish', 'writer_signoff']
+
     def holds(k):
-        return may_publish(role) or k not in ('featured', 'trending')
+        return may_publish(role) or k not in ('featured', 'trending', 'rank', 'writer_signoff')
     fields = {k: request.data[k] for k in allowed if k in request.data and holds(k)}
     if 'body' in fields:
         fields['body'] = clean_body(fields['body'])
+    fields['correction'] = str(fields.get('correction') or '').strip()
+    fields['correction_at'] = timezone.now() if fields['correction'] else None
     fields.setdefault('author', request.user.get_username())
     # A reporter or a contributor files under their own byline, never someone else's (5).
     if role in ('reporter', 'contributor'):
@@ -328,13 +381,20 @@ def piece_create(request):
         slug = f'{base}-{n}'
         n += 1
     fields['slug'] = slug
+    normalize_piece_labels(fields, None)
     fields['translation_of_id'] = link_id(request.data)
     fields['expires_at'] = moment(request.data.get('expires_at'))
     # A piece filed onto the clock carries its firing moment from birth: published_at
     # holds when it goes live and published stays False until the clock fires it.
-    scheduled_for = moment(request.data.get('scheduled_at'))
+    if isinstance(fields.get('tags'), list):
+        fields['tags'] = ['breaking' if str(t).strip().lower() == 'breaking' else str(t).strip()
+                          for t in fields['tags'] if str(t).strip()]
+    if fields.get('writer_signoff'):
+        fields['writer_signoff_at'] = timezone.now()
+    scheduled_for = moment(request.data.get('scheduled_at')) if may_publish(role) else None
     if scheduled_for is not None:
         fields['published_at'] = scheduled_for
+        fields['scheduled_by'] = request.user
     piece = Piece.objects.create(published=False, **fields)
     settle_mins(piece)
     piece.save(update_fields=['mins'])
@@ -349,21 +409,17 @@ def piece_edit(request, piece_id):
     if request.method == 'DELETE':
         """Only an owner pulls a piece off the floor; everyone else unpublishes. The
         piece goes to the trash with its address and its history intact, so a wrong
-        click costs nothing — only an explicit purge erases it for good (2)."""
+        click costs nothing. Pieces are never hard-deleted (9.3)."""
         if role_of(request.user) != 'owner':
             return Response({'detail': 'Your role cannot open this desk.'}, status=403)
         doomed = Piece.objects.filter(pk=piece_id).first()
         if not doomed:
             return Response({'detail': 'Not found.'}, status=404)
-        if request.GET.get('purge'):
-            slug = doomed.slug
-            doomed.delete()
-            audit(request.user, 'purge', slug)
-            return Response({'ok': True})
         doomed.deleted_at = timezone.now()
         doomed.published = False
         doomed.published_at = None
         doomed.save()
+        stamp(piece=doomed, user=request.user)
         bust_home_cache()
         audit(request.user, 'trash', doomed.slug)
         return Response(piece_dict(doomed))
@@ -391,39 +447,66 @@ def piece_edit(request, piece_id):
     holder = lock_row(piece)
     if holder and holder.actor != request.user.get_username():
         return Response({'detail': f'{holder.actor} is editing this piece.'}, status=409)
+    if (not may_publish(role)) and (
+        ('scheduled_at' in request.data)
+        or (piece.published and request.data.get('status') == 'draft')
+    ):
+        return Response({'detail': 'Publishing, scheduling and pulling a live piece stay with the Owner and Editors (8.2).'}, status=403)
     allowed = ['label', 'subject', 'section', 'tags', 'sponsored', 'title', 'dek',
                'title_card', 'title_ne', 'dek_ne', 'kicker', 'author', 'place', 'lang',
                'mins', 'mins_locked', 'clickable', 'font_family', 'font_size',
+               'headline_size', 'headline_weight', 'body_size',
                'img', 'alt', 'credit', 'body', 'in_letter',
-               'rank', 'featured', 'trending', 'ads_every', 'no_ads']
-    # The same line as at filing: only a publishing seat moves the top-of-list marks (5).
+               'rank', 'featured', 'trending', 'ads_every', 'no_ads', 'correction',
+               'no_push', 'translate_on_publish', 'writer_signoff',
+               'fb_on', 'fb_caption']
     if not may_publish(role):
-        allowed = [k for k in allowed if k not in ('featured', 'trending')]
+        allowed = [k for k in allowed if k not in ('featured', 'trending', 'rank', 'writer_signoff')]
     from editions.service import mark_source_updated, source_hash_of
+    before_featured = piece.featured
+    before_live = piece.published
     source_before = source_hash_of(piece)
     for k in allowed:
         if k in request.data:
             value = clean_body(request.data[k]) if k == 'body' else request.data[k]
+            if k == 'correction':
+                value = str(value or '').strip()
+                if value != piece.correction:
+                    piece.correction_at = timezone.now() if value else None
             setattr(piece, k, value)
     if 'translation_of' in request.data:
         piece.translation_of_id = link_id(request.data)
     if 'expires_at' in request.data:
         piece.expires_at = moment(request.data.get('expires_at'))
+    if isinstance(piece.tags, list):
+        piece.tags = ['breaking' if str(t).strip().lower() == 'breaking' else str(t).strip()
+                      for t in piece.tags if str(t).strip()]
+    if 'writer_signoff' in request.data and may_publish(role):
+        piece.writer_signoff_at = timezone.now() if piece.writer_signoff else None
     if 'scheduled_at' in request.data:
         piece.published_at = moment(request.data.get('scheduled_at'))
         if piece.published_at is not None:
             piece.published = False
+            piece.scheduled_by = request.user
     if request.data.get('status') == 'draft':
         # Back to the drawer: the moment goes with the pull, so the publish clock can
         # never put an unscheduled piece back on the floor by itself.
         piece.published = False
         piece.published_at = None
+    piece.label = normalize_piece_labels({
+        'kind': piece.kind, 'label': piece.label, 'sponsored': piece.sponsored,
+    }, piece)['label']
     settle_mins(piece)
     piece.save()
     if source_hash_of(piece) != source_before:
         mark_source_updated(piece)
     stamp(piece, request.user)
     audit(request.user, 'edit', piece.slug)
+    if piece.featured != before_featured:
+        audit(request.user, 'feature' if piece.featured else 'unfeature', piece.slug,
+              'Featured at the top' if piece.featured else 'Un-featured')
+    if before_live and not piece.published:
+        audit(request.user, 'unpublish', piece.slug, 'Pulled from live feeds, address kept')
     return Response(piece_dict(piece))
 
 
@@ -439,11 +522,17 @@ def piece_publish(request, piece_id):
     action = request.data.get('action', 'publish')
     was_live = piece.published
     if action == 'publish':
+        if piece.label == Piece.LABEL_GUEST and not piece.writer_signoff:
+            return Response({'detail': 'Writer sign-off on the final text is required before a guest contribution publishes (9.7).',
+                             'code': 'writer_signoff_required'}, status=400)
         piece.published = True
         piece.archived = False
+        piece.submitted_at = None
+        piece.scheduled_by = None
         if piece.published_at is None or not request.data.get('keep_schedule'):
             piece.published_at = timezone.now()
         piece.save()
+        stamp(piece, request.user)
         audit(request.user, 'publish', piece.slug)
     else:
         # A pulled piece keeps its address and its history (9.3); its moment goes with
@@ -451,11 +540,16 @@ def piece_publish(request, piece_id):
         piece.published = False
         piece.published_at = None
         piece.save()
+        stamp(piece, request.user)
         audit(request.user, 'unpublish', piece.slug)
     bust_home_cache()
     if action == 'publish':
+        from alerts.push import piece_auto_translate_enabled
         from editions.service import schedule_auto_translations
-        schedule_auto_translations([piece.pk])
+        from social.service import schedule_fb
+        if piece_auto_translate_enabled(piece):
+            schedule_auto_translations([piece.pk])
+        schedule_fb([piece.pk])
     if action == 'publish' and not was_live:
         from letter.delivery import trigger_letters
         from alerts.push import trigger_piece_push
@@ -496,7 +590,7 @@ def piece_revert(request, piece_id):
     piece = Piece.objects.filter(pk=piece_id).first()
     if not piece:
         return Response({'detail': 'Not found.'}, status=404)
-    if not role or not can_touch(role, piece.kind):
+    if not role or not may_edit(request.user, piece):
         return Response({'detail': 'Your role cannot edit this piece.'}, status=403)
     version = piece.versions.filter(pk=request.data.get('version_id')).first()
     if not version:
@@ -506,12 +600,18 @@ def piece_revert(request, piece_id):
                'title_card', 'title_ne', 'dek_ne', 'kicker', 'author', 'place', 'lang',
                'mins', 'mins_locked', 'clickable', 'font_family', 'font_size',
                'img', 'alt', 'credit', 'body', 'ads_every', 'no_ads',
-               'featured', 'trending']
+               'in_letter', 'no_push', 'translate_on_publish',
+               'headline_size', 'headline_weight', 'body_size',
+               'featured', 'trending', 'correction']
+    if not may_publish(role):
+        allowed = [k for k in allowed if k not in ('featured', 'trending', 'rank')]
     from editions.service import mark_source_updated, source_hash_of
     source_before = source_hash_of(piece)
     for k in allowed:
         if k in snap:
             setattr(piece, k, snap[k])
+    if 'correction' in snap:
+        piece.correction_at = timezone.now() if piece.correction else None
     piece.save()
     if source_hash_of(piece) != source_before:
         mark_source_updated(piece)
@@ -546,7 +646,9 @@ def piece_bulk(request):
     role = role_of(request.user)
     action = request.data.get('action', '')
     ids = request.data.get('ids') or []
-    owner_only = {'trash', 'restore', 'purge'}
+    if action == 'purge':
+        return Response({'detail': 'Pieces are soft-pulled, never hard-deleted (9.3). Trash and Restore keep the URL and history.'}, status=400)
+    owner_only = {'trash', 'restore'}
     if action in owner_only and role != 'owner':
         return Response({'detail': 'Your role cannot do that to these pieces.'}, status=403)
     # The standing calls — what publishes, what the clock carries, what leads the list —
@@ -562,9 +664,13 @@ def piece_bulk(request):
             continue
         was_live = piece.published
         if action == 'publish':
+            if piece.label == Piece.LABEL_GUEST and not piece.writer_signoff:
+                continue
             piece.published = True
             piece.archived = False
-            if piece.published_at is None:
+            piece.submitted_at = None
+            piece.scheduled_by = None
+            if piece.published_at is None or piece.published_at > timezone.now():
                 piece.published_at = timezone.now()
         elif action == 'unpublish':
             piece.published = False
@@ -574,6 +680,8 @@ def piece_bulk(request):
             if not when:
                 continue
             piece.published_at = when
+            piece.published = False
+            piece.scheduled_by = request.user
         elif action == 'archive':
             piece.archived = True
             piece.published = False
@@ -594,17 +702,13 @@ def piece_bulk(request):
             piece.published_at = None
         elif action == 'restore':
             piece.deleted_at = None
-        elif action == 'purge':
-            slug = piece.slug
-            piece.delete()
-            audit(request.user, 'purge', slug)
-            done += 1
-            continue
         else:
             continue
         piece.save()
         stamp(piece, request.user)
         audit(request.user, f'bulk_{action}', piece.slug)
+        if action in ('publish', 'unpublish', 'feature', 'unfeature'):
+            audit(request.user, action, piece.slug, f'Bulk {action}')
         done += 1
         if action == 'publish':
             published_ids.append(piece.pk)
@@ -612,8 +716,13 @@ def piece_bulk(request):
                 newly_live.append(piece.pk)
     bust_home_cache()
     if published_ids:
+        from alerts.push import piece_auto_translate_enabled
         from editions.service import schedule_auto_translations
-        schedule_auto_translations(published_ids)
+        from social.service import schedule_fb
+        auto_ids = [p.pk for p in Piece.objects.filter(pk__in=published_ids) if piece_auto_translate_enabled(p)]
+        if auto_ids:
+            schedule_auto_translations(auto_ids)
+        schedule_fb(published_ids)
     if newly_live:
         from letter.delivery import trigger_letters
         from alerts.push import trigger_piece_push
@@ -650,6 +759,9 @@ def piece_approve(request, piece_id):
         return Response({'detail': 'Not found.'}, status=404)
     if not may_publish(role) or not can_touch(role, piece.kind):
         return Response({'detail': 'Your role cannot approve this piece.'}, status=403)
+    if request.data.get('action') == 'publish' and piece.label == Piece.LABEL_GUEST and not piece.writer_signoff:
+        return Response({'detail': 'Writer sign-off on the final text is required before a guest contribution publishes (9.7).',
+                         'code': 'writer_signoff_required'}, status=400)
     was_live = piece.published
     piece.submitted_at = None
     if request.data.get('action') == 'publish':
@@ -661,9 +773,14 @@ def piece_approve(request, piece_id):
     stamp(piece, request.user)
     audit(request.user, 'approve', piece.slug)
     if request.data.get('action') == 'publish':
+        audit(request.user, 'publish', piece.slug, 'Approved and published')
         bust_home_cache()
+        from alerts.push import piece_auto_translate_enabled
         from editions.service import schedule_auto_translations
-        schedule_auto_translations([piece.pk])
+        from social.service import schedule_fb
+        if piece_auto_translate_enabled(piece):
+            schedule_auto_translations([piece.pk])
+        schedule_fb([piece.pk])
         if not was_live:
             from letter.delivery import trigger_letters
             from alerts.push import trigger_piece_push
@@ -680,6 +797,8 @@ def piece_notes(request, piece_id):
     piece = Piece.objects.filter(pk=piece_id).first()
     if not piece:
         return Response({'detail': 'Not found.'}, status=404)
+    if not may_edit(request.user, piece):
+        return Response({'detail': 'Not your line.'}, status=403)
     if request.method == 'GET':
         return Response({'notes': [
             {'id': n.pk, 'actor': n.actor, 'body': n.body, 'at': n.at.isoformat()}
@@ -737,6 +856,8 @@ def piece_lock(request, piece_id):
 @permission_classes([IsAuthenticated])
 def seats(request):
     role = role_of(request.user)
+    if not staff_only(request.user):
+        return Response({'detail': 'Staff only.'}, status=403)
     if request.method == 'GET':
         return Response({'seats': SeatSerializer(Seat.objects.select_related('user'), many=True).data})
     if role != 'owner':
@@ -753,6 +874,8 @@ def seats(request):
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def ads_desk(request):
+    if role_of(request.user) != 'owner':
+        return Response({'detail': 'Your role cannot open this desk.'}, status=403)
     out = {}
     for slot in AdSlot.objects.all():
         out[str(slot.slot)] = {
@@ -768,7 +891,7 @@ def ads_desk(request):
 @permission_classes([IsAuthenticated])
 def ads_slot(request, slot_no):
     role = role_of(request.user)
-    if role not in ('owner', 'admanager'):
+    if role != 'owner':
         return Response({'detail': 'Your role cannot open this desk.'}, status=403)
     slot = AdSlot.objects.filter(slot=slot_no).first()
     if not slot:
@@ -781,6 +904,9 @@ def ads_slot(request, slot_no):
               'img', 'url', 'alt_text', 'adsense_code']:
         if k in request.data:
             setattr(slot, k, request.data[k])
+    # Every unit carries alt text (10.5): a live banner without one is refused.
+    if slot.state == 'banner' and (slot.img or '').strip() and not (slot.alt_text or '').strip():
+        return Response({'detail': 'A live banner needs alt text (10.5).'}, status=400)
     slot.save()
     cache.delete('ads:public:v1')
     audit(request.user, 'ad_slot_change', f'slot {slot_no}')
@@ -792,7 +918,7 @@ def ads_slot(request, slot_no):
 def ads_slots_edit(request, slot_no=None):
     """An owner opens or closes a position outright; the reader only ever sees a slot
     that is not closed, so a new row is a new place a campaign can run."""
-    if role_of(request.user) not in ('owner', 'admanager'):
+    if role_of(request.user) != 'owner':
         return Response({'detail': 'Your role cannot open this desk.'}, status=403)
     if request.method == 'DELETE':
         slot = AdSlot.objects.filter(slot=slot_no).first()
@@ -817,19 +943,25 @@ def alerts_desk(request):
     role = role_of(request.user)
     if request.method == 'GET':
         setting = AlertSetting.objects.first() or AlertSetting.objects.create()
+        from alerts.push import normalize_kinds
         return Response({
-            'max_per_day': setting.max_per_day,
-            'kinds': setting.kinds,
+            'max_per_day': min(3, max(1, setting.max_per_day or 3)),
+            'kinds': normalize_kinds(setting.kinds or default_kinds()),
             'queued': [alert_dict(a) for a in QueuedAlert.objects.all()[:20]],
         })
     if role not in ('owner', 'opinion'):
         return Response({'detail': 'Your role cannot open this desk.'}, status=403)
-    setting = AlertSetting.objects.first() or AlertSetting.objects.create()
+    from alerts.push import alert_settings, normalize_kinds
+    setting = alert_settings()
     if 'max_per_day' in request.data:
-        setting.max_per_day = max(1, min(10, int(request.data['max_per_day'] or 3)))
-    if 'kinds' in request.data:
-        kinds = [k for k in request.data['kinds'] if k in ('breaking', 'lead_opinion')]
-        setting.kinds = kinds
+        try:
+            setting.max_per_day = max(1, min(3, int(request.data['max_per_day'] or 3)))
+        except (TypeError, ValueError):
+            return Response({'detail': 'Daily cap runs from 1 to 3 (7.2).'}, status=400)
+    if 'kinds' in request.data and isinstance(request.data['kinds'], list):
+        setting.kinds = normalize_kinds(request.data['kinds'])
+    setting.kinds = normalize_kinds(setting.kinds or default_kinds())
+    setting.max_per_day = max(1, min(3, setting.max_per_day or 3))
     setting.save()
     audit(request.user, 'alert_setting', f'{setting.max_per_day}/day {",".join(setting.kinds)}')
     return Response({'max_per_day': setting.max_per_day, 'kinds': setting.kinds})
@@ -850,39 +982,77 @@ def alerts_queue(request, alert_id=None):
     role = role_of(request.user)
     if role not in ('owner', 'opinion'):
         return Response({'detail': 'Your role cannot open this desk.'}, status=403)
+    from alerts.push import MAX_PUSH_PER_DAY, alert_settings, normalize_kinds
     if request.method == 'DELETE':
         alert = QueuedAlert.objects.filter(pk=alert_id).first()
         if not alert:
             return Response({'detail': 'Not found.'}, status=404)
+        if alert.sent:
+            return Response({'detail': 'An alert that already went to browsers cannot be unsent.'}, status=400)
         alert.delete()
         audit(request.user, 'alert_drop', str(alert_id))
         return Response({'ok': True})
     title = (request.data.get('title') or '').strip()
-    if not title:
-        return Response({'detail': 'An alert needs a title.'}, status=400)
     kind = request.data.get('kind') or 'breaking'
     if kind == 'opinion':
         kind = 'lead_opinion'
-    if kind not in ('breaking', 'lead_opinion'):
-        kind = 'breaking'
-    alert = QueuedAlert.objects.create(
-        title=title[:200],
-        body=(request.data.get('body') or '')[:400],
-        url=(request.data.get('url') or '')[:300],
-        kind=kind,
-        actor=request.user.get_username(),
+    url = (request.data.get('url') or '').strip()
+    site = (getattr(settings, 'SITE_URL', '') or '').rstrip('/')
+    path = url[len(site):] if site and url.startswith(site) else url
+    valid_url = (
+        path.startswith('/') and not path.startswith('//')
+        and not path.startswith('/admin') and not path.startswith('/desk')
+        and len(path) > 1
     )
-    dispatch_alert(alert)
+    if kind not in ('breaking', 'lead_opinion') or not title or not valid_url:
+        return Response({'detail': 'A title and a direct link to a piece on this site are required (7.2).'}, status=400)
+    setting = alert_settings()
+    kinds = normalize_kinds(setting.kinds or default_kinds())
+    if kind not in kinds:
+        return Response({'detail': 'Desk alerts are set to breaking only (7.6). Switch to breaking plus lead opinion first.'}, status=400)
+    cap = min(MAX_PUSH_PER_DAY, max(1, setting.max_per_day or MAX_PUSH_PER_DAY))
+    tz = ZoneInfo('Asia/Kathmandu')
+    today_start = datetime.combine(timezone.now().astimezone(tz).date(), datetime.min.time(), tzinfo=tz)
+    from django.db import transaction
+    with transaction.atomic():
+        AlertSetting.objects.select_for_update().filter(pk=setting.pk).first()
+        used = QueuedAlert.objects.filter(created_at__gte=today_start, sent=True).count()
+        if used >= cap:
+            return Response({'detail': f'Daily push cap reached ({cap} per day, never above 3, 7.2).'}, status=400)
+        alert = QueuedAlert.objects.create(
+            title=title[:200],
+            body=(request.data.get('body') or '')[:400],
+            url=path[:300],
+            kind=kind,
+            actor=request.user.get_username(),
+        )
+        dispatch_alert(alert)
     audit(request.user, 'alert_queue', alert.title)
     return Response(alert_dict(alert), status=201)
 
 
 def section_dict(row):
     return {'id': row.pk, 'key': row.key, 'label': row.label, 'label_ne': row.label_ne,
-            'group': row.group, 'order': row.order, 'on': row.on, 'in_letter': row.in_letter}
+            'group': row.group, 'order': row.order, 'on': row.on, 'in_letter': row.in_letter,
+            'ads_on': row.ads_on, 'alerts_on': row.alerts_on, 'auto_translate': row.auto_translate}
 
 
-SUB_SECTION_ROLES = ('owner', 'editor', 'news')
+SUB_SECTION_ROLES = ('owner', 'editor', 'news', 'opinion')
+SUB_GROUPS = ('sub', 'osub')
+
+
+def _sub_kind(group):
+    return Piece.KIND_ARTICLE if group == 'osub' else Piece.KIND_NEWS
+
+
+def _may_tend_section(role, row_group):
+    if role in ('owner', 'editor'):
+        return row_group in ('mode', 'beat', 'sub', 'osub') if role == 'owner' else row_group in SUB_GROUPS
+    if role == 'news':
+        return row_group == 'sub'
+    if role == 'opinion':
+        return row_group == 'osub'
+    return False
 
 
 @api_view(['GET', 'POST'])
@@ -899,12 +1069,19 @@ def sections(request):
     if role not in SUB_SECTION_ROLES:
         return Response({'detail': 'Your role cannot open this desk.'}, status=403)
     label = (request.data.get('label') or '').strip()
-    group = request.data.get('group') or 'beat'
-    if role != 'owner' or group not in ('mode', 'beat', 'sub'):
-        group = 'sub' if role != 'owner' else 'beat'
-    if group == 'sub':
+    requested_group = request.data.get('group') or ''
+    if requested_group in SUB_GROUPS and not _may_tend_section(role, requested_group):
+        return Response({'detail': 'Your role cannot open that sub-section list.'}, status=403)
+    group = requested_group or 'beat'
+    if role == 'owner' and group in ('mode', 'beat', 'sub', 'osub'):
+        pass
+    elif group in SUB_GROUPS and _may_tend_section(role, group):
+        pass
+    else:
+        group = 'osub' if role == 'opinion' else 'sub'
+    if group in SUB_GROUPS:
         label = label[:40]
-        key = f'sub:{label}'[:60]
+        key = f'{"osub" if group == "osub" else "sub"}:{label}'[:60]
         label_ne = (request.data.get('label_ne') or '')[:40]
         in_letter = False
     else:
@@ -934,15 +1111,15 @@ def section_edit(request, section_id):
     row = Section.objects.filter(pk=section_id).first()
     if not row:
         return Response({'detail': 'Not found.'}, status=404)
-    if role != 'owner' and (role not in SUB_SECTION_ROLES or row.group != 'sub'):
+    if not _may_tend_section(role, row.group):
         return Response({'detail': 'Your role cannot change this section.'}, status=403)
     if request.method == 'DELETE':
         key = row.key
         label = row.label
         group = row.group
         row.delete()
-        if group == 'sub':
-            Piece.objects.filter(kind=Piece.KIND_NEWS, section=label).update(section='')
+        if group in SUB_GROUPS:
+            Piece.objects.filter(kind=_sub_kind(group), section=label).update(section='')
         bust_subjects_cache()
         audit(request.user, 'section_delete', key)
         return Response({'ok': True})
@@ -951,26 +1128,32 @@ def section_edit(request, section_id):
         lbl = str(request.data.get('label') or '').strip()
         if not lbl:
             return Response({'detail': 'A section needs a label.'}, status=400)
-        row.label = lbl[:40] if row.group == 'sub' else lbl[:60]
+        row.label = lbl[:40] if row.group in SUB_GROUPS else lbl[:60]
     if 'label_ne' in request.data:
         row.label_ne = str(request.data.get('label_ne') or '')[:60]
-    if role == 'owner' and 'group' in request.data and row.group != 'sub' and request.data['group'] in ('mode', 'beat', 'sub'):
+    if role == 'owner' and 'group' in request.data and row.group not in SUB_GROUPS and request.data['group'] in ('mode', 'beat'):
         row.group = request.data['group']
     if 'order' in request.data:
         row.order = int(request.data['order'])
     if 'on' in request.data:
         row.on = request.data['on'] if isinstance(request.data['on'], bool) else str(request.data['on']).lower() == 'true'
-    if role == 'owner' and 'in_letter' in request.data and row.group != 'sub':
+    if role == 'owner' and 'in_letter' in request.data and row.group not in SUB_GROUPS:
         row.in_letter = bool(request.data['in_letter'])
-    if row.group == 'sub':
+    for flag in ('ads_on', 'alerts_on', 'auto_translate'):
+        if flag in request.data:
+            if flag == 'ads_on' and role != 'owner':
+                return Response({'detail': 'Ad slot switches are the Owner\'s call (8.1).'}, status=403)
+            setattr(row, flag, bool(request.data[flag]))
+    if row.group in SUB_GROUPS:
         row.in_letter = False
-        new_key = f'sub:{row.label}'[:60]
+        prefix = 'osub' if row.group == 'osub' else 'sub'
+        new_key = f'{prefix}:{row.label}'[:60]
         if Section.objects.filter(key=new_key).exclude(pk=row.pk).exists():
             return Response({'detail': 'That key is already on the index.', 'code': 'duplicate_key'}, status=400)
         row.key = new_key
     row.save()
-    if row.group == 'sub' and row.label != old_label:
-        Piece.objects.filter(kind=Piece.KIND_NEWS, section=old_label).update(section=row.label)
+    if row.group in SUB_GROUPS and row.label != old_label:
+        Piece.objects.filter(kind=_sub_kind(row.group), section=old_label).update(section=row.label)
     bust_subjects_cache()
     audit(request.user, 'section_change', row.key)
     return Response(section_dict(row))
@@ -979,6 +1162,8 @@ def section_edit(request, section_id):
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def readers(request):
+    if role_of(request.user) not in ('owner', 'editor', 'opinion'):
+        return Response({'detail': 'Your role cannot open this desk.'}, status=403)
     """The letter list (6.2): how many, how many confirmed, and what they asked for.
     `recent` is one page of subscribers; totals stay whole-list counts."""
     page, size = page_params(request, default_size=20, max_size=100)
@@ -995,12 +1180,30 @@ def readers(request):
             for mark in (subjects or []):
                 by_subject[mark] = by_subject.get(mark, 0) + 1
         cache.set('desk:reader_subjects:v1', by_subject, 60)
+    # Language groups and the held letter groups (18.2): a group whose language has
+    # no approved translation waits for the desk's final say.
+    by_lang = {row['lang']: row['n'] for row in base.values('lang').annotate(n=Count('pk'))}
+    held_rows = list(
+        LetterRecipient.objects.filter(status='held')
+        .values('delivery_id', 'lang').annotate(count=Count('pk'))
+        .order_by('-delivery_id')
+    )
+    titles = dict(LetterDelivery.objects.filter(
+        pk__in=[h['delivery_id'] for h in held_rows],
+    ).values_list('pk', 'title'))
+    held = [
+        {'deliveryId': h['delivery_id'], 'title': titles.get(h['delivery_id'], ''),
+         'lang': h['lang'], 'count': h['count']}
+        for h in held_rows[:20]
+    ]
     return Response({
         'total': total,
         'confirmed': confirmed,
         'bySubject': by_subject,
+        'byLang': by_lang,
+        'held': held,
         'recent': [
-            {'id': r.pk, 'email': r.email, 'subjects': r.subjects or [],
+            {'id': r.pk, 'email': r.email, 'subjects': r.subjects or [], 'lang': r.lang,
              'confirmed': r.confirmed, 'at': r.created_at.isoformat()}
             for r in rows
         ],
@@ -1009,15 +1212,64 @@ def readers(request):
              'sent': d.sent, 'failed': d.failed, 'at': d.created_at.isoformat()}
             for d in LetterDelivery.objects.order_by('-created_at', '-pk')[:10]
         ],
+        'log': [
+            {'email': r.email, 'event': r.get_event_display(), 'detail': r.detail,
+             'at': r.at.isoformat()}
+            for r in SubscriberLog.objects.order_by('-at', '-pk')[:15]
+        ],
         'page': page,
         'size': size,
         'hasMore': start + size < total,
     })
 
 
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def held_resolve(request):
+    """The desk's final say over a held letter group (18.2): readers whose language
+    has no approved translation wait, and an administrator either sends them the
+    English original or skips the group. Nothing is translated at send time."""
+    if role_of(request.user) not in ('owner', 'editor'):
+        return Response({'detail': 'Your role cannot open this desk.'}, status=403)
+    delivery = LetterDelivery.objects.filter(pk=request.data.get('delivery_id')).first()
+    if not delivery:
+        return Response({'detail': 'Not found.'}, status=404)
+    lang = str(request.data.get('lang') or '').strip().lower()
+    action = str(request.data.get('action') or '').strip()
+    rows = LetterRecipient.objects.filter(delivery_id=delivery.pk, status='held')
+    if lang:
+        rows = rows.filter(lang=lang)
+    if not rows.exists():
+        return Response({'detail': 'Nothing is held for that piece and language.'}, status=404)
+    if action == 'send_original':
+        rows.update(status='queued', lang='en', error='')
+        audit(request.user, 'letter_send_original', f'delivery {delivery.pk} lang {lang or "all"}')
+        from apps.common.outbox import provider_configured
+        from letter.delivery import _run_work, send_queued_for
+        if provider_configured():
+            threading.Thread(
+                target=_run_work,
+                args=(send_queued_for, (delivery.pk,), 'letter-held'),
+                daemon=True,
+            ).start()
+        else:
+            send_queued_for(delivery.pk)
+    elif action == 'skip':
+        rows.update(status='skipped')
+        audit(request.user, 'letter_skip_group', f'delivery {delivery.pk} lang {lang or "all"}')
+    else:
+        return Response({'detail': 'Action must be send_original or skip.'}, status=400)
+    return Response({
+        'ok': True,
+        'heldLeft': LetterRecipient.objects.filter(delivery_id=delivery.pk, status='held').count(),
+    })
+
+
 @api_view(['PATCH', 'DELETE'])
 @permission_classes([IsAuthenticated])
 def reader_edit(request, reader_id):
+    if role_of(request.user) not in ('owner', 'editor', 'opinion'):
+        return Response({'detail': 'Your role cannot open this desk.'}, status=403)
     row = Subscriber.objects.filter(pk=reader_id).first()
     if not row:
         return Response({'detail': 'Not found.'}, status=404)
@@ -1025,6 +1277,10 @@ def reader_edit(request, reader_id):
         email = row.email
         row.delete()
         cache.delete('desk:reader_subjects:v1')
+        SubscriberLog.objects.create(
+            email=email, event='unsubscribe',
+            detail=f'removed from the desk by {request.user.get_username()}'[:200],
+        )
         audit(request.user, 'reader_remove', email)
         return Response({'ok': True})
     if 'confirmed' in request.data:
@@ -1033,6 +1289,10 @@ def reader_edit(request, reader_id):
         row.subjects = request.data['subjects']
     row.save()
     cache.delete('desk:reader_subjects:v1')
+    SubscriberLog.objects.create(
+        email=row.email, event='update',
+        detail=f'changed at the desk by {request.user.get_username()}'[:200],
+    )
     audit(request.user, 'reader_change', row.email)
     return Response({'ok': True})
 
@@ -1042,9 +1302,13 @@ def reader_edit(request, reader_id):
 def inbox(request):
     """Mail from the contact page (13.8). A rightsholder expects a quick answer, so the
     desk sees the open count before it sees anything else."""
+    if not staff_only(request.user):
+        return Response({'detail': 'Staff only.'}, status=403)
     only_open = request.GET.get('state') == 'open'
     page, size = page_params(request, default_size=20, max_size=100)
     base = ContactMessage.objects.all()
+    if request.GET.get('kind') == 'pitch':
+        base = base.filter(kind='pitch')
     qs = base.filter(handled=False) if only_open else base
     filtered = qs.count()
     open_count = base.filter(handled=False).count() if not only_open else filtered
@@ -1059,6 +1323,8 @@ def inbox(request):
         'items': [
             {'id': m.pk, 'name': m.name, 'email': m.email, 'subject': m.subject,
              'message': m.message, 'handled': m.handled,
+             'kind': m.kind, 'argument': m.argument, 'evidence': m.evidence, 'bio': m.bio,
+             'original_signoff': m.original_signoff, 'writer_final_signoff': m.writer_final_signoff,
              'at': m.created_at.isoformat()}
             for m in qs.order_by('-created_at', '-pk')[start:start + size]
         ],
@@ -1068,9 +1334,26 @@ def inbox(request):
 @api_view(['PATCH'])
 @permission_classes([IsAuthenticated])
 def inbox_edit(request, msg_id):
+    if not staff_only(request.user):
+        return Response({'detail': 'Staff only.'}, status=403)
     msg = ContactMessage.objects.filter(pk=msg_id).first()
     if not msg:
         return Response({'detail': 'Not found.'}, status=404)
+    if 'writer_final_signoff' in request.data:
+        msg.writer_final_signoff = bool(request.data.get('writer_final_signoff'))
+        msg.writer_signoff_at = timezone.now() if msg.writer_final_signoff else None
+        msg.save(update_fields=['writer_final_signoff', 'writer_signoff_at'])
+        piece_id = request.data.get('piece_id')
+        if piece_id:
+            piece = Piece.objects.filter(pk=piece_id).first()
+            if piece is not None and can_touch(role_of(request.user), piece.kind) and may_publish(role_of(request.user)):
+                piece.writer_signoff = msg.writer_final_signoff
+                piece.writer_signoff_at = msg.writer_signoff_at
+                piece.save(update_fields=['writer_signoff', 'writer_signoff_at'])
+                stamp(piece, request.user)
+        audit(request.user, 'writer_signoff', f'pitch:{msg.pk}',
+              'Final text signed off' if msg.writer_final_signoff else 'Final sign-off withdrawn')
+        return Response({'ok': True, 'handled': msg.handled, 'writer_final_signoff': msg.writer_final_signoff})
     msg.handled = bool(request.data.get('handled', not msg.handled))
     msg.handled_at = timezone.now() if msg.handled else None
     msg.save()
@@ -1099,6 +1382,8 @@ def bell_read(request):
 @permission_classes([IsAuthenticated])
 def activity(request):
     """Who did what to the site, newest first (8.10)."""
+    if role_of(request.user) not in ('owner', 'editor'):
+        return Response({'detail': 'Your role cannot open this desk.'}, status=403)
     page, size = page_params(request, default_size=20, max_size=100)
     base = Ledger.objects.all()
     total = base.count()
@@ -1253,11 +1538,12 @@ def seat_edit(request, seat_id):
         audit(request.user, 'seat_delete', name)
         return Response({'ok': True})
     moved = []
-    if 'role' in request.data and request.data['role'] in dict(Seat.ROLE_CHOICES):
+    if 'role' in request.data and request.data['role'] in ('owner', 'opinion', 'news', 'reporter', 'contributor'):
+        old_role = seat.role
         seat.role = request.data['role']
         seat.save()
         StaffAccount.objects.filter(user=seat.user).update(role=seat.role)
-        moved.append(f'role={seat.role}')
+        moved.append(f'role: {old_role} -> {seat.role}')
     if 'active' in request.data:
         seat.user.is_active = bool(request.data['active'])
         seat.user.save(update_fields=['is_active'])
@@ -1486,7 +1772,7 @@ def tags(request):
             'unregistered': [{'name': name, 'slug': '', 'pieces': counts[name], 'on': False,
                               'merge_into': '', 'note': '', 'id': None} for name in loose],
         })
-    if role_of(request.user) not in ('owner', 'editor'):
+    if role_of(request.user) not in ('owner', 'editor', 'news', 'opinion'):
         return Response({'detail': 'Your role cannot open this desk.'}, status=403)
     name = str(request.data.get('name') or '').strip()[:60]
     if not name:
@@ -1505,7 +1791,7 @@ def tags(request):
 @api_view(['PATCH', 'DELETE'])
 @permission_classes([IsAuthenticated])
 def tag_edit(request, tag_id):
-    if role_of(request.user) not in ('owner', 'editor'):
+    if role_of(request.user) not in ('owner', 'editor', 'news', 'opinion'):
         return Response({'detail': 'Your role cannot open this desk.'}, status=403)
     row = Tag.objects.filter(pk=tag_id).first()
     if row is None:
@@ -1648,6 +1934,8 @@ def menu(request):
     href = str(request.data.get('href') or '').strip()[:160]
     if not label or not href:
         return Response({'detail': 'A menu door needs a label and an address.'}, status=400)
+    if href.startswith('/admin') or href.startswith('/desk'):
+        return Response({'detail': 'Menu links never point at the desk or admin (8.8).'}, status=400)
     if not href.startswith('/'):
         return Response({'detail': 'The address starts at the slash, like /opinions.'}, status=400)
     row = MenuItem.objects.create(
@@ -1685,6 +1973,8 @@ def menu_edit(request, item_id):
         row.label_ne = str(data['label_ne'])[:60]
     if 'href' in data:
         href = str(data['href'])[:160]
+        if href.startswith('/admin') or href.startswith('/desk'):
+            return Response({'detail': 'Menu links never point at the desk or admin (8.8).'}, status=400)
         if href and not href.startswith('/'):
             return Response({'detail': 'The address starts at the slash, like /opinions.'}, status=400)
         row.href = href

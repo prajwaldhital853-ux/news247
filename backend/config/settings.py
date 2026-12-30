@@ -52,6 +52,7 @@ INSTALLED_APPS = [
     'pages.apps.PagesConfig',
     'media.apps.MediaConfig',
     'analytics.apps.AnalyticsConfig',
+    'social.apps.SocialConfig',
 ]
 
 MIDDLEWARE = [
@@ -112,6 +113,10 @@ AUTH_PASSWORD_VALIDATORS = [
 LANGUAGE_CODE = 'en-us'
 TIME_ZONE = 'Asia/Kathmandu'
 USE_I18N = True
+# Reader editions served by the translation service; override with EDITION_LANGUAGES=en,ne,... on Render.
+EDITION_LANGUAGES = tuple(
+    code.strip().lower() for code in os.environ.get('EDITION_LANGUAGES', 'en,ne,hi,zh,es,ru,fr').split(',') if code.strip()
+)
 USE_TZ = True
 
 STATIC_URL = '/static/'

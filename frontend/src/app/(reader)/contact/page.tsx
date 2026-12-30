@@ -2,9 +2,9 @@ import type { Metadata } from 'next';
 import { ContactForm } from '@/components/pageforms';
 
 export const metadata: Metadata = {
-  title: 'Contact and corrections. News247',
+  title: 'Contact and corrections. NNA Media Nepal',
   description:
-    'How to reach the News247 desk, report a correction, ask for an image credit to be fixed, or request a takedown.',
+    'How to reach the NNA Media Nepal desk, report a correction, ask for an image credit to be fixed, or request a takedown.',
 };
 
 export default function ContactPage() {

@@ -1,13 +1,44 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useEdition } from './Edition';
 import { AdCreative, Piece, imgSrc, pieceHref } from '@/lib/config';
-import { useBylines, useTopics } from './home';
+import { pieceLabelText } from '@/lib/i18n';
+import { useBylines, useColumnistMap, useTopics } from './home';
 
-export function Kicker({ item }: { item: Pick<Piece, 'kind' | 'label'> }) {
-  const { ui } = useEdition();
-  return <span className={`kicker${item.kind === 'news' ? ' kicker--news' : ''}`}>{ui(item.label)}</span>;
+export function Kicker({ item }: { item: Piece }) {
+  const { lang } = useEdition();
+  return <span className={`kicker${item.kind === 'news' ? ' kicker--news' : ''}`}>{pieceLabelText(lang, item)}</span>;
+}
+
+export function AuthorLine({ item, big = false }: { item: Piece; big?: boolean }) {
+  useBylines();
+  const colMap = useColumnistMap();
+  const author = (item.author || '').trim();
+  const col = colMap[author.toLowerCase()];
+  const slug = col ? col.slug : undefined;
+  const photo = col && col.photo ? col.photo : '';
+  const [broken, setBroken] = useState(false);
+  useEffect(() => { setBroken(false); }, [photo, author]);
+  const initials = author.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0] || '').join('').toUpperCase();
+  const disc = photo && !broken
+    ? <img src={imgSrc(photo) || ''} alt="" loading="lazy" onError={() => setBroken(true)} />
+    : <span>{initials || 'N'}</span>;
+  if (!author) return null;
+  return (
+    <div className={big ? 'author-line author-line--page' : 'author-line'}>
+      {slug ? (
+        <a className="author-disc" href={`/author/${slug}`} aria-label={author}>{disc}</a>
+      ) : (
+        <span className="author-disc">{disc}</span>
+      )}
+      {slug ? (
+        <a className="author-name latin" href={`/author/${slug}`}>{author}</a>
+      ) : (
+        <span className="author-name latin">{author}</span>
+      )}
+    </div>
+  );
 }
 
 /** The mark a piece wears (10.2). A topic the desk registered opens its page; a mark it
@@ -21,18 +52,17 @@ export function TagChip({ name }: { name: string }) {
     : <span className={chip}>{ui(name)}</span>;
 }
 
-export function Meta({ item }: { item: Pick<Piece, 'author' | 'when' | 'mins'> }) {
+export function Meta({ item }: { item: Pick<Piece, 'author' | 'when' | 'mins' | 'kind'> & { time?: string } }) {
   const { ui, locDate, locNum } = useEdition();
   const bylines = useBylines();
   const bits: React.ReactNode[] = [];
   if (item.author) {
-    /* A byline the desk gave a profile to opens that page; one it never registered stays
-       the plain name it always printed as. */
     const slug = bylines[item.author.toLowerCase()];
     bits.push(slug ? <a href={`/author/${slug}`}>{item.author}</a> : item.author);
   }
   bits.push(locDate(item.when));
-  if (item.mins) bits.push(`${locNum(item.mins)} ${ui('min')}`);
+  if (item.time) bits.push(item.time);
+  if (item.kind !== 'news' && item.mins) bits.push(`${locNum(item.mins)} ${ui('min')}`);
   return (
     <span className="meta">
       {bits.map((b, i) => (
@@ -45,41 +75,54 @@ export function Meta({ item }: { item: Pick<Piece, 'author' | 'when' | 'mins'> }
   );
 }
 
+function CardShot({ item, eager = false }: { item: Piece; eager?: boolean }) {
+  const { txt } = useEdition();
+  const s = txt(item);
+  const src = imgSrc(item.img);
+  const clickable = item.clickable !== false;
+  const href = pieceHref(item);
+  if (!src) return null;
+  const img = (
+    <img
+      key={src}
+      src={src}
+      alt={item.alt || s.title}
+      loading={eager ? 'eager' : 'lazy'}
+      fetchPriority={eager ? 'high' : undefined}
+      decoding="async"
+      onError={(e) => e.currentTarget.remove()}
+    />
+  );
+  return clickable
+    ? <a className="shot" href={href} aria-label={s.title}>{img}</a>
+    : <div className="shot">{img}</div>;
+}
+
 export function Card({ item }: { item: Piece }) {
   const { ui, txt, lang, fmtViews } = useEdition();
   const s = txt(item);
-  const views = item.kind === 'article'
+  const isNews = item.kind === 'news';
+  const views = !isNews
     ? <span className="views">{fmtViews(item.views)} {ui('reads')}</span>
     : null;
   const sponsor = item.sponsored ? <span className="chip chip--sponsored">{ui('Sponsored')}</span> : null;
-  const tag = item.tags && item.tags.length ? <TagChip name={item.tags[0]} /> : null;
+  const tag = item.tags && item.tags.length && item.tags[0] !== 'breaking' ? <TagChip name={item.tags[0]} /> : null;
   const href = pieceHref(item);
-  const src = imgSrc(item.img);
   const clickable = item.clickable !== false;
   const langAttr = lang === 'en' ? undefined : lang;
 
   return (
-    <article className={`card card--${item.kind}${src ? '' : ' card--noimg'}`} lang={langAttr}>
-      {src && (clickable ? (
-        <a className={`shot shot--${item.kind}`} href={href} aria-label={s.title}>
-          <img key={src} src={src} alt={item.alt || s.title} loading="lazy" decoding="async" onError={(e) => e.currentTarget.remove()} />
-          <span>{ui(item.subject)}</span>
-        </a>
-      ) : (
-        <div className={`shot shot--${item.kind}`}>
-          <img key={src} src={src} alt={item.alt || s.title} loading="lazy" decoding="async" onError={(e) => e.currentTarget.remove()} />
-          <span>{ui(item.subject)}</span>
-        </div>
-      ))}
+    <article className={`card card--seq card--${item.kind}${item.img ? '' : ' card--noimg'}`} lang={langAttr}>
       <div className="card-body">
         <p className="kicker-row">
           <Kicker item={item} />
-          <span className="cat">{ui(item.subject)}</span>
           {tag}
           {sponsor}
         </p>
         <h3 lang={langAttr}>{clickable ? <a href={href}>{s.title}</a> : s.title}</h3>
         {s.dek ? <p className="dek" lang={langAttr}>{s.dek}</p> : null}
+        {!isNews && <AuthorLine item={item} />}
+        <CardShot item={item} />
         <p className="foot-row">
           <Meta item={item} />
           {views}
@@ -108,37 +151,27 @@ export function PlainCard({ item }: { item: Piece }) {
 export function Feature({ item }: { item: Piece }) {
   const { ui, txt, lang, fmtViews } = useEdition();
   const s = txt(item);
-  const views = item.kind === 'article'
+  const isNews = item.kind === 'news';
+  const views = !isNews
     ? <span className="views">{fmtViews(item.views)} {ui('reads')}</span>
     : null;
-  const tag = item.tags && item.tags.length ? <TagChip name={item.tags[0]} /> : null;
+  const tag = item.tags && item.tags.length && item.tags[0] !== 'breaking' ? <TagChip name={item.tags[0]} /> : null;
   const sponsor = item.sponsored ? <span className="chip chip--sponsored">{ui('Sponsored')}</span> : null;
   const href = pieceHref(item);
-  const src = imgSrc(item.img);
   const clickable = item.clickable !== false;
   const langAttr = lang === 'en' ? undefined : lang;
 
   return (
-    <article className="feature">
+    <article className="feature feature--seq">
       <p className="kicker-row">
         <Kicker item={item} />
-        <span className="cat">{ui(item.subject)}</span>
         {tag}
         {sponsor}
       </p>
       <h2 lang={langAttr}>{clickable ? <a href={href}>{s.title}</a> : s.title}</h2>
       {s.dek ? <p className="dek" lang={langAttr}>{s.dek}</p> : null}
-      {src && (clickable ? (
-        <a className="shot" href={href}>
-          <img key={src} src={src} alt={item.alt || s.title} loading="eager" fetchPriority="high" decoding="async" onError={(e) => e.currentTarget.remove()} />
-          <span lang={langAttr}>{ui(item.subject)}</span>
-        </a>
-      ) : (
-        <div className="shot">
-          <img key={src} src={src} alt={item.alt || s.title} loading="eager" fetchPriority="high" decoding="async" onError={(e) => e.currentTarget.remove()} />
-          <span lang={langAttr}>{ui(item.subject)}</span>
-        </div>
-      ))}
+      {!isNews && <AuthorLine item={item} />}
+      <CardShot item={item} eager />
       <p className="foot-row">
         <Meta item={item} />
         {views}

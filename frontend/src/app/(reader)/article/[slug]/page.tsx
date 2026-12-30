@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { PieceDetail, apiUrl, imgSrc } from '@/lib/config';
 import { ReadPage } from '@/components/reading';
-import { pieceJsonLd } from '@/lib/seo';
+import { absUrl, pieceJsonLd, shareDescription } from '@/lib/seo';
 
 /* The piece is served fresh on every request (the desk may change it any minute) and the
    share card needs the real title before anything streams, so this route blocks on purpose. */
@@ -22,25 +22,28 @@ async function fetchPiece(slug: string): Promise<PieceDetail | null> {
 export async function generateMetadata({ params }: PageProps<'/article/[slug]'>): Promise<Metadata> {
   const { slug } = await params;
   const piece = await fetchPiece(slug);
-  if (!piece) return { title: 'Not found. News247' };
-  const img = imgSrc(piece.img);
+  if (!piece) return { title: 'Not found. NNA Media Nepal' };
+  const img = absUrl(imgSrc(piece.img));
+  const desc = shareDescription(piece);
   return {
-    title: `${piece.title}. News247`,
-    description: piece.dek,
+    title: `${piece.title}. NNA Media Nepal`,
+    description: desc,
     alternates: { canonical: `/article/${piece.slug}` },
     openGraph: {
       type: 'article',
+      siteName: 'NNA Media Nepal',
       title: piece.title,
-      description: piece.dek,
+      description: desc,
       url: `/article/${piece.slug}`,
-      ...(img ? { images: [img] } : {}),
+      images: [{ url: img, alt: piece.alt || piece.title }],
       ...(piece.date_iso ? { publishedTime: piece.date_iso, modifiedTime: piece.date_iso } : {}),
       authors: piece.author ? [piece.author] : undefined,
     },
     twitter: {
-      card: img ? 'summary_large_image' : 'summary',
+      card: 'summary_large_image',
       title: piece.title,
-      description: piece.dek,
+      description: desc,
+      images: [img],
     },
   };
 }

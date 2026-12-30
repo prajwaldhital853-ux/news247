@@ -92,6 +92,17 @@ export function useBylines(): Record<string, string> {
   }, [cfg]);
 }
 
+/* The registered bylines keyed by name: a card or byline line pulls the writer's
+   photograph from here when the desk has uploaded one (2.2). */
+export function useColumnistMap(): Record<string, HomeConfig['columnists'][number]> {
+  const cfg = useHome();
+  return useMemo(() => {
+    const map: Record<string, HomeConfig['columnists'][number]> = {};
+    for (const c of cfg?.columnists || []) map[c.name.toLowerCase()] = c;
+    return map;
+  }, [cfg]);
+}
+
 /* The live bands share one poll for the whole page: one request every 15 seconds while
    the tab is visible, an immediate refresh when the reader comes back to the tab, and
    nothing at all while the tab sits in the background. */
@@ -193,7 +204,10 @@ export function MostReadBand() {
             <b>{i + 1}</b>
             <div>
               <a href={pieceHref(p)}>{txt(p).title}</a>
-              <p className="rank-m">{p.author} <span className="dot">.</span> {fmtViews(p.views)} {ui('reads')}</p>
+              <p className="rank-m">
+                {p.author}
+                {p.kind === 'article' && <> <span className="dot">.</span> {fmtViews(p.views)} {ui('reads')}</>}
+              </p>
             </div>
             {p.img && (
               <span className="band-shot" aria-hidden="true">

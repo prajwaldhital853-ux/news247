@@ -20,8 +20,10 @@ never waits on an inbox provider.
 
 import html
 import logging
+import re
 import threading
 import time
+from datetime import timedelta
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
@@ -29,13 +31,14 @@ from django.conf import settings
 from django.core import mail as django_mail
 from django.core.signing import BadSignature, Signer, TimestampSigner
 from django.db import IntegrityError, close_old_connections, connections, transaction
+from django.db.models import Count, Q
 from django.utils import timezone
 
 from apps.common.email import MailError
 from apps.common.outbox import pace, provider_configured
 from stories.models import Piece
 
-from .models import LetterDelivery, Subscriber
+from .models import LetterDelivery, LetterRecipient, Subscriber
 
 logger = logging.getLogger(__name__)
 
@@ -258,12 +261,75 @@ def _sendable(piece):
     )
 
 
-def _piece_message(piece, sub_pk, email):
+def summary_line(piece):
+    """The short preview line (6.6): the filed dek, or a short cut of the opening
+    paragraphs when the desk left the dek blank. Never the full article."""
+    dek = (piece.dek or '').strip()
+    if dek:
+        return dek
+    plain = ' '.join(re.sub(r'<[^>]+>', ' ', piece.body or '').split())
+    if len(plain) <= 220:
+        return plain
+    cut = plain[:220].rsplit(' ', 1)[0]
+    return (cut or plain[:220]) + '...'
+
+
+def _norm_subject(value):
+    s = (value or '').strip().lower()
+    return 'international' if s == 'international affairs' else s
+
+
+def matches_subjects(piece, picked):
+    """Exact tick match on the piece's own subject (6.3): a news sub-section never
+    widens it into another subject. A kind-qualified tick like 'Opinion economics'
+    matches only that line as well as that subject."""
+    target = _norm_subject(piece.subject)
+    if not target:
+        return False
+    for raw in picked or []:
+        tick = str(raw or '').strip().lower()
+        kind_ok = True
+        for prefix, k in (('opinion', Piece.KIND_ARTICLE), ('news', Piece.KIND_NEWS)):
+            if tick.startswith(prefix + ':') or tick.startswith(prefix + ' '):
+                tick = tick[len(prefix):].lstrip(': ').strip()
+                kind_ok = piece.kind == k
+                break
+        if kind_ok and _norm_subject(tick) == target:
+            return True
+    return False
+
+
+def approved_translation(piece, lang):
+    """The saved, desk-approved translation in the reader's language (18.2). Only
+    what the desk already approved is used; nothing is generated at send time."""
+    if not lang or lang == 'en':
+        return None
+    from editions.models import PieceTranslation
+    from editions.service import source_hash_of
+    return PieceTranslation.objects.filter(
+        piece=piece, lang=lang,
+        status__in=('approved', 'published'), needs_review=False,
+        source_hash=source_hash_of(piece),
+    ).first()
+
+
+def _piece_message(piece, sub_pk, email, lang='en'):
     link = piece_url(piece)
     u_url = unsub_url_for(sub_pk, email)
     label = piece.subject or 'News247'
     stamp = timezone.localtime(piece.published_at or timezone.now(), LOCAL_TZ).strftime('%d %b %Y, %H:%M') + ' NPT'
-    subject_line = f'{label}: {piece.title}'[:180]
+    summary = summary_line(piece)
+    title = piece.title
+    translation = approved_translation(piece, lang)
+    lang_note = ''
+    if translation is not None:
+        title = translation.title or piece.title
+        summary = (translation.dek or '').strip() or summary
+        lang_note = (
+            'This letter reaches you in the language you picked on News247. '
+            'It uses the desk-approved translation of the piece; the English original governs. '
+        )
+    subject_line = f'{label}: {title}'[:180]
     text_lines = [
         'NEWS247 LETTER',
         '',
@@ -273,13 +339,17 @@ def _piece_message(piece, sub_pk, email):
     text_lines += [
         f'{label} - {stamp}',
         '',
-        piece.title or '',
+        title or '',
         '',
-        piece.dek or '',
+        summary,
         '',
         f'Read the full piece: {link}',
         '',
         f'You get this because you confirmed a News247 subscription and ticked {label}.',
+    ]
+    if lang_note:
+        text_lines.append(lang_note)
+    text_lines += [
         f'Unsubscribe in one click: {u_url}',
     ]
     pic = image_url(piece)
@@ -299,10 +369,10 @@ def _piece_message(piece, sub_pk, email):
 <span style="color:{MUTED};font-size:12px;"> &nbsp; {_esc(stamp)}</span>
 </td></tr>
 <tr><td style="padding:8px 22px 10px 22px;">
-<h1 style="margin:0;font-family:Georgia,'Times New Roman',serif;font-size:26px;line-height:1.25;color:{INK};font-weight:normal;">{_esc(piece.title)}</h1>
+<h1 style="margin:0;font-family:Georgia,'Times New Roman',serif;font-size:26px;line-height:1.25;color:{INK};font-weight:normal;">{_esc(title)}</h1>
 </td></tr>
 <tr><td style="padding:0 22px 18px 22px;">
-<p style="margin:0;font-size:15px;line-height:1.65;color:{BODY};">{_esc(piece.dek)}</p>
+<p style="margin:0;font-size:15px;line-height:1.65;color:{BODY};">{_esc(summary)}</p>
 </td></tr>
 {img_html}
 <tr><td style="padding:0 22px 26px 22px;">
@@ -310,7 +380,7 @@ def _piece_message(piece, sub_pk, email):
 <p style="margin:14px 0 0 0;font-size:12px;color:{MUTED};word-break:break-all;">{_esc(link)}</p>
 </td></tr>
 <tr><td style="padding:14px 22px;border-top:1px solid {LINE};font-size:12px;line-height:1.6;color:{MUTED};">
-You are receiving this because you confirmed a News247 letter and ticked {_esc(label)}. Published on <a href="{_esc(site_base())}" style="color:{MUTED};">News247</a>.<br>
+You are receiving this because you confirmed a News247 letter and ticked {_esc(label)}. {_esc(lang_note)}Published on <a href="{_esc(site_base())}" style="color:{MUTED};">News247</a>.<br>
 <a href="{_esc(u_url)}" style="color:{INK};text-decoration:underline;">Unsubscribe with one click</a>
 </td></tr>"""
     msg = django_mail.EmailMultiAlternatives(
@@ -324,49 +394,110 @@ You are receiving this because you confirmed a News247 letter and ticked {_esc(l
     return msg
 
 
+def send_queued_for(delivery_id):
+    """Send the still-unsent recipients of one claimed piece letter (6.10). Every
+    row is marked before the next is tried, and `in_letter` is read fresh so a
+    switch turned off mid-batch stops the letters still waiting (6.5)."""
+    delivery = LetterDelivery.objects.select_related('piece').filter(pk=delivery_id).first()
+    if not delivery or not delivery.piece_id:
+        return
+    piece = delivery.piece
+    pending = list(LetterRecipient.objects.filter(delivery_id=delivery_id, status='queued'))
+    paced = provider_configured()
+    conn = django_mail.get_connection(fail_silently=False)
+    try:
+        for row in pending:
+            still_on = Piece.objects.filter(
+                pk=delivery.piece_id, published=True, in_letter=True, deleted_at__isnull=True,
+            ).exists()
+            if not still_on:
+                break
+            msg = _piece_message(piece, row.subscriber_id, row.email, row.lang or 'en')
+            if _send_with_retry(conn, msg, paced):
+                row.status = 'sent'
+                row.sent_at = timezone.now()
+                row.error = ''
+                row.save(update_fields=['status', 'sent_at', 'error'])
+            else:
+                row.status = 'failed'
+                row.error = 'Provider refused or unreachable after retries.'
+                row.save(update_fields=['status', 'error'])
+            close_old_connections()
+    finally:
+        try:
+            conn.close()
+        finally:
+            counts = LetterRecipient.objects.filter(delivery_id=delivery_id).aggregate(
+                done=Count('pk', filter=Q(status='sent')),
+                bad=Count('pk', filter=Q(status='failed')),
+            )
+            LetterDelivery.objects.filter(pk=delivery_id).update(sent=counts['done'], failed=counts['bad'])
+
+
 def _deliver_one(pk):
+    delivery = None
+    fresh = False
     try:
         with transaction.atomic():
             piece = Piece.objects.select_for_update().filter(pk=pk).first()
             if not _sendable(piece):
                 return
-            delivery = LetterDelivery.objects.create(
+            delivery, fresh = LetterDelivery.objects.get_or_create(
                 piece_id=piece.pk,
-                title=(piece.title or '')[:250],
-                subject=(piece.subject or '')[:40],
+                defaults={
+                    'title': (piece.title or '')[:250],
+                    'subject': (piece.subject or '')[:40],
+                },
             )
     except IntegrityError:
-        # Another trigger already claimed this piece's one letter.
+        delivery = LetterDelivery.objects.filter(piece_id=pk).first()
+        fresh = False
+
+    if fresh:
+        recipients = []
+        stream = Subscriber.objects.filter(confirmed=True).values_list(
+            'id', 'email', 'subjects', 'lang',
+        ).iterator(chunk_size=1000)
+        for sub_pk, email, picked, lang in stream:
+            if not matches_subjects(piece, picked):
+                continue
+            row = LetterRecipient(
+                delivery_id=delivery.pk, piece_id=piece.pk, subscriber_id=sub_pk, email=email,
+                lang=lang or 'en',
+            )
+            if lang and lang != 'en' and approved_translation(piece, lang) is None:
+                row.status = 'held'
+                row.error = f'No approved {lang} translation of this piece yet.'
+            recipients.append(row)
+        LetterRecipient.objects.bulk_create(recipients, ignore_conflicts=True, batch_size=500)
+        LetterDelivery.objects.filter(pk=delivery.pk).update(
+            matched=LetterRecipient.objects.filter(delivery_id=delivery.pk).count(),
+        )
+
+    if delivery is not None and delivery.recipients.filter(status='queued').exists():
+        send_queued_for(delivery.pk)
+
+
+def resume_letters():
+    """Pick up letters whose batch was cut short (a host restart) by sending only
+    the recipients still marked queued (6.1, 6.10)."""
+    recent = timezone.now() - timedelta(days=7)
+    pending_ids = list(
+        LetterDelivery.objects.filter(
+            recipients__status='queued', created_at__gte=recent, piece__in_letter=True,
+            piece__published=True, piece__deleted_at__isnull=True,
+        ).values_list('pk', flat=True).distinct()[:3]
+    )
+    for did in pending_ids:
+        send_queued_for(did)
+
+
+def schedule_letter_resume():
+    if not provider_configured():
+        resume_letters()
         return
-
-    marks = {m for m in (piece.subject, piece.section) if m}
-    recipients = []
-    if marks:
-        stream = Subscriber.objects.filter(confirmed=True).values_list('id', 'email', 'subjects').iterator(chunk_size=1000)
-        for sub_pk, email, picked in stream:
-            if marks.intersection(picked or []):
-                recipients.append((sub_pk, email))
-
-    LetterDelivery.objects.filter(pk=delivery.pk).update(matched=len(recipients))
-    sent = 0
-    failed = 0
-    paced = provider_configured()
-    conn = django_mail.get_connection(fail_silently=False)
-    try:
-        for sub_pk, email in recipients:
-            msg = _piece_message(piece, sub_pk, email)
-            if _send_with_retry(conn, msg, paced):
-                sent += 1
-            else:
-                failed += 1
-            if (sent + failed) % 20 == 0:
-                LetterDelivery.objects.filter(pk=delivery.pk).update(sent=sent, failed=failed)
-                close_old_connections()
-    finally:
-        try:
-            conn.close()
-        finally:
-            LetterDelivery.objects.filter(pk=delivery.pk).update(sent=sent, failed=failed)
+    thread = threading.Thread(target=_run_work, args=(resume_letters, (), 'letter-resume'), daemon=True)
+    thread.start()
 
 
 def _run_work(fn, args, name):
@@ -397,10 +528,13 @@ def trigger_letters(piece_ids):
         return
 
     def launch():
-        if not provider_configured():
+        def run_all():
             _batch(ids)
+            resume_letters()
+        if not provider_configured():
+            run_all()
             return
-        thread = threading.Thread(target=_run_work, args=(_batch, (ids,), 'letter-batch'), daemon=True)
+        thread = threading.Thread(target=_run_work, args=(run_all, (), 'letter-batch'), daemon=True)
         thread.start()
 
     transaction.on_commit(launch)

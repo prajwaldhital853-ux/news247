@@ -28,6 +28,7 @@ export const ROLE_LABEL: Record<string, string> = {
 };
 
 const ROLES = Object.keys(ROLE_LABEL) as Role[];
+const GRANT_ROLES: Role[] = ['owner', 'opinion', 'news', 'reporter', 'contributor'];
 
 /* One door, one key: the roster screen is the Seats row of the desk's own
    catalogue, and the server insists on it for every write below. */
@@ -225,6 +226,10 @@ export function AccessPane({ seated }: { seated: boolean }) {
         </div>
       ) : (
         <div className="block daccess">
+          <p className="hint">
+            News Editor seats active: {seats.filter((r) => r.role === 'news' && r.is_enabled).length} (3 to 5 recommended to start; create as many as needed).
+            Reporters and contributors file drafts only. New grants use only the five current roles.
+          </p>
           <table className="table table--stack" id="rosterTable">
             <thead>
               <tr>
@@ -441,10 +446,19 @@ function GrantForm({
             className="select" id="grantRole" value={role}
             onChange={(event) => setRole(event.target.value)}
           >
-            {(isOwner ? ROLES : [role]).map((value) => (
-              <option key={value} value={value}>{ROLE_LABEL[value]}</option>
+            {(isOwner ? GRANT_ROLES : [role]).map((value) => (
+              <option key={value} value={value}>{ROLE_LABEL[value] || value}</option>
             ))}
           </select>
+          <p className="hint">
+            {role === 'reporter' || role === 'contributor'
+              ? 'Reporters and contributors file drafts only. They cannot publish, feature or schedule.'
+              : role === 'news'
+                ? 'News Editor publishes and schedules news items, tags and sub-sections. Create 3 to 5 to start, or as many as needed.'
+                : role === 'opinion'
+                  ? 'Opinion Editor publishes opinion articles, manages labels, alerts and Opinion top placement, but cannot publish news.'
+                  : 'Owner / Super Admin holds full control over both content lines, seats, ads, alerts and settings.'}
+          </p>
         </div>
       </div>
       {mode === 'new' && (
@@ -681,7 +695,7 @@ function SeatDesk({
                 id="seatRole"
                 value={seat.role}
                 disabled={busy || seat.role === 'owner'}
-                options={ROLES}
+                options={(GRANT_ROLES as string[]).indexOf(seat.role) !== -1 ? GRANT_ROLES : [seat.role as Role, ...GRANT_ROLES]}
                 title={`Change @${seat.username} to a ${ROLE_LABEL[seat.role]} seat?`}
                 body="The screens they reach move with the role. Nothing else about the account changes, and the next sign-in still needs their authenticator."
                 onPick={(next) => mutate(`admin/staff/${seat.username}/`, { role: next },

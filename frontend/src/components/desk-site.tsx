@@ -5,6 +5,7 @@ import { useEdition } from './Edition';
 import { Offline } from './desk-admin';
 import { ConfirmButton } from './desk-ask';
 import { api } from '@/lib/api';
+import { deskUpload, imgSrc } from '@/lib/config';
 import { useSession } from '@/lib/session';
 
 /* ------------------------------------------------------------------ shapes */
@@ -425,9 +426,11 @@ export function HomepagePane({ seated }: { seated: boolean }) {
 export function TaxonomyPane({ seated, owner }: { seated: boolean; owner: boolean }) {
   const [door, setDoor] = useState<'topics' | 'bylines' | 'menu'>('topics');
   if (!seated) return <Offline />;
-  const doors: [typeof door, string][] = owner
-    ? [['topics', 'Topics'], ['bylines', 'Bylines'], ['menu', 'Menu']]
-    : [['topics', 'Topics'], ['bylines', 'Bylines']];
+  const doors: [typeof door, string, boolean?][] = [
+    ['topics', 'Topics'],
+    ['bylines', 'Bylines'],
+    ['menu', 'Menu', !owner],
+  ];
   return (
     <>
       <h2>Topics and bylines</h2>
@@ -436,8 +439,16 @@ export function TaxonomyPane({ seated, owner }: { seated: boolean; owner: boolea
         All three are what the site reads, so a change here is on the page rather than in a deploy.
       </p>
       <div className="audit-chips" role="group" aria-label="Which list to work on">
-        {doors.map(([id, label]) => (
-          <button key={id} type="button" className={`tag${door === id ? ' is-on' : ''}`} title={`Opens the ${label} list below so you can work on it.`} aria-pressed={door === id} onClick={() => setDoor(id)}>
+        {doors.map(([id, label, off]) => (
+          <button
+            key={id}
+            type="button"
+            disabled={!!off}
+            className={`tag${door === id ? ' is-on' : ''}`}
+            title={off ? 'Only an Owner or Super Admin edits the reader menu. Your role sees the door greyed out.' : `Opens the ${label} list below so you can work on it.`}
+            aria-pressed={door === id}
+            onClick={() => setDoor(id)}
+          >
             {label}
           </button>
         ))}
@@ -623,6 +634,7 @@ function BylineDesk() {
   const [rows, setRows] = useState<Columnist[]>([]);
   const [roles, setRoles] = useState<{ id: string; label: string }[]>([]);
   const [open, setOpen] = useState<Columnist | null>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
   const [fresh, setFresh] = useState('');
   const [bad, setBad] = useState<string | null>(null);
 
@@ -771,8 +783,34 @@ function BylineDesk() {
             </label>
             <label className="home-num">
               <span>Photo</span>
+              {open.photo && imgSrc(open.photo) && (
+                <span className="author-disc author-line--page" style={{ display: 'inline-flex', marginBottom: 6 }}>
+                  <img src={imgSrc(open.photo) || ''} alt={open.name} onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+                </span>
+              )}
               <input className="input" value={open.photo} maxLength={200} placeholder="/img/name.jpg" onChange={(e) => up({ photo: e.target.value })} />
-              <em>A path the site already serves, or a full address.</em>
+              <input
+                type="file"
+                accept="image/*"
+                disabled={photoBusy}
+                aria-label="Upload an author photo"
+                onChange={async (e) => {
+                  const file = e.target.files && e.target.files[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  setPhotoBusy(true);
+                  try {
+                    const filed = await deskUpload(file);
+                    up({ photo: filed.url });
+                    toast('Photo uploaded. Save the profile to put it on the site.');
+                  } catch (err) {
+                    toast(err instanceof Error ? err.message : 'The photo could not be uploaded.');
+                  } finally {
+                    setPhotoBusy(false);
+                  }
+                }}
+              />
+              <em>{photoBusy ? 'Uploading the photo...' : 'Upload a photo or paste an address. It prints above the name on opinion cards and the reading page. Save the profile after choosing it.'}</em>
             </label>
             <label className="home-num">
               <span>Photo credit</span>

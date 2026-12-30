@@ -6,16 +6,18 @@ import { Masthead } from "@/components/Masthead";
 import { Footer } from "@/components/Footer";
 
 export const metadata: Metadata = {
-  title: "News247. Opinion first, news beside it.",
+  title: "NNA Media Nepal. Opinion and News.",
   description:
-    "News247 is an independent opinion publication with a daily news desk. Columns and news in six languages, one photograph each.",
+    "NNA Media Nepal is an independent opinion publication with a daily news desk on www.news-24.today. Opinions and News in seven languages, one photograph each.",
   metadataBase: new URL("https://www.news-24.today"),
+  manifest: "/manifest.webmanifest",
+  appleWebApp: { capable: true, title: "News247", statusBarStyle: "default" },
   alternates: { canonical: "/" },
   openGraph: {
-    siteName: "News247",
+    siteName: "NNA Media Nepal",
     type: "website",
     url: "https://www.news-24.today/",
-    title: "News247. Opinion first, news beside it.",
+    title: "NNA Media Nepal. Opinion and News.",
   },
   verification: process.env.GOOGLE_SITE_VERIFICATION
     ? { google: process.env.GOOGLE_SITE_VERIFICATION }
@@ -35,8 +37,9 @@ const prePaint = `(function () {
   try {
     var t = localStorage.getItem('news247.theme');
     document.documentElement.setAttribute('data-theme', t === 'dark' ? 'dark' : 'light');
-    var l = localStorage.getItem('news247.lang');
-    if (l === 'ne' || l === 'hi' || l === 'zh' || l === 'es' || l === 'fr') {
+    var onDesk = window.location.pathname.indexOf('/admin') === 0;
+    var l = onDesk ? 'en' : localStorage.getItem('news247.lang');
+    if (l === 'en' || l === 'ne' || l === 'hi' || l === 'zh' || l === 'es' || l === 'ru' || l === 'fr') {
       document.documentElement.lang = l;
       document.documentElement.classList.add('lang-' + l);
       document.documentElement.dir = 'ltr';
@@ -48,6 +51,14 @@ export default function ReaderLayout({ children }: { children: React.ReactNode }
   const gaId = process.env.NEXT_PUBLIC_GA_ID;
   return (
     <html lang="en" suppressHydrationWarning>
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link
+          rel="stylesheet"
+          href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;600;700&family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif:wght@400;600;700&display=swap"
+        />
+      </head>
       <body>
         <script dangerouslySetInnerHTML={{ __html: prePaint }} />
         {gaId && (

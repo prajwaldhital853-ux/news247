@@ -178,7 +178,7 @@ export default function SearchClient({ initialQuery = '' }: { initialQuery?: str
         <aside className="aside">
           <div className="panel">
             <h4 data-ne="खाताबिना पढाइ">Reading without an account</h4>
-            <p data-ne="News247 को सबै कुरा पढ्न निःशुल्क छ। लेख सूची चाहिन्छ भन्नुभएमात्र इमेल सोधिन्छ।">Everything on News247 is free to read. An email address is asked for only if you want the article letter.</p>
+            <p data-ne="NNA Media Nepal को सबै कुरा पढ्न निःशुल्क छ। लेख सूची चाहिन्छ भन्नुभएमात्र इमेल सोधिन्छ।">Everything on NNA Media Nepal is free to read. An email address is asked for only if you want the article letter.</p>
             <p style={{ marginTop: '10px' }}>
               <a className="btn btn--ghost btn--sm" href="/saved" data-ne="तपाईँको सुरक्षित सूची">Your saved list</a>
             </p>

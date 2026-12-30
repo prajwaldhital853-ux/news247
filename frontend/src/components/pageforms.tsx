@@ -12,7 +12,7 @@ function useSender(ack: string) {
   const { toast } = useEdition();
   const [busy, setBusy] = useState(false);
 
-  const send = async (e: React.FormEvent<HTMLFormElement>, subject: string, body: string) => {
+  const send = async (e: React.FormEvent<HTMLFormElement>, subject: string, body: string, extra?: Record<string, unknown>) => {
     e.preventDefault();
     if (busy) return;
     const f = e.currentTarget;
@@ -26,6 +26,7 @@ function useSender(ack: string) {
           email: String(new FormData(f).get('email') || ''),
           subject,
           message: body,
+          ...(extra || {}),
         }),
       });
       if (res.ok) {
@@ -55,7 +56,7 @@ function SendBtn({ busy, children }: { busy: boolean; children: React.ReactNode 
 }
 
 const PITCH_ACK =
-  'Pitch received. The opinion desk reads every one and answers within five working days.';
+  'Pitch received. The desk answers every pitch within five working days, and nothing publishes before you sign off the final text.';
 
 export function PitchForm() {
   const { busy, send } = useSender(PITCH_ACK);
@@ -82,7 +83,13 @@ export function PitchForm() {
           '',
           'Writer sign-off: this is my own work and I have told the desk where it has appeared before.',
         ];
-        return send(e, `A writer's pitch: ${d.get('subject')}`, lines.join('\n'));
+        return send(e, `A writer's pitch: ${d.get('subject')}`, lines.join('\n'), {
+          kind: 'pitch',
+          argument: String(d.get('pitch') || ''),
+          evidence: String(d.get('evidence') || ''),
+          bio: String(d.get('bio') || ''),
+          original_signoff: d.get('original_signoff') === 'on',
+        });
       }}
     >
       <div className="grid-2">
@@ -131,10 +138,10 @@ export function PitchForm() {
       </div>
       <div className="field">
         <label className="label" htmlFor="wSign">
-          <input id="wSign" type="checkbox" required /> This is my own work, and I have told the desk where it has appeared before.
+          <input id="wSign" name="original_signoff" type="checkbox" required /> This is my own work, and I have told the desk where it has appeared before.
         </label>
       </div>
-      <p className="hint">The opinion desk answers every pitch within five working days.</p>
+      <p className="hint">The desk answers every pitch within five working days. Nothing publishes before you sign off the final text.</p>
       <div className="actions">
         <SendBtn busy={busy}>Send the pitch</SendBtn>
       </div>

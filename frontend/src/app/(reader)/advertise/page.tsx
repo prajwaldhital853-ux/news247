@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { BookingForm } from '@/components/pageforms';
 
 export const metadata: Metadata = {
-  title: 'Advertise with us. News247',
+  title: 'Advertise with us. NNA Media Nepal',
   description:
     'Three advertising slots per page, each switchable from the desk, and sponsored articles that are marked as such.',
 };
@@ -45,6 +45,12 @@ export default function AdvertisePage() {
 
           <h2>What we will not run</h2>
           <p>Currency schemes, miracle health claims, anything aimed at children, and political advertising presented as news. An advertiser cannot see an article before it is published and cannot have one removed after.</p>
+
+          <h2>Rates</h2>
+          <p>Every campaign is priced on the slot, the run length and the season, so there is no fixed table printed here. Write to the desk with the slot you want and how long you want it, and you get the current rate card by return. A sponsored article is priced separately and is always labelled as paid content.</p>
+
+          <h2>Reach the desk directly</h2>
+          <p>Rate questions and bookings reach a person directly at <a href="mailto:desk@news-24.today">desk@news-24.today</a>, or through the booking form below, which lands in the same desk inbox. Nothing on this page goes to a middleman or an agency.</p>
 
           <h2>Booking</h2>
           <BookingForm />

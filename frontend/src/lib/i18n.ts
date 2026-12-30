@@ -1,8 +1,11 @@
 import data from '@/i18n/i18n.json';
 
-export type Lang = 'en' | 'ne' | 'hi' | 'zh' | 'es' | 'fr';
+export type Lang = 'en' | 'ne' | 'hi' | 'zh' | 'es' | 'ru' | 'fr';
 
-export const LANG_CODES: Lang[] = ['en', 'ne', 'hi', 'zh', 'es', 'fr'];
+export const LANG_CODES: Lang[] = ['en', 'ne', 'hi', 'zh', 'es', 'ru', 'fr'];
+
+/* Right-to-left scripts are built into the direction switch even before Arabic ships (5.4). */
+export const RTL_LANGS = new Set<string>(['ar', 'fa', 'he', 'ur']);
 
 const NUM = data.i18n.numerals as {
   DIGITS: Partial<Record<Lang, string[]>>;
@@ -17,6 +20,7 @@ const TABLES: Record<string, Record<string, string> | undefined> = {
   hi: MAPS.hi,
   zh: MAPS.zh,
   es: MAPS.es,
+  ru: MAPS.ru,
   fr: MAPS.fr,
 };
 export { TABLES };
@@ -29,8 +33,9 @@ export const LABELS = data.taxonomies.LABELS as string[];
 /* The river's doors. The pair is [tag, label, nepali]: the Nepali half is the desk's
    own label and the dictionary carries every other edition. */
 export const HOME_TAGS: [string, string, string?][] = [
+  ['opinion', 'Opinion', 'विचार'],
   ['news', 'News', 'समाचार'],
-  ['article', 'Opinion', 'विचार'],
+  ['editorial', 'Editorial', 'सम्पादकीय'],
 ];
 export const THOUSAND = (data.i18n.numerals as { THOUSAND: Record<string, string> }).THOUSAND;
 
@@ -44,6 +49,25 @@ export function tr(lang: Lang, s: string): string {
 
 export function ui(lang: Lang, s: string): string {
   return lang === 'en' ? s : tr(lang, s);
+}
+
+/* The line above a headline (2.2): an Opinion label chosen by the Opinion Editor
+   (or Opinion: subject by default), and a News label chosen by the News Editor. */
+export function pieceLabelText(
+  lang: Lang,
+  item: { kind: string; label: string; subject: string; kicker?: string; tags?: string[] },
+): string {
+  if (item.kind === 'news') {
+    if (item.kicker) return tr(lang, item.kicker);
+    if ((item.tags || []).indexOf('breaking') !== -1) return tr(lang, 'Breaking');
+    return tr(lang, 'News');
+  }
+  if (item.label === 'Featured by the Desk') return tr(lang, 'Featured by the Desk');
+  if (item.label === 'Editorial') return tr(lang, 'Editorial');
+  if (item.label === 'Commentary') return tr(lang, 'Commentary');
+  if (item.label === 'Guest contribution') return tr(lang, 'Guest Contribution');
+  const sub = item.subject === 'International' ? 'International relations' : item.subject;
+  return `${tr(lang, 'Opinion')}: ${tr(lang, sub)}`;
 }
 
 /* The English the author filed, or the Nepali the desk wrote beside it. */
