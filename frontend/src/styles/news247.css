@@ -897,6 +897,28 @@ button[disabled] { cursor: progress; opacity: .72; }
 .pager .pager-info { flex-basis: 100%; text-align: center; font-size: 12px; color: var(--muted); margin-top: 4px; }
 .desk-shell .pager { margin: 14px 0 4px; }
 .btn.is-busy { cursor: progress; }
+button.is-auto-busy { cursor: progress; }
+button.is-auto-busy .spin[data-autospin="1"] { margin-left: 7px; margin-right: 0; }
+
+/* Desk skeleton blocks: rows and stat tiles shaped like the pane they stand in for,
+   reusing the one slide shimmer. Bars never paint a scrollbar or move the shell. */
+.desk-skel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 10px 0 4px; min-width: 0; }
+.desk-skel-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 12px; }
+.desk-skel-stat {
+  display: grid; gap: 10px; padding: 16px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--paper);
+}
+.desk-skel-rows { display: grid; gap: 10px; }
+.desk-skel-row {
+  display: grid; gap: 9px; padding: 14px 16px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--paper);
+}
+.desk-skel-bar {
+  display: block; height: 13px; border-radius: 4px; max-width: 100%;
+  background: linear-gradient(90deg, var(--line) 0 30%, var(--surface) 30% 60%, var(--line) 60% 100%);
+  background-size: 220% 100%; animation: slide 1.1s linear infinite;
+}
+.desk-skel-tr .desk-skel-bar { display: block; }
 
 /* River pagination/filter rebuild: row skeletons shaped like the river's own cards,
    sharing the .skeleton shimmer. Pure CSS on stable nodes, so scrolling never stutters. */

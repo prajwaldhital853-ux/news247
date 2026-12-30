@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { deskApi } from '@/lib/config';
 import { useEdition } from './Edition';
+import { DeskSkeleton } from './desk-ask';
 
 /* The owner's dashboard (round G). Every chart reads the /api/desk/analytics/ report,
    which is computed off the live tables at request time. Nothing here is sampled,
@@ -557,7 +558,12 @@ export function DashboardPane({
     );
   }
   if (!data) {
-    return <p className="hint">Reading the tables…</p>;
+    return (
+      <div role="status">
+        <DeskSkeleton stats={8} rows={5} label="Reading the tables" />
+        <p className="hint">Reading the tables…</p>
+      </div>
+    );
   }
 
   const t = data.totals;

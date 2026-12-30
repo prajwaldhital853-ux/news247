@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { deskApi, PairRow, PUBLISHING_ROLES } from '@/lib/config';
 import { useEdition } from './Edition';
-import { ConfirmButton } from './desk-ask';
+import { ConfirmButton, DeskSkeleton, SkeletonRows } from './desk-ask';
 import { Pager } from './Pager';
 
 /* Every pane the desk owns beyond the prototype's six. Each one reads and writes the
@@ -203,6 +203,15 @@ export function TodayPane({
 
   if (!seated) return <Offline />;
 
+  if (!lib) {
+    return (
+      <>
+        <h2>Where the site stands</h2>
+        <DeskSkeleton stats={6} rows={6} label="Loading the desk summary" />
+      </>
+    );
+  }
+
   /* The list rows carry no text, so opening one asks the desk for the whole piece. */
   const open = async (p: DeskPiece) => {
     const full = await get<DeskPiece>(`/api/desk/pieces/${p.id}/`);
@@ -344,6 +353,8 @@ export function LibraryPane({
   onPoolChange,
   refreshKey = 0,
   onHistory,
+  openState,
+  openStateTick = 0,
 }: {
   seated: boolean;
   role: string;
@@ -352,9 +363,18 @@ export function LibraryPane({
   onPoolChange: (v: string) => void;
   refreshKey?: number;
   onHistory?: (p: DeskPiece) => void;
+  openState?: string;
+  openStateTick?: number;
 }) {
   const { toast } = useEdition();
   const [state, setState] = useState('all');
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!openState) return;
+    setState(openState);
+    setPage(1);
+  }, [openState, openStateTick]);
   const [sort, setSort] = useState('new');
   const [qInput, setQInput] = useState('');
   const [q, setQ] = useState('');
@@ -381,6 +401,7 @@ export function LibraryPane({
   useEffect(() => {
     if (!seated) return;
     let alive = true;
+    setLoading(true);
     const params = new URLSearchParams({
       state,
       sort,
@@ -397,6 +418,7 @@ export function LibraryPane({
     ).then((d) => {
       if (!alive) return;
       setData(d);
+      setLoading(false);
       if (d && page > 1 && d.items.length === 0 && (d.total || 0) > 0) setPage(1);
     });
     return () => {
@@ -537,7 +559,7 @@ export function LibraryPane({
               }}
             >
               {label}
-              <em>{data?.counts?.[k] ?? 0}</em>
+              {data && <em>{data.counts?.[k] ?? 0}</em>}
             </button>
           ))}
         </div>
@@ -667,7 +689,8 @@ export function LibraryPane({
           </tr>
         </thead>
         <tbody>
-          {rows.map((p) => (
+          {loading && <SkeletonRows cols={7} rows={7} />}
+          {!loading && rows.map((p) => (
             <tr key={p.id}>
               <td>
                 <input
@@ -776,7 +799,7 @@ export function LibraryPane({
               </td>
             </tr>
           ))}
-          {rows.length === 0 && (
+          {!loading && rows.length === 0 && (
             <tr>
               <td colSpan={7}>
                 <p className="hint">Nothing on the floor matches that.</p>
@@ -805,6 +828,7 @@ export function SectionsPane({ seated, role = 'owner' }: { seated: boolean; role
     return false;
   };
   const [rows, setRows] = useState<Door[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [draft, setDraft] = useState({ key: '', label: '', label_ne: '', group: defaultGroup });
   const isOwner = role === 'owner';
   const canSub = ['owner', 'editor', 'news', 'opinion'].indexOf(role) !== -1;
@@ -817,6 +841,7 @@ export function SectionsPane({ seated, role = 'owner' }: { seated: boolean; role
   const load = async () => {
     const d = await get<{ sections: Door[] }>('/api/desk/sections/');
     if (d) setRows(d.sections);
+    setLoaded(true);
   };
 
   useEffect(() => {
@@ -885,7 +910,8 @@ export function SectionsPane({ seated, role = 'owner' }: { seated: boolean; role
           </tr>
         </thead>
         <tbody>
-          {visible.map((r) => {
+          {!loaded && <SkeletonRows cols={5} rows={7} />}
+          {loaded && visible.map((r) => {
             const editable = mayTend(r.group);
             const room = roomName(r.group);
             const kindLabel = r.group === 'mode'
@@ -980,7 +1006,7 @@ export function SectionsPane({ seated, role = 'owner' }: { seated: boolean; role
               </tr>
             );
           })}
-          {visible.length === 0 && (
+          {loaded && visible.length === 0 && (
             <tr>
               <td colSpan={5}>
                 <p className="hint">No sub-sections are open yet in this list. Add one below.</p>
@@ -1135,6 +1161,9 @@ export function ReadersPane({ seated }: { seated: boolean }) {
       <h2>Letter readers</h2>
       <p className="sub">An address and its ticks, nothing else. A reader leaves from the link at the foot of any letter.</p>
 
+      {!data && <DeskSkeleton stats={2} rows={7} label="Loading letter readers" />}
+
+      {data && (
       <div className="desk-stats">
         <div className="stat stat--plain">
           <b>{(data?.total || 0).toLocaleString()}</b>
@@ -1145,6 +1174,7 @@ export function ReadersPane({ seated }: { seated: boolean }) {
           <span>Confirmed</span>
         </div>
       </div>
+      )}
 
       {marks.length > 0 && (
         <div className="block">
@@ -1253,7 +1283,7 @@ export function ReadersPane({ seated }: { seated: boolean }) {
                 <td>{when(d.at)}</td>
               </tr>
             ))}
-            {(data?.deliveries || []).length === 0 && (
+            {data && (data.deliveries || []).length === 0 && (
               <tr>
                 <td colSpan={6}>
                   <p className="hint">No letter has been triggered by a publish yet.</p>
@@ -1279,7 +1309,8 @@ export function ReadersPane({ seated }: { seated: boolean }) {
           </tr>
         </thead>
         <tbody>
-          {(data?.recent || []).map((r) => (
+          {!data && <SkeletonRows cols={6} rows={5} />}
+          {data && (data.recent || []).map((r) => (
             <tr key={r.id}>
               <td>{r.email}</td>
               <td>{r.subjects.length ? r.subjects.join(', ') : 'None (receives nothing)'}</td>
@@ -1429,7 +1460,7 @@ export function InboxPane({ seated }: { seated: boolean }) {
         </button>
       </div>
 
-      {(data?.items || []).length === 0 && <p className="hint">Nothing has come in.</p>}
+      {!data ? <DeskSkeleton rows={6} label="Loading letters" /> : (data.items || []).length === 0 ? <p className="hint">Nothing has come in.</p> : null}
 
       <div className="mail">
         {(data?.items || []).map((m) => (

@@ -8,7 +8,7 @@ import { useEdition } from './Edition';
 import { AlertQueue, InboxPane, LibraryPane, ReadersPane, SectionsPane, TodayPane } from './desk-admin';
 import { DashboardPane } from './desk-analytics';
 import { AuditPane } from './desk-audit';
-import { ConfirmButton } from './desk-ask';
+import { ConfirmButton, DeskButtonBusy, SkeletonRows } from './desk-ask';
 import { HomepagePane, TaxonomyPane } from './desk-site';
 import { RichEditor } from './desk-editor';
 import { TranslationsPanel } from './desk-translations';
@@ -623,6 +623,7 @@ export function Desk() {
   /* Bumped whenever the desk writes a piece, so open lists (Library, Today) ask again
      without a page refresh. */
   const [libTick, setLibTick] = useState(0);
+  const [libOpenState, setLibOpenState] = useState<{ state: string; tick: number } | null>(null);
   /* The News|Opinion line under the crumb: it filters the desk and drives the composer's kind. */
   const [mode, setMode] = useState<'all' | 'news' | 'article'>('all');
   const [full, setFull] = useState(false);
@@ -753,13 +754,9 @@ export function Desk() {
     }
   }, [auth]);
 
-  /* Walking into a screen is the same answer as opening the bell about it: a seat
-     already reading the queue has read what was waiting there (5). */
-  useEffect(() => {
-    if (auth !== 'in' && auth !== 'demo') return;
-    if (!(bell.routes[tab] > 0)) return;
-    void markRead({ route: tab });
-  }, [auth, tab, bell.routes, markRead]);
+  /* A notice clears only when its row is opened or the seat presses Mark all read.
+     Auto-clearing on whatever tab happened to be open was emptying the bell before
+     an editor ever saw a new filing. */
 
   useEffect(() => {
     if (!bellOpen) return undefined;
@@ -782,6 +779,11 @@ export function Desk() {
   const openNotice = (item: BellItem) => {
     void markRead({ id: item.id });
     setBellOpen(false);
+    if (item.kind === 'review' && PERMS[role].indexOf('library') !== -1) {
+      setLibOpenState({ state: 'pending', tick: Date.now() });
+      goTab('library');
+      return;
+    }
     const route = item.route as TabName;
     if (PERMS[role].indexOf(route) !== -1) goTab(route);
   };
@@ -1042,6 +1044,21 @@ export function Desk() {
       document.removeEventListener('visibilitychange', tick);
     };
   }, [auth]);
+
+  /* Keep the bell fresh while the desk is open: a filing from another seat lands on
+     the badge without anyone having to click the bell first. */
+  useEffect(() => {
+    if (auth !== 'in') return undefined;
+    const pull = () => {
+      if (document.visibilityState === 'visible') void loadBell();
+    };
+    const id = setInterval(pull, 15000);
+    document.addEventListener('visibilitychange', pull);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', pull);
+    };
+  }, [auth, loadBell]);
 
   const [pulledRows, setPulledRows] = useState<{ id: number; title: string; slug: string; author?: string }[]>([]);
   useEffect(() => {
@@ -1495,6 +1512,7 @@ export function Desk() {
         setEditing(null);
         toast(editing == null ? line : `Saved. ${line.charAt(0).toLowerCase()}${line.slice(1)}`);
         setLibTick((n) => n + 1);
+        void loadBell();
         if (mode === 'later') {
           /* Land on Schedule already holding the row that was just filed, no reload. */
           await loadQueue(false, 1, draftPage);
@@ -1612,13 +1630,18 @@ export function Desk() {
           method: 'POST',
           body: JSON.stringify({}),
         });
-        if (!res.ok) throw new Error('submit');
-      } catch {
-        toast('The desk API refused that. The piece was not filed.');
+        if (!res.ok) {
+          const d: { detail?: string } = await res.json().catch(() => ({}));
+          throw new Error(d.detail || 'The desk API refused that. The piece was not filed.');
+        }
+      } catch (err) {
+        toast(err instanceof Error && err.message ? err.message : 'The desk API refused that. The piece was not filed.');
         return;
       }
     }
     setReviewing(true);
+    setLibTick((n) => n + 1);
+    void loadBell();
     toast('Filed for an editor. It stays off the floor until they say otherwise.');
   };
 
@@ -1638,6 +1661,7 @@ export function Desk() {
     }
     setReviewing(false);
     setLibTick((n) => n + 1);
+    void loadBell();
     if (publish) void loadQueue(false, queuePage, draftPage);
     toast(publish ? PUBLISH_TOAST : 'Approved. The piece is off review; publish when you are ready.');
     if (publish) goTab('library');
@@ -2021,6 +2045,7 @@ export function Desk() {
 
   return (
     <div className="desk-shell">
+      <DeskButtonBusy />
       <aside className="sdrawer">
         <div className="sdrawer-brand">
           <span className="sdrawer-glyph" aria-hidden="true">N</span>
@@ -3264,6 +3289,8 @@ export function Desk() {
                 void loadHistory(p.id, p.title, 1);
                 goTab('history');
               }}
+              openState={libOpenState?.state}
+              openStateTick={libOpenState?.tick || 0}
             />
               </>
             )}
@@ -3290,7 +3317,8 @@ export function Desk() {
                 </tr>
               </thead>
               <tbody>
-                {queueRows.map((row) => (
+                {queueSrc === 'idle' && auth === 'in' && <SkeletonRows cols={5} rows={5} />}
+                {(queueSrc !== 'idle' || auth !== 'in') && queueRows.map((row) => (
                   <tr key={row.id}>
                     <td data-label="Piece">
                       <a href={row.href}>{row.title}</a>
@@ -3403,7 +3431,8 @@ export function Desk() {
                   </tr>
                 </thead>
                 <tbody>
-                  {history.rows.map((row) => (
+                  {history.src === 'idle' && auth === 'in' && <SkeletonRows cols={5} rows={5} />}
+                  {(history.src !== 'idle' || auth !== 'in') && history.rows.map((row) => (
                     <tr key={row.id}>
                       <td data-label="Version">
                         {row.label} {row.live && <span className="chip chip--on">Live</span>}

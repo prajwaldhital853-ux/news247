@@ -1,6 +1,143 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { deskTraffic, waitForDeskQuiet } from '@/lib/config';
+
+export function DeskSkeleton({
+  rows = 5,
+  stats = 0,
+  label = 'Loading',
+}: {
+  rows?: number;
+  stats?: number;
+  label?: string;
+}) {
+  return (
+    <div className="desk-skel" role="status" aria-label={label}>
+      {stats > 0 && (
+        <div className="desk-skel-stats">
+          {Array.from({ length: stats }, (_, i) => (
+            <span className="desk-skel-stat" key={i}>
+              <i className="desk-skel-bar" style={{ width: '55%', height: 22 }} />
+              <i className="desk-skel-bar" style={{ width: '80%', height: 11 }} />
+            </span>
+          ))}
+        </div>
+      )}
+      {rows > 0 && (
+        <div className="desk-skel-rows">
+          {Array.from({ length: rows }, (_, i) => (
+            <div className="desk-skel-row" key={i}>
+              <i className="desk-skel-bar" style={{ width: `${[86, 70, 92, 62, 78][i % 5]}%` }} />
+              <i className="desk-skel-bar" style={{ width: `${[42, 55, 35, 60, 48][i % 5]}%`, height: 10 }} />
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function SkeletonRows({ cols, rows = 5 }: { cols: number; rows?: number }) {
+  return (
+    <>
+      {Array.from({ length: rows }, (_, i) => (
+        <tr key={`skel-${i}`} className="desk-skel-tr" aria-hidden="true">
+          <td colSpan={cols}>
+            <span className="desk-skel-bar" style={{ width: `${[76, 88, 64, 92, 70][i % 5]}%` }} />
+            <span className="desk-skel-bar" style={{ width: '38%', height: 9, marginTop: 7 }} />
+          </td>
+        </tr>
+      ))}
+    </>
+  );
+}
+
+/* Buttons on the desk whose handlers do not report their own busy state still show
+   a working mark when a click sets the desk's API moving and it takes a moment. Only
+   clicks that actually start tracked requests grow a spinner, and pure local buttons
+   never flash one. The button is never disabled, so nothing locks under a hand. */
+export function DeskButtonBusy() {
+  useEffect(() => {
+    const timers = new Set<number>();
+    const cleanups = new Set<() => void>();
+
+    const onClick = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      const btn = target?.closest?.('button') as HTMLButtonElement | null;
+      if (!btn || btn.disabled) return;
+      if (!btn.closest('.desk-shell, .sdrawer')) return;
+      if (btn.closest('.ask, .bell, .lib-chips, .strip-days, .strip-spans')) return;
+      if (btn.classList.contains('switch') || btn.classList.contains('icon-btn') || btn.classList.contains('strip-arrow')) return;
+      if (btn.querySelector('.spin') || btn.classList.contains('is-busy')) return;
+
+      const startedAt = Date.now();
+      let sawTraffic = deskTraffic() > 0;
+      let spinning = false;
+      let lastBusyAt = Date.now();
+      const spinNode = document.createElement('i');
+      spinNode.className = 'spin';
+      spinNode.setAttribute('data-autospin', '1');
+      spinNode.setAttribute('aria-hidden', 'true');
+
+      const stopSpin = () => {
+        if (!spinning) return;
+        spinning = false;
+        btn.classList.remove('is-auto-busy');
+        if (spinNode.parentNode === btn) btn.removeChild(spinNode);
+      };
+
+      const tick = () => {
+        if (deskTraffic() > 0) {
+          sawTraffic = true;
+          lastBusyAt = Date.now();
+        }
+        const elapsed = Date.now() - startedAt;
+        if (!spinning) {
+          if (sawTraffic && elapsed >= 180 && deskTraffic() > 0) {
+            spinning = true;
+            btn.classList.add('is-auto-busy');
+            if (!btn.querySelector('.spin')) btn.appendChild(spinNode);
+          } else if (elapsed > 450 && !sawTraffic) {
+            finish();
+            return;
+          }
+        }
+        if (spinning) {
+          const quietFor = Date.now() - lastBusyAt;
+          if (elapsed > 12000 || (deskTraffic() === 0 && quietFor >= 220 && elapsed >= 550)) {
+            finish();
+            return;
+          }
+        }
+        const id = window.setTimeout(() => {
+          timers.delete(id);
+          tick();
+        }, 60);
+        timers.add(id);
+      };
+
+      const finish = () => {
+        stopSpin();
+        cleanups.delete(finish);
+      };
+
+      cleanups.add(finish);
+      tick();
+    };
+
+    document.addEventListener('click', onClick);
+    return () => {
+      document.removeEventListener('click', onClick);
+      timers.forEach((id) => window.clearTimeout(id));
+      cleanups.forEach((fn) => fn());
+      document.querySelectorAll('button.is-auto-busy').forEach((b) => b.classList.remove('is-auto-busy'));
+      document.querySelectorAll('i[data-autospin="1"]').forEach((n) => n.remove());
+    };
+  }, []);
+
+  return null;
+}
 
 /* One asking sheet for every action on the desk (3).
 
@@ -64,6 +201,7 @@ export function ConfirmButton({
     setBusy(true);
     try {
       await onConfirm();
+      await waitForDeskQuiet();
     } finally {
       setBusy(false);
     }

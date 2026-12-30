@@ -742,6 +742,8 @@ def piece_submit(request, piece_id):
     if not may_edit(request.user, piece):
         return Response({'detail': 'Your role cannot file this piece.'}, status=403)
     piece.submitted_at = timezone.now()
+    if not piece.published:
+        piece.published_at = None
     piece.save()
     stamp(piece, request.user)
     audit(request.user, 'submit', piece.slug)
