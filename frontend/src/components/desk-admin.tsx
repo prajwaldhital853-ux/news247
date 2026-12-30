@@ -874,17 +874,13 @@ export function SectionsPane({ seated, role = 'owner' }: { seated: boolean; role
               : 'Create a sub-section by name here; it shows under News once a published news item uses it. Sports is always there. Doors your seat cannot change are greyed out rather than hidden.'}
       </p>
 
-      <table className="table">
+      <table className="table table--stack door-table">
         <thead>
           <tr>
             <th>Door</th>
-            <th>Nepali</th>
-            <th>Key</th>
-            <th>Kind</th>
             <th>Order</th>
-            <th>In the river</th>
-            <th>A letter subject</th>
-            <th>Ads / Alerts / Translate</th>
+            <th>Where it shows</th>
+            <th>Section options</th>
             <th className="ta-r">Desk</th>
           </tr>
         </thead>
@@ -892,15 +888,28 @@ export function SectionsPane({ seated, role = 'owner' }: { seated: boolean; role
           {visible.map((r) => {
             const editable = mayTend(r.group);
             const room = roomName(r.group);
+            const kindLabel = r.group === 'mode'
+              ? 'Standing door'
+              : r.group === 'beat'
+                ? 'Beat'
+                : r.group === 'sub'
+                  ? 'News sub-section'
+                  : r.group === 'osub'
+                    ? 'Opinion sub-section'
+                    : r.group;
             return (
               <tr key={r.id}>
-                <td>{r.label}</td>
-                <td>{r.label_ne || 'Not set'}</td>
-                <td>
-                  <code>{r.key}</code>
+                <td data-label="Door">
+                  <div className="door-name">
+                    <strong>{r.label}</strong>
+                    <span className="door-meta">
+                      <span>{r.label_ne || 'No Nepali label'}</span>
+                      <code>{r.key}</code>
+                      <span>{kindLabel}</span>
+                    </span>
+                  </div>
                 </td>
-                <td>{r.group}</td>
-                <td>
+                <td data-label="Order">
                   <input
                     className="input input--narrow"
                     type="number"
@@ -910,62 +919,70 @@ export function SectionsPane({ seated, role = 'owner' }: { seated: boolean; role
                     onChange={(e) => void patch(r, { order: Number(e.target.value) })}
                   />
                 </td>
-                <td>
-                  <input
-                    className="switch"
-                    type="checkbox"
-                    aria-label={`Show ${r.label} in the river`}
-                    title={`Switches ${r.label} on or off for readers.`}
-                    disabled={!editable}
-                    checked={r.on}
-                    onChange={(e) => void patch(r, { on: e.target.checked })}
-                  />
-                </td>
-                <td>
-                  <input
-                    className="switch"
-                    type="checkbox"
-                    aria-label={`Offer ${r.label} in the letter`}
-                    disabled={!isOwner || isSubGroup(r.group)}
-                    title={isSubGroup(r.group) ? 'A sub-section sits inside its section page; letter ticks stay the subject beats.' : 'Offer this beat in the letter.'}
-                    checked={r.in_letter && !isSubGroup(r.group)}
-                    onChange={(e) => void patch(r, { in_letter: e.target.checked })}
-                  />
-                </td>
-                <td>
-                  <div className="lib-acts">
-                    <label className="lib-switch" title={isOwner ? 'Allow ad slots on pieces in this section.' : 'Only an owner changes ad switches.'}>
-                      <input type="checkbox" className="switch" disabled={!isOwner} checked={r.ads_on !== false} onChange={(e) => void patch(r, { ads_on: e.target.checked })} />
-                      Ads
+                <td data-label="Where it shows">
+                  <div className="door-switches">
+                    <label className="door-switch" title={`Switches ${r.label} on or off for readers.`}>
+                      <input
+                        className="switch"
+                        type="checkbox"
+                        aria-label={`Show ${r.label} in the river`}
+                        disabled={!editable}
+                        checked={r.on}
+                        onChange={(e) => void patch(r, { on: e.target.checked })}
+                      />
+                      <span>In the river</span>
                     </label>
-                    <label className="lib-switch" title="Allow automatic push alerts for pieces in this section.">
-                      <input type="checkbox" className="switch" disabled={!editable} checked={r.alerts_on !== false} onChange={(e) => void patch(r, { alerts_on: e.target.checked })} />
-                      Alerts
-                    </label>
-                    <label className="lib-switch" title="Translate pieces published in this section automatically.">
-                      <input type="checkbox" className="switch" disabled={!editable} checked={r.auto_translate !== false} onChange={(e) => void patch(r, { auto_translate: e.target.checked })} />
-                      Translate
+                    <label className="door-switch" title={isSubGroup(r.group) ? 'A sub-section sits inside its section page; letter ticks stay the subject beats.' : 'Offer this beat in the letter.'}>
+                      <input
+                        className="switch"
+                        type="checkbox"
+                        aria-label={`Offer ${r.label} in the letter`}
+                        disabled={!isOwner || isSubGroup(r.group)}
+                        checked={r.in_letter && !isSubGroup(r.group)}
+                        onChange={(e) => void patch(r, { in_letter: e.target.checked })}
+                      />
+                      <span>In the letter</span>
                     </label>
                   </div>
                 </td>
-                <td className="ta-r">
-                  <ConfirmButton
-                    className="btn btn--ghost btn--sm"
-                    question={isSubGroup(r.group) ? `Remove this sub-section from ${room}?` : 'Remove this door from the index?'}
-                    detail={isSubGroup(r.group) ? `Pieces already filed under it stay published on the ${room} front page.` : 'The chips, the drawer and the letter stop offering it.'}
-                    title={isSubGroup(r.group) ? `Removes this sub-section from inside ${room}.` : 'Removes this door from the index everywhere it appears.'}
-                    disabled={!editable}
-                    onConfirm={() => drop(r)}
-                  >
-                    Remove
-                  </ConfirmButton>
+                <td data-label="Section options">
+                  <div className="door-switches">
+                    <label className="door-switch" title={isOwner ? 'Allow ad slots on pieces in this section.' : 'Only an owner changes ad switches.'}>
+                      <input type="checkbox" className="switch" aria-label={`Ads in ${r.label}`} disabled={!isOwner} checked={r.ads_on !== false} onChange={(e) => void patch(r, { ads_on: e.target.checked })} />
+                      <span>Ads</span>
+                    </label>
+                    <label className="door-switch" title="Allow automatic push alerts for pieces in this section.">
+                      <input type="checkbox" className="switch" aria-label={`Push alerts for ${r.label}`} disabled={!editable} checked={r.alerts_on !== false} onChange={(e) => void patch(r, { alerts_on: e.target.checked })} />
+                      <span>Push alerts</span>
+                    </label>
+                    <label className="door-switch" title="Translate pieces published in this section automatically.">
+                      <input type="checkbox" className="switch" aria-label={`Auto-translate ${r.label}`} disabled={!editable} checked={r.auto_translate !== false} onChange={(e) => void patch(r, { auto_translate: e.target.checked })} />
+                      <span>Auto-translate</span>
+                    </label>
+                  </div>
+                </td>
+                <td className="ta-r" data-label="Desk">
+                  {r.group === 'mode' ? (
+                    <span className="door-builtin" title="A standing door of the site. Switch it off above instead of deleting it.">Built in</span>
+                  ) : (
+                    <ConfirmButton
+                      className="btn btn--ghost btn--sm"
+                      question={isSubGroup(r.group) ? `Remove this sub-section from ${room}?` : 'Remove this door from the index?'}
+                      detail={isSubGroup(r.group) ? `Pieces already filed under it stay published on the ${room} front page.` : 'The chips, the drawer and the letter stop offering it.'}
+                      title={isSubGroup(r.group) ? `Removes this sub-section from inside ${room}.` : 'Removes this door from the index everywhere it appears.'}
+                      disabled={!editable}
+                      onConfirm={() => drop(r)}
+                    >
+                      Remove
+                    </ConfirmButton>
+                  )}
                 </td>
               </tr>
             );
           })}
           {visible.length === 0 && (
             <tr>
-              <td colSpan={9}>
+              <td colSpan={5}>
                 <p className="hint">No sub-sections are open yet in this list. Add one below.</p>
               </td>
             </tr>
