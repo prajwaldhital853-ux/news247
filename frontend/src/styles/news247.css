@@ -2324,7 +2324,10 @@ svg.donut { width: 132px; height: 132px; flex: none; }
 
 .preview-exact { border-top: 1px solid rgba(127, 127, 127, 0.25); margin-top: 24px; padding-top: 16px; scroll-margin-top: 80px; min-width: 0; max-width: 100%; overflow-x: clip; }
 .preview-exact .prose pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.preview-exact .prose table, .rt-field table { width: 100%; max-width: 100%; table-layout: fixed; border-collapse: collapse; }
+.preview-exact .prose td, .preview-exact .prose th, .rt-field td, .rt-field th { overflow-wrap: anywhere; word-break: break-word; padding: 6px 8px; border: 1px solid var(--line); }
 .rt { min-width: 0; max-width: 100%; }
+.rt-field { overflow-x: clip; }
 .preview-exact .layout--2 { display: block; }
 .preview-exact .aside { display: none; }
 .preview-exact .read { max-width: none; width: 100%; }
