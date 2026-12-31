@@ -17,9 +17,18 @@ type Loaded =
   | { status: 'unreachable' };
 
 async function loadPiece(slug: string): Promise<Loaded> {
+  /* The route hands the address over still percent-encoded, so encoding it again here
+     double-encodes a Devanagari or CJK slug and the desk answers 404 for a piece that is
+     on the floor. Bring it back to the true slug, then encode exactly once. */
+  let seg = slug;
+  try {
+    seg = decodeURIComponent(slug);
+  } catch {
+    /* A stray % that will not decode is the slug itself; send it as it arrived. */
+  }
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
-      const res = await fetch(apiUrl(`/api/pieces/${encodeURIComponent(slug)}/`), { cache: 'no-store' });
+      const res = await fetch(apiUrl(`/api/pieces/${encodeURIComponent(seg)}/`), { cache: 'no-store' });
       if (res.status === 404) return { status: 'missing' };
       if (!res.ok) {
         if (attempt === 0) continue;
