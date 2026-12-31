@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { deskTraffic, waitForDeskQuiet } from '@/lib/config';
+import { deskTraffic } from '@/lib/config';
 
 export function DeskSkeleton({
   rows = 5,
@@ -200,8 +200,10 @@ export function ConfirmButton({
     setOpen(false);
     setBusy(true);
     try {
+      /* The handler awaits its own write and raises its toast when that write lands,
+         so the working mark comes off in the same beat the toast appears. Holding the
+         spinner on for the background refreshes that follow only made the two drift. */
       await onConfirm();
-      await waitForDeskQuiet();
     } finally {
       setBusy(false);
     }

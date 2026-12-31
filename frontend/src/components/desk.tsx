@@ -1249,6 +1249,10 @@ export function Desk() {
      of the list, a filing seat does not (5, client note). */
   const canFeature = PUBLISHING_ROLES.indexOf(role) !== -1;
   const canPublish = canFeature;
+  /* Approving a review is the same editorial call as publishing, and it stays on the
+     reviewer's own line: an opinion editor clears opinion pieces, a news editor clears
+     news, owner and editor clear both (5, client note). The desk API enforces this too. */
+  const canApproveThis = canPublish && (c.kind === 'article' ? okArticle : okNews);
   const lineReviewLabel = c.kind === 'news' ? 'Owner + News editors' : 'Owner + Opinion editors';
   const reviewTargetLabel = c.reviewTo && c.reviewTo !== 'line'
     ? (reviewers.find((r) => r.username === c.reviewTo)?.label || c.reviewTo)
@@ -3379,8 +3383,12 @@ export function Desk() {
                         className="btn btn--ghost"
                         question="Approve this piece?"
                         detail="It is cleared for publishing, but it stays unpublished until someone presses publish."
-                        title={canPublish ? 'Approve. Clears the piece for publishing without publishing it.' : 'Only Owner and Editors can approve a review.'}
-                        disabled={!canPublish}
+                        title={!canPublish
+                          ? 'Only a publishing editor can approve a review.'
+                          : !canApproveThis
+                            ? `This is a ${c.kind === 'news' ? 'News' : 'Opinion'} piece; your seat clears the other line. Send it to ${lineReviewLabel}.`
+                            : 'Approve. Clears the piece for publishing without publishing it.'}
+                        disabled={!canApproveThis}
                         onConfirm={() => approvePiece(false)}
                       >
                         Approve
@@ -3389,8 +3397,12 @@ export function Desk() {
                         className="btn btn--ghost"
                         question="Approve and publish this piece?"
                         detail="It goes live on the site the moment the desk saves it."
-                        title={canPublish ? 'Approve & publish. Clears the piece and puts it live in one move.' : 'Only Owner and Editors can publish from review.'}
-                        disabled={!canPublish}
+                        title={!canPublish
+                          ? 'Only a publishing editor can publish from review.'
+                          : !canApproveThis
+                            ? `This is a ${c.kind === 'news' ? 'News' : 'Opinion'} piece; your seat publishes the other line. Send it to ${lineReviewLabel}.`
+                            : 'Approve & publish. Clears the piece and puts it live in one move.'}
+                        disabled={!canApproveThis}
                         onConfirm={() => approvePiece(true)}
                       >
                         Approve & publish

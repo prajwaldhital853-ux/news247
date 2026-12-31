@@ -7,22 +7,40 @@ import { absUrl, pieceJsonLd, shareDescription } from '@/lib/seo';
    share card needs the real title before anything streams, so this route blocks on purpose. */
 export const instant = false;
 
-async function fetchPiece(slug: string): Promise<PieceDetail | null> {
-  try {
-    const res = await fetch(apiUrl(`/api/pieces/${encodeURIComponent(slug)}/`), { cache: 'no-store' });
-    if (!res.ok) return null;
-    return (await res.json()) as PieceDetail;
-  } catch {
-    return null;
+/* A reader reaching this page must be told one of three different things, and the old code
+   collapsed the last two into "Nothing is published". A missing address is a real 404; an
+   unreachable desk (a cold or briefly busy backend) is not, and blaming the link sends the
+   reader off to the front page for nothing. */
+type Loaded =
+  | { status: 'found'; piece: PieceDetail }
+  | { status: 'missing' }
+  | { status: 'unreachable' };
+
+async function loadPiece(slug: string): Promise<Loaded> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const res = await fetch(apiUrl(`/api/pieces/${encodeURIComponent(slug)}/`), { cache: 'no-store' });
+      if (res.status === 404) return { status: 'missing' };
+      if (!res.ok) {
+        if (attempt === 0) continue;
+        return { status: 'unreachable' };
+      }
+      return { status: 'found', piece: (await res.json()) as PieceDetail };
+    } catch {
+      if (attempt === 0) continue;
+      return { status: 'unreachable' };
+    }
   }
+  return { status: 'unreachable' };
 }
 
 /* A pasted link has to show the story before anybody clicks it: the title, the dek and the
    photograph travel in the share card (requirement 4.9). */
 export async function generateMetadata({ params }: PageProps<'/news/[slug]'>): Promise<Metadata> {
   const { slug } = await params;
-  const piece = await fetchPiece(slug);
-  if (!piece) return { title: 'Not found. NNA Media Nepal' };
+  const loaded = await loadPiece(slug);
+  if (loaded.status !== 'found') return { title: 'Not found. NNA Media Nepal' };
+  const piece = loaded.piece;
   const img = absUrl(imgSrc(piece.img));
   const desc = shareDescription(piece);
   return {
@@ -57,9 +75,21 @@ function NotFound() {
   );
 }
 
+/* The desk answered, but not with the story: the address is not published, so the link is
+   right, the desk is briefly out. Saying so keeps a reader from hunting a phantom typo. */
+function Unreachable() {
+  return (
+    <p className="empty">
+      The desk is briefly unreachable, so this piece could not be read just now. The address is fine. Try
+      again in a moment, or start from the <a href="/">front page</a>.
+    </p>
+  );
+}
+
 export default async function NewsPage({ params }: PageProps<'/news/[slug]'>) {
   const { slug } = await params;
-  const piece = await fetchPiece(slug);
+  const loaded = await loadPiece(slug);
+  const piece = loaded.status === 'found' ? loaded.piece : null;
   return (
     <main className="wrap" id="main">
       {piece ? (
@@ -67,7 +97,11 @@ export default async function NewsPage({ params }: PageProps<'/news/[slug]'>) {
           <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: pieceJsonLd(piece) }} />
           <ReadPage piece={piece} />
         </>
-      ) : <NotFound />}
+      ) : loaded.status === 'unreachable' ? (
+        <Unreachable />
+      ) : (
+        <NotFound />
+      )}
     </main>
   );
 }
