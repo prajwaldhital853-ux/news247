@@ -113,6 +113,7 @@ export interface Piece {
   dek_ne: string;
   kicker: string;
   author: string;
+  author_photo?: string;
   place: string;
   lang: string;
   translation_of: number | null;

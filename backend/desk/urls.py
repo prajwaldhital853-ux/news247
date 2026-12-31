@@ -18,6 +18,7 @@ urlpatterns = [
     path('pieces/<int:piece_id>/', views.piece_edit),
     path('pieces/<int:piece_id>/publish/', views.piece_publish),
     path('pieces/<int:piece_id>/submit/', views.piece_submit),
+    path('reviewers/', views.review_recipients),
     path('pieces/<int:piece_id>/approve/', views.piece_approve),
     path('pieces/<int:piece_id>/notes/', views.piece_notes),
     path('pieces/<int:piece_id>/notes/<int:note_id>/', views.note_delete),

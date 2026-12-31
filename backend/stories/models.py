@@ -52,6 +52,9 @@ class Piece(models.Model):
     # Eyebrow above the headline: Exclusive, Analysis, Developing, Fact Check (1.1).
     kicker = models.CharField(max_length=32, blank=True, default='')
     author = models.CharField(max_length=80)
+    # Author profile picture filed on the piece itself; blank falls back to the
+    # matching columnist profile photo (2.2).
+    author_photo = models.CharField(max_length=300, blank=True, default='')
     # Dateline location — Kathmandu, Pokhara — printed at the head of the lead (1.1).
     place = models.CharField(max_length=40, blank=True, default='')
     # The edition the text was filed in ('en', 'ne', …).
@@ -110,6 +113,10 @@ class Piece(models.Model):
     published_at = models.DateTimeField(null=True, blank=True)
     # The review workflow's mark: filed for an editor's eye and waiting on it (5).
     submitted_at = models.DateTimeField(null=True, blank=True)
+    # Who review was handed to: blank or 'line' means the line's editors plus Owner;
+    # otherwise a specific staff username.
+    review_to = models.CharField(max_length=80, blank=True, default='')
+    submitted_by = models.CharField(max_length=150, blank=True, default='')
     # A notice with a shelf life steps off the river on this moment on its own (1.1).
     expires_at = models.DateTimeField(null=True, blank=True)
     # Pulled off the floor for good and kept in the drawer: archived (2).

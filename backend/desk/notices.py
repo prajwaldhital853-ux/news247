@@ -47,13 +47,17 @@ def sync_notices():
     def add(key, kind, text, route, at):
         live[key] = (kind, text[:200], route, at)
 
-    review_cols = ('pk', 'title', 'submitted_at')
+    review_cols = ('pk', 'title', 'submitted_at', 'review_to', 'submitted_by', 'kind')
     review_qs = Piece.objects.filter(
         deleted_at__isnull=True, archived=False, published=False,
         published_at__isnull=True, submitted_at__isnull=False,
     ).only(*review_cols)
     for p in review_qs:
-        add(f'review:{p.pk}', 'review', f'{p.title} is filed for review.', 'library', p.submitted_at)
+        target = p.review_to if p.review_to and p.review_to != 'line' else (
+            'the Owner and News editors' if p.kind == Piece.KIND_NEWS else 'the Owner and Opinion editors'
+        )
+        text = f'{p.title or "Untitled piece"} filed for review by {p.submitted_by or "a writer"} to {target}.'
+        add(f'review:{p.pk}', 'review', text, 'library', p.submitted_at)
     sched_cols = ('pk', 'title', 'published_at')
     for p in Piece.objects.filter(deleted_at__isnull=True, published=False, published_at__isnull=False, archived=False).only(*sched_cols):
         # The notice is filed now; the text carries when the piece goes out.
@@ -101,16 +105,56 @@ def tray(user):
     alone, and the per-screen counts come off the same pass, so opening the tray and
     painting the drawer cannot disagree about what is waiting."""
     sync_notices()
-    kinds = ROLE_KINDS.get(_seat_role(user), ('inbox',))
+    role = _seat_role(user)
+    kinds = ROLE_KINDS.get(role, ('inbox',))
     qs = Notice.objects.exclude(read_by=user)
     if kinds is not None:
         qs = qs.filter(kind__in=kinds) if kinds else qs.none()
-    rows = list(qs.order_by('-at', '-pk')[:60])
+    candidates = list(qs.order_by('-at', '-pk')[:200])
+    review_ids = []
+    for r in candidates:
+        if r.kind == 'review' and r.key.startswith('review:'):
+            try:
+                review_ids.append(int(r.key.split(':', 1)[1]))
+            except ValueError:
+                pass
+    targets = {
+        row['pk']: row
+        for row in Piece.objects.filter(pk__in=review_ids).values('pk', 'kind', 'review_to')
+    }
+    username = user.get_username()
+    rows = []
+    pieces_by_notice = {}
+    for r in candidates:
+        pk = None
+        if r.kind == 'review' and r.key.startswith('review:'):
+            try:
+                pk = int(r.key.split(':', 1)[1])
+            except ValueError:
+                pk = None
+        if pk is not None:
+            info = targets.get(pk)
+            if info is None:
+                continue
+            dest = info['review_to']
+            if dest and dest != 'line':
+                allowed = username == dest or role == 'owner'
+            else:
+                allowed = role in ('owner', 'editor') or (
+                    role == 'opinion' and info['kind'] != Piece.KIND_NEWS
+                ) or (role == 'news' and info['kind'] == Piece.KIND_NEWS)
+            if not allowed:
+                continue
+            pieces_by_notice[r.pk] = pk
+        rows.append(r)
+        if len(rows) >= 60:
+            break
     routes = {}
     for r in rows:
         routes[r.route] = routes.get(r.route, 0) + 1
     items = [
-        {'id': r.pk, 'kind': r.kind, 'text': r.text, 'route': r.route, 'at': r.at.isoformat()}
+        {'id': r.pk, 'kind': r.kind, 'text': r.text, 'route': r.route, 'at': r.at.isoformat(),
+         'piece': pieces_by_notice.get(r.pk)}
         for r in rows
     ]
     return {'unread': len(items), 'items': items, 'routes': routes}

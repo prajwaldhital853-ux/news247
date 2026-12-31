@@ -15,6 +15,12 @@ const nextConfig: NextConfig = {
   // Next strips the trailing slash off a proxied /api path before the rewrite runs,
   // and the API puts it back with a redirect that arrives as a GET with no body.
   skipTrailingSlashRedirect: true,
+  experimental: {
+    turbopackPluginRuntimeStrategy:
+      process.env.TURBOPACK_PLUGIN_RUNTIME === 'forceWorkerThreads'
+        ? 'forceWorkerThreads'
+        : undefined,
+  },
   turbopack: {
     rules: {
       "*.css": {

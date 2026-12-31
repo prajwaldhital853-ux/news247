@@ -15,7 +15,7 @@ class PieceSerializer(serializers.ModelSerializer):
         model = Piece
         fields = [
             'kind', 'slug', 'label', 'subject', 'section', 'tags', 'sponsored',
-            'title', 'dek', 'title_card', 'title_ne', 'dek_ne', 'kicker', 'author',
+            'title', 'dek', 'title_card', 'title_ne', 'dek_ne', 'kicker', 'author', 'author_photo',
             'place', 'lang', 'translation_of', 'mins', 'mins_locked', 'views',
             'img', 'alt', 'credit', 'clickable', 'font_family', 'font_size',
             'headline_size', 'headline_weight', 'body_size',

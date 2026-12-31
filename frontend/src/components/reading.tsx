@@ -402,6 +402,11 @@ export function ReadPage({ piece, preview = false }: { piece: PieceDetail; previ
       )}
 
       <p className="byline">
+        {(isNews || piece.sponsored) && piece.author && piece.author_photo && (
+          <span className="author-disc" style={{ width: 28, height: 28 }}>
+            <img src={imgSrc(piece.author_photo) || ''} alt="" onError={(e) => { const d = e.currentTarget.parentElement; if (d) d.remove(); }} />
+          </span>
+        )}
         {(isNews || piece.sponsored) && piece.author && <span className="who latin">{piece.author}</span>}
         <span>{locDate(piece.when)}</span>
         {piece.time && <span>{piece.time}</span>}

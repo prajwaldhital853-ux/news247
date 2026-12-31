@@ -5,6 +5,7 @@ import threading
 
 from django.conf import settings
 
+from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.db.models import Count, Q, Sum
 from django.db.models.functions import TruncDate, Upper
@@ -116,6 +117,8 @@ def piece_dict(piece):
         if piece.published_at else ''
     )
     data['status'] = piece_status(piece)
+    data['review_to'] = piece.review_to
+    data['submitted_by'] = piece.submitted_by
     data['fb_on'] = piece.fb_on
     data['fb_caption'] = piece.fb_caption
     post = piece.social_posts.order_by('-created_at', '-pk').first()
@@ -355,7 +358,7 @@ def piece_create(request):
     if not role or not can_touch(role, kind):
         return Response({'detail': 'Your role cannot file this kind of piece.'}, status=403)
     allowed = ['kind', 'slug', 'label', 'subject', 'section', 'tags', 'sponsored',
-               'title', 'dek', 'title_card', 'title_ne', 'dek_ne', 'kicker', 'author',
+               'title', 'dek', 'title_card', 'title_ne', 'dek_ne', 'kicker', 'author', 'author_photo',
                'place', 'lang', 'mins', 'mins_locked', 'clickable', 'font_family', 'font_size',
                'headline_size', 'headline_weight', 'body_size',
                'img', 'alt', 'credit', 'body',
@@ -369,13 +372,15 @@ def piece_create(request):
         fields['body'] = clean_body(fields['body'])
     fields['correction'] = str(fields.get('correction') or '').strip()
     fields['correction_at'] = timezone.now() if fields['correction'] else None
-    fields.setdefault('author', request.user.get_username())
+    fields['author'] = str(fields.get('author') or '').strip() or request.user.get_username()
     # A reporter or a contributor files under their own byline, never someone else's (5).
     if role in ('reporter', 'contributor'):
         fields['author'] = request.user.get_username()
     # Every filed address is slugified and de-duplicated here, so a typed or stale
-    # address can never collide with a piece already on the floor.
-    base = slugify(fields.get('slug') or '') or slugify(fields.get('title') or '') or 'piece'
+    # address can never collide with a piece already on the floor. Devanagari and CJK
+    # titles keep a readable address rather than falling back to a bare 'piece'.
+    base = (slugify(fields.get('slug') or '', allow_unicode=True)
+            or slugify(fields.get('title') or '', allow_unicode=True) or 'piece')[:145].strip('-') or 'piece'
     slug, n = base, 2
     while Piece.objects.filter(slug=slug).exists():
         slug = f'{base}-{n}'
@@ -448,12 +453,12 @@ def piece_edit(request, piece_id):
     if holder and holder.actor != request.user.get_username():
         return Response({'detail': f'{holder.actor} is editing this piece.'}, status=409)
     if (not may_publish(role)) and (
-        ('scheduled_at' in request.data)
+        (request.data.get('scheduled_at') not in (None, ''))
         or (piece.published and request.data.get('status') == 'draft')
     ):
         return Response({'detail': 'Publishing, scheduling and pulling a live piece stay with the Owner and Editors (8.2).'}, status=403)
     allowed = ['label', 'subject', 'section', 'tags', 'sponsored', 'title', 'dek',
-               'title_card', 'title_ne', 'dek_ne', 'kicker', 'author', 'place', 'lang',
+               'title_card', 'title_ne', 'dek_ne', 'kicker', 'author', 'author_photo', 'place', 'lang',
                'mins', 'mins_locked', 'clickable', 'font_family', 'font_size',
                'headline_size', 'headline_weight', 'body_size',
                'img', 'alt', 'credit', 'body', 'in_letter',
@@ -462,6 +467,8 @@ def piece_edit(request, piece_id):
                'fb_on', 'fb_caption']
     if not may_publish(role):
         allowed = [k for k in allowed if k not in ('featured', 'trending', 'rank', 'writer_signoff')]
+    if role in ('reporter', 'contributor'):
+        allowed = [k for k in allowed if k != 'author']
     from editions.service import mark_source_updated, source_hash_of
     before_featured = piece.featured
     before_live = piece.published
@@ -488,6 +495,8 @@ def piece_edit(request, piece_id):
         if piece.published_at is not None:
             piece.published = False
             piece.scheduled_by = request.user
+    if not (piece.author or '').strip():
+        piece.author = request.user.get_username()
     if request.data.get('status') == 'draft':
         # Back to the drawer: the moment goes with the pull, so the publish clock can
         # never put an unscheduled piece back on the floor by itself.
@@ -522,6 +531,8 @@ def piece_publish(request, piece_id):
     action = request.data.get('action', 'publish')
     was_live = piece.published
     if action == 'publish':
+        if not (piece.title or '').strip():
+            return Response({'detail': 'Add a headline before publishing this piece.', 'code': 'title_required'}, status=400)
         if piece.label == Piece.LABEL_GUEST and not piece.writer_signoff:
             return Response({'detail': 'Writer sign-off on the final text is required before a guest contribution publishes (9.7).',
                              'code': 'writer_signoff_required'}, status=400)
@@ -597,7 +608,7 @@ def piece_revert(request, piece_id):
         return Response({'detail': 'No such version.'}, status=404)
     snap = version.snapshot
     allowed = ['label', 'subject', 'section', 'tags', 'sponsored', 'title', 'dek',
-               'title_card', 'title_ne', 'dek_ne', 'kicker', 'author', 'place', 'lang',
+               'title_card', 'title_ne', 'dek_ne', 'kicker', 'author', 'author_photo', 'place', 'lang',
                'mins', 'mins_locked', 'clickable', 'font_family', 'font_size',
                'img', 'alt', 'credit', 'body', 'ads_every', 'no_ads',
                'in_letter', 'no_push', 'translate_on_publish',
@@ -664,6 +675,8 @@ def piece_bulk(request):
             continue
         was_live = piece.published
         if action == 'publish':
+            if not (piece.title or '').strip():
+                continue
             if piece.label == Piece.LABEL_GUEST and not piece.writer_signoff:
                 continue
             piece.published = True
@@ -731,22 +744,75 @@ def piece_bulk(request):
     return Response({'ok': done})
 
 
+REVIEW_ROLE_LABELS = {
+    'owner': 'Super Admin',
+    'editor': 'Editor',
+    'opinion': 'Opinion editor',
+    'news': 'News editor',
+}
+
+
+def line_review_roles(kind):
+    return ('owner', 'editor', 'opinion') if kind != Piece.KIND_NEWS else ('owner', 'editor', 'news')
+
+
+def review_recipient_users(kind):
+    """Staff accounts allowed to review a piece of this line, deduplicated by user."""
+    User = get_user_model()
+    out = []
+    seen = set()
+    for u in User.objects.filter(is_superuser=True, is_active=True):
+        seen.add(u.pk)
+        out.append((u, 'owner'))
+    for seat in Seat.objects.filter(role__in=line_review_roles(kind)).select_related('user').order_by('pk'):
+        u = seat.user
+        if not u.is_active or u.pk in seen:
+            continue
+        seen.add(u.pk)
+        out.append((u, 'owner' if u.is_superuser else seat.role))
+    return out
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def review_recipients(request):
+    """Who a piece can be sent to for review, so the composer names the person (5)."""
+    if not staff_only(request.user):
+        return Response({'detail': 'Staff only.'}, status=403)
+    kind = Piece.KIND_NEWS if request.GET.get('kind') == Piece.KIND_NEWS else Piece.KIND_ARTICLE
+    rows = [
+        {'username': u.get_username(), 'role': role, 'label': f'{u.get_username()} ({REVIEW_ROLE_LABELS.get(role, role)})'}
+        for u, role in review_recipient_users(kind)
+    ]
+    return Response({'reviewers': rows})
+
+
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def piece_submit(request, piece_id):
-    """The hand-off: a reporter or contributor files the piece for an editor's eye (5).
-    It stays off the floor until an editor says otherwise."""
+    """The hand-off: any staff seat on the line files the piece for review to the line
+    editors or to one named reviewer. It stays off the floor until approved."""
     piece = Piece.objects.filter(pk=piece_id).first()
     if not piece:
         return Response({'detail': 'Not found.'}, status=404)
     if not may_edit(request.user, piece):
         return Response({'detail': 'Your role cannot file this piece.'}, status=403)
+    if not (piece.title or '').strip():
+        return Response({'detail': 'Add a headline before sending this piece for review.', 'code': 'title_required'}, status=400)
+    if piece.published:
+        return Response({'detail': 'This piece is already live. Edit it directly or pull it back to draft before sending it for review.'}, status=400)
+    review_to = str(request.data.get('review_to') or 'line').strip() or 'line'
+    if review_to != 'line':
+        valid = {u.get_username() for u, _ in review_recipient_users(piece.kind)}
+        if review_to not in valid:
+            return Response({'detail': 'Choose a reviewer on this publication line or the line editors.'}, status=400)
+    piece.review_to = review_to
+    piece.submitted_by = request.user.get_username()
     piece.submitted_at = timezone.now()
-    if not piece.published:
-        piece.published_at = None
+    piece.published_at = None
     piece.save()
     stamp(piece, request.user)
-    audit(request.user, 'submit', piece.slug)
+    audit(request.user, 'submit', piece.slug, f'Submitted to {review_to}')
     return Response(piece_dict(piece))
 
 
@@ -761,6 +827,8 @@ def piece_approve(request, piece_id):
         return Response({'detail': 'Not found.'}, status=404)
     if not may_publish(role) or not can_touch(role, piece.kind):
         return Response({'detail': 'Your role cannot approve this piece.'}, status=403)
+    if request.data.get('action') == 'publish' and not (piece.title or '').strip():
+        return Response({'detail': 'Add a headline before publishing this piece.', 'code': 'title_required'}, status=400)
     if request.data.get('action') == 'publish' and piece.label == Piece.LABEL_GUEST and not piece.writer_signoff:
         return Response({'detail': 'Writer sign-off on the final text is required before a guest contribution publishes (9.7).',
                          'code': 'writer_signoff_required'}, status=400)

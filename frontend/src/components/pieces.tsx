@@ -17,7 +17,7 @@ export function AuthorLine({ item, big = false }: { item: Piece; big?: boolean }
   const author = (item.author || '').trim();
   const col = colMap[author.toLowerCase()];
   const slug = col ? col.slug : undefined;
-  const photo = col && col.photo ? col.photo : '';
+  const photo = item.author_photo || (col && col.photo ? col.photo : '');
   const [broken, setBroken] = useState(false);
   useEffect(() => { setBroken(false); }, [photo, author]);
   const initials = author.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0] || '').join('').toUpperCase();

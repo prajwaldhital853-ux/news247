@@ -22,6 +22,9 @@ export interface DeskPiece {
   tags: string[];
   sponsored: boolean;
   author: string;
+  author_photo?: string;
+  review_to?: string;
+  submitted_by?: string;
   views: number;
   img: string;
   alt?: string;
@@ -728,6 +731,14 @@ export function LibraryPane({
                 {(p.tags || []).indexOf('breaking') !== -1 && <span className="chip">Breaking</span>}
                 {p.sponsored && <span className="chip">Paid</span>}
                 {p.fb_on && <span className="chip" title={p.fb?.error || ''}>FB {p.fb?.status === 'sent' ? 'posted' : p.fb?.status === 'failed' ? 'failed' : p.fb?.status === 'queued' ? 'sending' : 'on'}</span>}
+                {standing(p) === 'pending' && (
+                  <span className="hint" style={{ display: 'block' }}>
+                    To: {p.review_to && p.review_to !== 'line'
+                      ? p.review_to
+                      : p.kind === 'news' ? 'Owner + News editors' : 'Owner + Opinion editors'}
+                    {p.submitted_by ? ` (filed by ${p.submitted_by})` : ''}
+                  </span>
+                )}
               </td>
               <td className="ta-r">
                 <div className="lib-acts">

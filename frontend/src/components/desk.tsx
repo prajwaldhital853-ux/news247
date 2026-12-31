@@ -223,7 +223,7 @@ const ICONS: Record<string, React.ReactNode> = {
 
 /* The bell (5): every wait on the desk folds into one tray, and the per-screen counts
    off the same list paint the drawer badges, so both counters move together. */
-type BellItem = { id: number; kind: string; text: string; route: string; at: string };
+type BellItem = { id: number; kind: string; text: string; route: string; at: string; piece?: number | null };
 type BellTray = { items: BellItem[]; unread: number; routes: Record<string, number> };
 const EMPTY_BELL: BellTray = { items: [], unread: 0, routes: {} };
 
@@ -285,6 +285,7 @@ const kindFields = (kind: 'article' | 'news') => ({
   sub: '',
   newSub: '',
   kicker: kind === 'news' ? '' : 'Analysis',
+  reviewTo: 'line',
 });
 const DRAFT_TOAST = 'Draft saved. Nothing is live until you or an editor publishes it.';
 const SCHEDULE_TOAST = 'Scheduled. It publishes on the Nepal time you set.';
@@ -431,6 +432,11 @@ function mapQueueRow(r: QueueApiRow, i: number): QueueRow {
   };
 }
 
+async function apiDetail(res: Response, fallback: string): Promise<string> {
+  const data: { detail?: string } = await res.json().catch(() => ({}));
+  return data.detail || fallback;
+}
+
 const QUEUE_PAGE_SIZE = 50;
 const HISTORY_PAGE_SIZE = 20;
 
@@ -558,6 +564,12 @@ interface NoteRow {
   at: string;
 }
 
+interface ReviewerOption {
+  username: string;
+  role: string;
+  label: string;
+}
+
 interface ComposerState {
   kind: 'article' | 'news';
   title: string;
@@ -571,6 +583,8 @@ interface ComposerState {
   sub: string;
   newSub: string;
   author: string;
+  authorPhoto: string;
+  reviewTo: string;
   place: string;
   minsOverride: string;
   url: string;
@@ -617,6 +631,8 @@ const blankComposer = (kind: 'article' | 'news', author = ''): ComposerState => 
   sub: '',
   newSub: '',
   author,
+  authorPhoto: '',
+  reviewTo: 'line',
   place: '',
   minsOverride: '',
   url: '',
@@ -697,6 +713,8 @@ export function Desk() {
   /* composer + live preview */
   const [c, setC] = useState<ComposerState>(() => blankComposer('article'));
   const [composerReset, setComposerReset] = useState(0);
+  const [reviewers, setReviewers] = useState<ReviewerOption[]>([]);
+  const [authorPhotoBusy, setAuthorPhotoBusy] = useState(false);
   const [photoName, setPhotoName] = useState(EMPTY_PHOTO_NOTE);
   const [uploading, setUploading] = useState(false);
   const [subs, setSubs] = useState<string[]>(BASE_SUBS);
@@ -752,13 +770,38 @@ export function Desk() {
     setTab(returnTab);
   };
 
-  /* Clicking Compose from another screen, or while still holding a saved piece,
-     opens a clean blank editor. Clicking it again on an unsaved new draft leaves
-     what is being typed alone. */
+  const composerHasWork = () =>
+    c.title.trim() !== ''
+    || c.dek.trim() !== ''
+    || c.body.replace(/<[^>]+>/g, '').trim() !== ''
+    || !!c.img;
+
+  useEffect(() => {
+    if (auth !== 'in') {
+      setReviewers([]);
+      return undefined;
+    }
+    let alive = true;
+    deskApi(`/api/desk/reviewers/?kind=${c.kind}`)
+      .then((res) => (res.ok ? res.json() : { reviewers: [] }))
+      .then((data: { reviewers?: ReviewerOption[] }) => {
+        if (alive) setReviewers(data.reviewers || []);
+      })
+      .catch(() => {
+        if (alive) setReviewers([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [auth, c.kind]);
+
+  /* Clicking Compose with a saved piece open, or on a blank editor, starts a clean
+     piece. Unsaved words already typed on a new piece stay put until the seat
+     presses New blank piece or saves them. */
   const goTab = (t: TabName) => {
     if (t === 'new' && (tab !== 'new' || editing != null)) {
       if (tab !== 'new') setReturnTab(tab);
-      startBlankPiece();
+      if (editing != null || !composerHasWork()) startBlankPiece();
       setTab('new');
       return;
     }
@@ -808,10 +851,16 @@ export function Desk() {
   const openNotice = (item: BellItem) => {
     void markRead({ id: item.id });
     setBellOpen(false);
-    if (item.kind === 'review' && PERMS[role].indexOf('library') !== -1) {
-      setLibOpenState({ state: 'pending', tick: Date.now() });
-      goTab('library');
-      return;
+    if (item.kind === 'review') {
+      if (item.piece && PERMS[role].indexOf('new') !== -1) {
+        void openById(item.piece);
+        return;
+      }
+      if (PERMS[role].indexOf('library') !== -1) {
+        setLibOpenState({ state: 'pending', tick: Date.now() });
+        goTab('library');
+        return;
+      }
     }
     const route = item.route as TabName;
     if (PERMS[role].indexOf(route) !== -1) goTab(route);
@@ -1200,6 +1249,10 @@ export function Desk() {
      of the list, a filing seat does not (5, client note). */
   const canFeature = PUBLISHING_ROLES.indexOf(role) !== -1;
   const canPublish = canFeature;
+  const lineReviewLabel = c.kind === 'news' ? 'Owner + News editors' : 'Owner + Opinion editors';
+  const reviewTargetLabel = c.reviewTo && c.reviewTo !== 'line'
+    ? (reviewers.find((r) => r.username === c.reviewTo)?.label || c.reviewTo)
+    : lineReviewLabel;
 
   /* applyRole() also snapped the open desk and the publication line to what the seat
      allows. That adjustment is made against the previous role during render, the way
@@ -1361,6 +1414,8 @@ export function Desk() {
       subject: p.subject,
       sub: p.section || '',
       author: p.author,
+      authorPhoto: p.author_photo || '',
+      reviewTo: p.review_to || 'line',
       place: p.place || '',
       minsOverride: p.mins_locked && p.mins ? String(p.mins) : '',
       url: p.slug,
@@ -1392,6 +1447,7 @@ export function Desk() {
       when: p.scheduled_input || prev.when,
     }));
     setPhotoName(p.img ? `${p.img} is the picture on file.` : 'No picture chosen.');
+    setComposerReset((n) => n + 1);
     setEditing(p.id);
     setReviewing(!!p.submitted_at);
     setLockedBy(p.locked_by || '');
@@ -1423,8 +1479,69 @@ export function Desk() {
     }
   };
 
+  const buildPieceFields = () => {
+    const marks = c.tags
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    return {
+      kind: c.kind,
+      title: c.title,
+      dek: c.dek,
+      title_ne: c.lang === 'ne' ? c.title : '',
+      dek_ne: c.lang === 'ne' ? c.dek : '',
+      body: c.body,
+      label: c.kind === 'news' ? 'News' : (c.label === 'News' ? 'Opinion' : c.label),
+      subject: c.subject,
+      section: c.sub,
+      tags: c.breaking ? marks.concat(marks.indexOf('breaking') === -1 ? ['breaking'] : []) : marks,
+      sponsored: c.paid,
+      in_letter: c.letter,
+      clickable: c.clickable,
+      headline_size: c.headlineSize,
+      headline_weight: c.headlineWeight,
+      body_size: c.bodySize,
+      no_push: c.noPush,
+      translate_on_publish: c.autoTranslate,
+      fb_on: c.fbOn,
+      fb_caption: c.fbCaption,
+      ...(canPublish ? { writer_signoff: c.writerSignoff } : {}),
+      img: c.img,
+      credit: c.credit,
+      alt: c.alt,
+      author: c.author,
+      author_photo: c.authorPhoto,
+      title_card: c.titleCard,
+      kicker: c.kicker,
+      place: c.place,
+      lang: c.lang,
+      translation_of: c.pair ? c.pair.id : null,
+      mins_locked: c.minsOverride !== '',
+      ...(c.minsOverride !== '' ? { mins: Math.max(1, parseInt(c.minsOverride, 10) || 1) } : {}),
+      ads_every: Math.max(0, parseInt(c.adsEvery, 10) || 0),
+      no_ads: c.noAds,
+      correction: c.correction.trim(),
+      expires_at: c.expires ? `${c.expires}:00+05:45` : null,
+      featured: c.featured,
+      trending: c.trending,
+      rank: PIN_RANK[c.pin],
+    };
+  };
+
   const submitComposer = async (mode: 'draft' | 'now' | 'later') => {
     setComposerNote('');
+    if (mode !== 'draft' && !c.title.trim()) {
+      toast('Write a headline before publishing or scheduling this piece.');
+      setComposerNote('A headline is required before a piece can leave the draft desk.');
+      document.getElementById('cTitle')?.focus();
+      return;
+    }
+    if (mode === 'draft' && !c.title.trim() && !c.body.replace(/<[^>]+>/g, '').trim()) {
+      toast('Write a headline or some body text before saving a draft.');
+      setComposerNote('A completely blank piece cannot be saved.');
+      document.getElementById('cTitle')?.focus();
+      return;
+    }
     if (mode === 'later' && !c.when) {
       toast('Pick the date and time for the schedule first.');
       setComposerNote('Choose when this piece should publish before scheduling it.');
@@ -1440,66 +1557,13 @@ export function Desk() {
       setComposerNote('Writer sign-off is still off. Get the final text signed off and switch it on first (9.7).');
       return;
     }
-    const marks = c.tags
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const filed = {
-      kind: c.kind,
-      title: c.title,
-      dek: c.dek,
-      /* The river reads the Nepali pair only in the Nepali edition, so a piece filed in
-         Nepali carries its headline in both halves and the English one stays blank. */
-      title_ne: c.lang === 'ne' ? c.title : '',
-      dek_ne: c.lang === 'ne' ? c.dek : '',
-      body: c.body,
-      label: c.kind === 'news' ? 'News' : (c.label === 'News' ? 'Opinion' : c.label),
-      subject: c.subject,
-      section: c.sub,
-      /* Lower case: the breaking filter on the API reads the tag as written. */
-      tags: c.breaking ? marks.concat(marks.indexOf('breaking') === -1 ? ['breaking'] : []) : marks,
-      sponsored: c.paid,
-      in_letter: c.letter,
-      clickable: c.clickable,
-      headline_size: c.headlineSize,
-      headline_weight: c.headlineWeight,
-      body_size: c.bodySize,
-      no_push: c.noPush,
-      translate_on_publish: c.autoTranslate,
-      fb_on: c.fbOn,
-      fb_caption: c.fbCaption,
-      ...(canPublish ? { writer_signoff: c.writerSignoff } : {}),
-      /* The cover the upload filed. Without it the picture lives only in this tab's
-         preview and the piece goes out naked. */
-      img: c.img,
-      credit: c.credit,
-      alt: c.alt,
-      author: c.author,
-      title_card: c.titleCard,
-      kicker: c.kicker,
-      place: c.place,
-      lang: c.lang,
-      /* The pair rides as the other piece's id; blank tears the pair apart (1.1). */
-      translation_of: c.pair ? c.pair.id : null,
-      /* Blank means the minutes are counted from the text; a number locks them. */
-      mins_locked: c.minsOverride !== '',
-      ...(c.minsOverride !== '' ? { mins: Math.max(1, parseInt(c.minsOverride, 10) || 1) } : {}),
-      ads_every: Math.max(0, parseInt(c.adsEvery, 10) || 0),
-      no_ads: c.noAds,
-      correction: c.correction.trim(),
-      expires_at: c.expires ? `${c.expires}:00+05:45` : null,
-      featured: c.featured,
-      trending: c.trending,
-      rank: PIN_RANK[c.pin],
-    };
+    const filed = buildPieceFields();
     const schedule =
       mode === 'later'
         ? { scheduled_at: `${c.when}:00+05:45` }
         : mode === 'draft'
           ? { scheduled_at: null, status: 'draft' }
           : {};
-    /* A new filing keeps the address the desk typed; an edit keeps the one it was given.
-       The schedule rides on both the create and the edit write. */
     const payload =
       editing == null
         ? Object.assign({ slug: c.url }, filed, schedule)
@@ -1515,8 +1579,6 @@ export function Desk() {
                 body: JSON.stringify(payload),
               });
         if (!res.ok) {
-          /* A 409 names the seat already at the bench; the desk should read that, not a
-             shrug (5). */
           if (res.status === 409) {
             const d: { detail?: string } = await res.json().catch(() => ({}));
             const line2 = d.detail || 'Another seat is editing this piece.';
@@ -1525,40 +1587,49 @@ export function Desk() {
             setComposerNote(line2);
             return;
           }
-          throw new Error('save');
+          throw new Error(await apiDetail(res, 'The desk API refused that. Nothing was saved.'));
         }
         const piece: PieceResponse = await res.json();
-        /* A draft stays on the desk and a scheduled piece stays on the clock; only
-           publish-now moves the piece onto the river through the publish endpoint. */
         const id = editing == null ? piece.id : editing;
         if (mode === 'now' && id != null) {
           const pub = await deskApi(`/api/desk/pieces/${id}/publish/`, {
             method: 'POST',
             body: JSON.stringify({ action: 'publish' }),
           });
-          if (!pub.ok) throw new Error('publish');
+          if (!pub.ok) {
+            const msg = await apiDetail(pub, 'The text saved, but publishing was refused.');
+            setEditing(id);
+            toast(msg);
+            setComposerNote(msg);
+            return;
+          }
+        }
+        if (mode === 'draft') {
+          /* Keep the saved id and the text in the editor: saving a second time updates
+             this draft instead of filing a duplicate beside it. */
+          setEditing(id ?? editing);
+          toast('Draft saved on the desk. The text stays right here so you can keep writing or send it for review.');
+          setComposerNote('Draft saved. Reopening it from Schedule (Drafts on the desk) or Library brings all of this text back.');
+          setLibTick((n) => n + 1);
+          void loadBell();
+          void loadQueue(false, queuePage, 1);
+          return;
         }
         setEditing(null);
         toast(editing == null ? line : `Saved. ${line.charAt(0).toLowerCase()}${line.slice(1)}`);
         setLibTick((n) => n + 1);
         void loadBell();
         if (mode === 'later') {
-          /* Land on Schedule already holding the row that was just filed, no reload. */
           await loadQueue(false, 1, draftPage);
           goTab('scheduled');
           return;
         }
-        if (mode === 'draft') {
-          await loadQueue(false, queuePage, 1);
-          return;
-        }
-        /* A published piece belongs to the library now: the desk opens it rather than
-           leaving the composer standing empty where the piece used to be. */
         if (mode === 'now') goTab('library');
         return;
-      } catch {
-        toast('The desk API refused that. Nothing was saved.');
-        setComposerNote('The desk API could not be reached; the piece was not saved.');
+      } catch (err) {
+        const msg = err instanceof Error && err.message ? err.message : 'The desk API could not be reached; the piece was not saved.';
+        toast(msg);
+        setComposerNote(msg);
         return;
       }
     }
@@ -1649,29 +1720,56 @@ export function Desk() {
   };
 
   const submitForReview = async () => {
-    if (editing == null) {
-      toast('Save the piece first; a filing needs an address.');
+    setComposerNote('');
+    if (!c.title.trim()) {
+      toast('Write a headline before sending this piece for review.');
+      setComposerNote('A headline is required so the reviewer knows what they are opening.');
+      document.getElementById('cTitle')?.focus();
       return;
     }
-    if (auth === 'in') {
-      try {
-        const res = await deskApi(`/api/desk/pieces/${editing}/submit/`, {
-          method: 'POST',
-          body: JSON.stringify({}),
-        });
-        if (!res.ok) {
-          const d: { detail?: string } = await res.json().catch(() => ({}));
-          throw new Error(d.detail || 'The desk API refused that. The piece was not filed.');
-        }
-      } catch (err) {
-        toast(err instanceof Error && err.message ? err.message : 'The desk API refused that. The piece was not filed.');
-        return;
-      }
+    if ((c.kind === 'article' && !okArticle) || (c.kind === 'news' && !okNews)) {
+      toast('Your seat cannot file on this publication line.');
+      setComposerNote('Switch the publication line to one your seat can file on first.');
+      return;
     }
-    setReviewing(true);
-    setLibTick((n) => n + 1);
-    void loadBell();
-    toast('Filed for an editor. It stays off the floor until they say otherwise.');
+    if (auth !== 'in') {
+      toast('Sign in to the desk to send a piece for review.');
+      return;
+    }
+    try {
+      const payload = Object.assign(
+        {},
+        buildPieceFields(),
+        editing == null ? { slug: c.url, scheduled_at: null } : {},
+      );
+      const saveRes = editing == null
+        ? await deskApi('/api/desk/pieces/', { method: 'POST', body: JSON.stringify(payload) })
+        : await deskApi(`/api/desk/pieces/${editing}/`, { method: 'PATCH', body: JSON.stringify(payload) });
+      if (!saveRes.ok) {
+        throw new Error(await apiDetail(saveRes, 'The desk API refused the save. The piece was not sent for review.'));
+      }
+      const saved: PieceResponse = await saveRes.json();
+      const id = saved.id || editing;
+      if (!id) throw new Error('The piece saved without an address. Try again.');
+      const res = await deskApi(`/api/desk/pieces/${id}/submit/`, {
+        method: 'POST',
+        body: JSON.stringify({ review_to: c.reviewTo || 'line' }),
+      });
+      if (!res.ok) {
+        throw new Error(await apiDetail(res, 'The desk API refused that. The piece was not filed.'));
+      }
+      setEditing(id);
+      setReviewing(true);
+      setLibTick((n) => n + 1);
+      void loadBell();
+      const msg = `Sent to ${reviewTargetLabel}. They get a bell notice that opens this piece directly.`;
+      toast(msg);
+      setComposerNote(msg);
+    } catch (err) {
+      const msg = err instanceof Error && err.message ? err.message : 'The desk API refused that. The piece was not filed.';
+      toast(msg);
+      setComposerNote(msg);
+    }
   };
 
   const approvePiece = async (publish: boolean) => {
@@ -2001,6 +2099,7 @@ export function Desk() {
       dek_ne: '',
       kicker: c.kicker,
       author: c.author,
+      author_photo: c.authorPhoto,
       place: c.place,
       lang: c.lang || 'en',
       translation_of: c.pair ? c.pair.id : null,
@@ -2353,8 +2452,8 @@ export function Desk() {
               </div>
             )}
             {editing != null && reviewing && (
-              <div className="desk-editing">
-                <span>Filed for review. An editor decides what publishes.</span>
+              <div className="desk-editing" id="reviewBanner">
+                <span>In review with {reviewTargetLabel}. The reviewer finds it in their bell, and clicking that notice opens this exact piece. It stays off the site until a publishing editor approves it.</span>
               </div>
             )}
             <div className="desk-compose">
@@ -2604,6 +2703,61 @@ export function Desk() {
                     Author
                   </label>
                   <input className="input" id="cAuthor" value={c.author} onChange={(e) => up('author', e.target.value)} />
+                </div>
+
+                <div className="field">
+                  <label className="label" htmlFor="cAuthorPhoto">Author profile photo</label>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 8 }}>
+                    <span
+                      className="author-disc"
+                      style={{ width: 48, height: 48, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', borderRadius: '50%' }}
+                    >
+                      {c.authorPhoto ? (
+                        <img src={imgSrc(c.authorPhoto) || ''} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      ) : (
+                        <span>{(c.author || 'N').trim().split(/\s+/).slice(0, 2).map((w) => w[0] || '').join('').toUpperCase() || 'N'}</span>
+                      )}
+                    </span>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <label className="btn btn--ghost btn--sm" style={{ cursor: 'pointer', margin: 0 }} title="Upload a photo from your computer. It saves to the media server and fills the box below.">
+                        {authorPhotoBusy ? 'Uploading photo...' : 'Upload photo'}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          style={{ display: 'none' }}
+                          disabled={authorPhotoBusy}
+                          onChange={async (e) => {
+                            const f = e.target.files && e.target.files[0];
+                            if (!f) return;
+                            setAuthorPhotoBusy(true);
+                            try {
+                              const filed = await deskUpload(f);
+                              up('authorPhoto', filed.url);
+                              toast('Author photo uploaded. Save the draft or send for review to keep it on this piece.');
+                            } catch {
+                              toast('That photo upload failed. Try another image file.');
+                            } finally {
+                              setAuthorPhotoBusy(false);
+                              e.target.value = '';
+                            }
+                          }}
+                        />
+                      </label>
+                      {c.authorPhoto && (
+                        <button type="button" className="btn btn--ghost btn--sm" onClick={() => up('authorPhoto', '')}>
+                          Remove photo
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <input
+                    className="input"
+                    id="cAuthorPhoto"
+                    placeholder="Photo URL, or use Upload photo above"
+                    value={c.authorPhoto}
+                    onChange={(e) => up('authorPhoto', e.target.value)}
+                  />
+                  <p className="hint">Prints in the circle beside the author name on the story and on cards. Leave blank to use the matching Columnists profile photo, or initials if there is none. A reusable author portrait can also be set once on the Columnists screen.</p>
                 </div>
 
                 <div className="field">
@@ -3173,12 +3327,26 @@ export function Desk() {
 
                 {composerNote && <p className="hint">{composerNote}</p>}
 
+                <div className="field" style={{ marginTop: 16 }}>
+                  <label className="label" htmlFor="cReviewTo">Review goes to</label>
+                  <select className="input" id="cReviewTo" value={c.reviewTo} onChange={(e) => up('reviewTo', e.target.value)}>
+                    <option value="line">{lineReviewLabel}</option>
+                    {reviewers.map((r) => (
+                      <option key={r.username} value={r.username}>{r.label}</option>
+                    ))}
+                    {c.reviewTo !== 'line' && !reviewers.some((r) => r.username === c.reviewTo) && (
+                      <option value={c.reviewTo}>{c.reviewTo}</option>
+                    )}
+                  </select>
+                  <p className="hint">Every desk seat (Super Admin, Opinion or News editor, Editor, Reporter, Contributor) can send for review on their line. Pick the group or one named editor. A named choice rings their bell and opens this piece on click; Super Admin also sees every filing for oversight.</p>
+                </div>
+
                 <div className="actions desk-actions">
                   <ConfirmButton
                     className="btn btn--ghost"
                     question="Save this piece as a draft?"
-                    detail="It is written to the desk and no reader sees it until someone publishes."
-                    title="Save draft. Keeps the piece on the desk only."
+                    detail="It is written to the desk and stays open here with all its text and pictures. No reader sees it."
+                    title="Save draft. Keeps the piece on the desk and keeps it open in this editor."
                     onConfirm={() => submitComposer('draft')}
                   >
                     Save draft
@@ -3191,25 +3359,27 @@ export function Desk() {
                   >
                     Preview
                   </button>
-                  {editing != null && (
-                    <ConfirmButton
-                      className="btn btn--ghost"
-                      question="Send this piece for review?"
-                      detail="An editor decides what publishes. The piece stops being yours to file."
-                      title="Submit for review. Hands the piece to an editor."
-                      disabled={reviewing}
-                      onConfirm={submitForReview}
-                    >
-                      {reviewing ? 'In review' : 'Submit for review'}
-                    </ConfirmButton>
-                  )}
-                  {editing != null && (
+                  <ConfirmButton
+                    className="btn btn--ghost"
+                    question={`Send this piece for review to ${reviewTargetLabel}?`}
+                    detail="Saves the latest text and photo first, then rings the bell of the chosen reviewer. It stays off the public site until a publishing editor approves it."
+                    title={!c.title.trim()
+                      ? 'Add a headline first so the reviewer has a title to open.'
+                      : reviewing
+                        ? `Already in review with ${reviewTargetLabel}.`
+                        : `Submit for review to ${reviewTargetLabel}. Saves unsaved text first.`}
+                    disabled={reviewing || !c.title.trim()}
+                    onConfirm={submitForReview}
+                  >
+                    {reviewing ? 'In review' : 'Submit for review'}
+                  </ConfirmButton>
+                  {editing != null && reviewing && (
                     <>
                       <ConfirmButton
                         className="btn btn--ghost"
                         question="Approve this piece?"
                         detail="It is cleared for publishing, but it stays unpublished until someone presses publish."
-                        title="Approve. Clears the piece for publishing without publishing it."
+                        title={canPublish ? 'Approve. Clears the piece for publishing without publishing it.' : 'Only Owner and Editors can approve a review.'}
                         disabled={!canPublish}
                         onConfirm={() => approvePiece(false)}
                       >
@@ -3219,7 +3389,7 @@ export function Desk() {
                         className="btn btn--ghost"
                         question="Approve and publish this piece?"
                         detail="It goes live on the site the moment the desk saves it."
-                        title="Approve & publish. Clears the piece and puts it live in one move."
+                        title={canPublish ? 'Approve & publish. Clears the piece and puts it live in one move.' : 'Only Owner and Editors can publish from review.'}
                         disabled={!canPublish}
                         onConfirm={() => approvePiece(true)}
                       >
@@ -3227,30 +3397,26 @@ export function Desk() {
                       </ConfirmButton>
                     </>
                   )}
-                  <ConfirmButton
-                    className="btn btn--go"
-                    disabled={goLive}
-                    question={c.publish === 'draft'
-                      ? 'Save this piece as a draft?'
-                      : c.publish === 'later'
-                        ? 'Schedule this piece?'
-                        : 'Publish this piece now?'}
-                    detail={c.publish === 'draft'
-                      ? 'It is written to the desk and no reader sees it until someone publishes.'
-                      : c.publish === 'later'
+                  {c.publish !== 'draft' && (
+                    <ConfirmButton
+                      className="btn btn--go"
+                      disabled={goLive || !c.title.trim() || !(c.kind === 'article' ? okArticle : okNews)}
+                      question={c.publish === 'later' ? 'Schedule this piece?' : 'Publish this piece now?'}
+                      detail={c.publish === 'later'
                         ? 'It waits on the clock and lands on the site at the moment set above, Nepal time.'
                         : 'It goes live on the site the moment this saves.'}
-                    title={goLive
-                      ? 'Reporters file; an editor publishes.'
-                      : c.publish === 'draft'
-                        ? 'Save draft. Keeps the piece on the desk only.'
-                        : c.publish === 'later'
-                          ? 'Schedule it. Holds the piece until its moment on the clock.'
-                          : 'Publish. Puts the piece live on the site.'}
-                    onConfirm={() => submitComposer(c.publish)}
-                  >
-                    {c.publish === 'draft' ? 'Save draft' : c.publish === 'later' ? 'Schedule it' : 'Publish'}
-                  </ConfirmButton>
+                      title={!c.title.trim()
+                        ? 'Add a headline before publishing or scheduling.'
+                        : goLive
+                          ? 'Reporters and contributors file for review; Owner and Editors publish.'
+                          : c.publish === 'later'
+                            ? 'Schedule it. Holds the piece until its moment on the clock.'
+                            : 'Publish. Puts the piece live on the site.'}
+                      onConfirm={() => submitComposer(c.publish)}
+                    >
+                      {c.publish === 'later' ? 'Schedule it' : 'Publish'}
+                    </ConfirmButton>
+                  )}
                 </div>
 
                 <TranslationsPanel pieceId={editing} sourceLang={c.lang} />
@@ -3352,7 +3518,14 @@ export function Desk() {
                 {(queueSrc !== 'idle' || auth !== 'in') && queueRows.map((row) => (
                   <tr key={row.id}>
                     <td data-label="Piece">
-                      <a href={row.href}>{row.title}</a>
+                      <button
+                        className="li-btn lib-title"
+                        type="button"
+                        title="Opens this scheduled piece in the editor instead of a public page that is not live yet."
+                        onClick={() => { if (row.id > 0) void openById(row.id); }}
+                      >
+                        {row.title}
+                      </button>
                       {row.sponsored && <span className="chip chip--sponsored">Sponsored</span>}
                     </td>
                     <td data-label="Line">
@@ -3402,7 +3575,14 @@ export function Desk() {
                     {draftRows.map((row) => (
                       <tr key={row.id}>
                         <td data-label="Piece">
-                          <a href={row.href}>{row.title}</a>
+                          <button
+                            className="li-btn lib-title"
+                            type="button"
+                            title="Opens this draft in the editor with its saved text and picture."
+                            onClick={() => { if (row.id > 0) void openById(row.id); }}
+                          >
+                            {row.title}
+                          </button>
                           {row.sponsored && <span className="chip chip--sponsored">Sponsored</span>}
                         </td>
                         <td data-label="Line">
@@ -3410,6 +3590,15 @@ export function Desk() {
                         </td>
                         <td data-label="Set by">{row.setBy}</td>
                         <td className="ta-r" data-label="Action">
+                          <button
+                            className="btn btn--ghost btn--sm"
+                            type="button"
+                            style={{ marginRight: 8 }}
+                            title="Opens this draft in the editor with all its saved words and pictures."
+                            onClick={() => { if (row.id > 0) void openById(row.id); }}
+                          >
+                            Open in editor
+                          </button>
                           <ConfirmButton
                             className="btn btn--ghost btn--sm"
                             question="Publish this piece now?"
