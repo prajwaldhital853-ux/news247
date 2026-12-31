@@ -602,6 +602,52 @@ interface ComposerState {
   when: string;
 }
 
+const EMPTY_PHOTO_NOTE = 'No picture chosen. One image per piece, no gallery and no video.';
+
+const blankComposer = (kind: 'article' | 'news', author = ''): ComposerState => ({
+  kind,
+  title: '',
+  titleCard: '',
+  dek: '',
+  kicker: '',
+  lang: 'en',
+  body: '',
+  label: kind === 'news' ? 'News' : 'Opinion',
+  subject: 'Politics',
+  sub: '',
+  newSub: '',
+  author,
+  place: '',
+  minsOverride: '',
+  url: '',
+  tags: '',
+  breaking: false,
+  featured: false,
+  trending: false,
+  pin: 'Top of the river',
+  img: '',
+  alt: '',
+  credit: '',
+  paid: false,
+  letter: true,
+  clickable: true,
+  headlineSize: '',
+  headlineWeight: '',
+  bodySize: '',
+  pair: null,
+  noAds: false,
+  noPush: false,
+  autoTranslate: true,
+  fbOn: false,
+  fbCaption: '',
+  writerSignoff: false,
+  correction: '',
+  adsEvery: '3',
+  expires: '',
+  publish: 'now',
+  when: nextHourLocal(),
+});
+
 /* ------------------------------------------------------------------ desk */
 
 export function Desk() {
@@ -649,50 +695,9 @@ export function Desk() {
   const trayRef = useRef<HTMLDivElement | null>(null);
 
   /* composer + live preview */
-  const [c, setC] = useState<ComposerState>({
-    kind: 'article',
-    title: 'Kathmandu keeps paying for water it never receives',
-    titleCard: 'Kathmandu keeps paying for water',
-    dek: 'Two decades of tariffs, three unfinished schemes, and no office that answers for the gap.',
-    kicker: 'Analysis',
-    lang: 'en',
-    body: "Kathmandu's water problem is old, and the honesty with which it is described is not.",
-    label: 'Opinion',
-    subject: 'Politics',
-    sub: '',
-    newSub: '',
-    author: 'R. Shrestha',
-    place: 'Kathmandu',
-    minsOverride: '',
-    url: '',
-    tags: 'Water, Federalism',
-    breaking: true,
-    featured: false,
-    trending: false,
-    pin: 'Top of the river',
-    img: 'kathmandu-water',
-    alt: 'A public water tanker parked outside a Kathmandu house.',
-    credit: 'The Melamchu intake at Singati after the 2021 flood',
-    paid: false,
-    letter: true,
-    clickable: true,
-    headlineSize: '',
-    headlineWeight: '',
-    bodySize: '',
-    pair: null,
-    noAds: false,
-    noPush: false,
-    autoTranslate: true,
-    fbOn: false,
-    fbCaption: '',
-    writerSignoff: false,
-    correction: '',
-    adsEvery: '3',
-    expires: '',
-    publish: 'now',
-    when: nextHourLocal(),
-  });
-  const [photoName, setPhotoName] = useState('No picture chosen. One image per piece, no gallery and no video.');
+  const [c, setC] = useState<ComposerState>(() => blankComposer('article'));
+  const [composerReset, setComposerReset] = useState(0);
+  const [photoName, setPhotoName] = useState(EMPTY_PHOTO_NOTE);
   const [uploading, setUploading] = useState(false);
   const [subs, setSubs] = useState<string[]>(BASE_SUBS);
   const [osubs, setOsubs] = useState<string[]>([]);
@@ -722,6 +727,24 @@ export function Desk() {
     setComposerNote('');
   };
 
+  const startBlankPiece = (kind?: 'article' | 'news') => {
+    const nextKind = kind || (c.kind === 'news' ? 'news' : 'article');
+    const held = editing;
+    setEditing(null);
+    setReviewing(false);
+    setLockedBy('');
+    setNotes([]);
+    setNoteDraft('');
+    setComposerNote('');
+    setC(blankComposer(nextKind, me?.name || ''));
+    setMode(nextKind);
+    setPhotoName(EMPTY_PHOTO_NOTE);
+    setComposerReset((n) => n + 1);
+    if (held != null && auth === 'in') {
+      void deskApi(`/api/desk/pieces/${held}/lock/`, { method: 'DELETE' }).catch(() => {});
+    }
+  };
+
   /* The composer holds the bench open, so leaving it is a decision: the seat goes back
      to the screen that opened it and the lock goes with them (1.1). */
   const closeComposer = async () => {
@@ -729,10 +752,16 @@ export function Desk() {
     setTab(returnTab);
   };
 
-  /* The composer remembers the screen that opened it, so its back button has somewhere
-     real to go. */
+  /* Clicking Compose from another screen, or while still holding a saved piece,
+     opens a clean blank editor. Clicking it again on an unsaved new draft leaves
+     what is being typed alone. */
   const goTab = (t: TabName) => {
-    if (t === 'new' && tab !== 'new') setReturnTab(tab);
+    if (t === 'new' && (tab !== 'new' || editing != null)) {
+      if (tab !== 'new') setReturnTab(tab);
+      startBlankPiece();
+      setTab('new');
+      return;
+    }
     setTab(t);
   };
 
@@ -2295,15 +2324,17 @@ export function Desk() {
                   ? `The composer holds piece #${editing}. Saving writes over that piece; the river keeps its place until you do.`
                   : 'Filing a new piece. Nothing leaves the desk until you say so.'}
               </span>
-              {editing != null && (
+              {(editing != null || c.title.trim() !== '' || c.body.replace(/<[^>]+>/g, '').trim() !== '') && (
                 <ConfirmButton
                   className="btn btn--ghost btn--sm"
-                  question="File a new piece instead?"
-                  detail="The composer is cleared and the hold on this piece is released. Anything typed here and not saved is dropped."
-                  title="Clears the composer for a fresh piece and releases the hold on this one."
-                  onConfirm={releasePiece}
+                  question="Start a new blank piece?"
+                  detail={editing != null
+                    ? 'The editor is cleared and the hold on this piece is released. Anything typed here and not saved is dropped.'
+                    : 'Anything typed here and not saved is cleared.'}
+                  title="Clears the editor for a brand new piece and releases the hold on any piece open here."
+                  onConfirm={() => startBlankPiece()}
                 >
-                  File a new piece instead
+                  New blank piece
                 </ConfirmButton>
               )}
             </div>
@@ -3133,7 +3164,7 @@ export function Desk() {
                   </p>
                 </div>
                 {/* keyed by the piece so switching drafts reseeds the field; typing never re-renders it */}
-                <RichEditor key={`rt-${editing ?? 'new'}`} html={c.body} onHtml={(v) => up('body', v)} />
+                <RichEditor key={`rt-${editing ?? 'new'}-${composerReset}`} html={c.body} onHtml={(v) => up('body', v)} />
 
                 <div className="preview-exact" id="preview">
                   <p className="label">Live template preview (the exact public page, before publishing)</p>

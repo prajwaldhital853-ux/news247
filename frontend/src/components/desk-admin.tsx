@@ -851,9 +851,26 @@ export function SectionsPane({ seated, role = 'owner' }: { seated: boolean; role
   if (!seated) return <Offline />;
 
   const patch = async (row: Door, body: Record<string, unknown>) => {
-    const ok = await send(`/api/desk/sections/${row.id}/`, 'PATCH', body);
-    if (!ok) toast('The desk API refused that. The index is unchanged.');
-    else void load();
+    const prev = row as unknown as Record<string, unknown>;
+    const revert: Record<string, unknown> = {};
+    Object.keys(body).forEach((k) => {
+      revert[k] = prev[k];
+    });
+    setRows((list) => list.map((r) => (r.id === row.id ? { ...r, ...body } : r)));
+    try {
+      const res = await deskApi(`/api/desk/sections/${row.id}/`, { method: 'PATCH', body: JSON.stringify(body) });
+      if (!res.ok) {
+        const d: { detail?: string } = await res.json().catch(() => ({}));
+        setRows((list) => list.map((r) => (r.id === row.id ? { ...r, ...revert } : r)));
+        toast(d.detail || 'The desk API refused that. The switch was put back.');
+        return;
+      }
+      const updated = (await res.json()) as Partial<Door>;
+      setRows((list) => list.map((r) => (r.id === row.id ? { ...r, ...updated } : r)));
+    } catch {
+      setRows((list) => list.map((r) => (r.id === row.id ? { ...r, ...revert } : r)));
+      toast('The desk API could not be reached. The switch was put back.');
+    }
   };
 
   const add = async () => {
@@ -947,7 +964,7 @@ export function SectionsPane({ seated, role = 'owner' }: { seated: boolean; role
                 </td>
                 <td data-label="Where it shows">
                   <div className="door-switches">
-                    <label className="door-switch" title={`Switches ${r.label} on or off for readers.`}>
+                    <label className="door-switch" title={editable ? `Switches ${r.label} on or off for readers.` : `Your seat cannot switch ${r.label} in or out of the river; only an owner or that line's editor can.`}>
                       <input
                         className="switch"
                         type="checkbox"
@@ -958,7 +975,7 @@ export function SectionsPane({ seated, role = 'owner' }: { seated: boolean; role
                       />
                       <span>In the river</span>
                     </label>
-                    <label className="door-switch" title={isSubGroup(r.group) ? 'A sub-section sits inside its section page; letter ticks stay the subject beats.' : 'Offer this beat in the letter.'}>
+                    <label className="door-switch" title={isSubGroup(r.group) ? 'A sub-section sits inside its section page; letter ticks stay the subject beats.' : !isOwner ? 'Only an owner switches a beat in or out of the letter.' : 'Offer this beat in the letter.'}>
                       <input
                         className="switch"
                         type="checkbox"
@@ -977,11 +994,11 @@ export function SectionsPane({ seated, role = 'owner' }: { seated: boolean; role
                       <input type="checkbox" className="switch" aria-label={`Ads in ${r.label}`} disabled={!isOwner} checked={r.ads_on !== false} onChange={(e) => void patch(r, { ads_on: e.target.checked })} />
                       <span>Ads</span>
                     </label>
-                    <label className="door-switch" title="Allow automatic push alerts for pieces in this section.">
+                    <label className="door-switch" title={editable ? 'Allow automatic push alerts for pieces in this section.' : `Your seat cannot change push alerts for ${r.label}.`}>
                       <input type="checkbox" className="switch" aria-label={`Push alerts for ${r.label}`} disabled={!editable} checked={r.alerts_on !== false} onChange={(e) => void patch(r, { alerts_on: e.target.checked })} />
                       <span>Push alerts</span>
                     </label>
-                    <label className="door-switch" title="Translate pieces published in this section automatically.">
+                    <label className="door-switch" title={editable ? 'Translate pieces published in this section automatically.' : `Your seat cannot change auto-translate for ${r.label}.`}>
                       <input type="checkbox" className="switch" aria-label={`Auto-translate ${r.label}`} disabled={!editable} checked={r.auto_translate !== false} onChange={(e) => void patch(r, { auto_translate: e.target.checked })} />
                       <span>Auto-translate</span>
                     </label>
