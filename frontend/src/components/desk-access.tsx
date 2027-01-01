@@ -18,7 +18,8 @@ type State = 'default' | 'allow' | 'deny';
 const CYCLE: Record<State, State> = { default: 'allow', allow: 'deny', deny: 'default' };
 
 export const ROLE_LABEL: Record<string, string> = {
-  owner: 'Owner / super admin',
+  owner: 'Owner',
+  superadmin: 'Administrator (Super Admin)',
   editor: 'Editor',
   reporter: 'Reporter / author',
   contributor: 'Contributor',
@@ -27,8 +28,37 @@ export const ROLE_LABEL: Record<string, string> = {
   news: 'News editor',
 };
 
-const ROLES = Object.keys(ROLE_LABEL) as Role[];
-const GRANT_ROLES: Role[] = ['owner', 'opinion', 'news', 'reporter', 'contributor'];
+export const ROLE_NOTES: Record<string, string> = {
+  owner: 'Above every other role. Publishes and features on Opinion and News, and holds every power over staff accounts: view, edit details and roles, reduce permissions, suspend at once, delete permanently, override an Administrator, revoke an Administrator\'s access, and restore access.',
+  superadmin: 'Runs website maintenance and technical support, creates staff accounts, manages publishing permissions and content workflows, and handles website operations. Never publishes or features: articles belong to Opinion Editors and news to News Editors (and the Owner).',
+  opinion: 'Publishes and features opinion articles, manages labels, subjects, Opinion top placement and alerts. Cannot publish news.',
+  news: 'Publishes and schedules news items, tags and sub-sections. Cannot publish or feature opinion articles.',
+  reporter: 'Files news drafts under their own byline only. An editor or the Owner approves and publishes.',
+  contributor: 'Drafts only; cannot publish or feature. Not offered for new seats.',
+  editor: 'Works both content lines and approves what reporters file (earlier seat type, kept for existing holders).',
+  admanager: 'Opens the ad slots and nothing else (earlier seat type, kept for existing holders).',
+};
+
+const GUIDE_ROLES = ['owner', 'superadmin', 'opinion', 'news', 'reporter', 'contributor'];
+const OWNER_ROLES: Role[] = ['owner', 'superadmin', 'opinion', 'news', 'reporter'];
+const SUPERADMIN_ROLES: Role[] = ['opinion', 'news', 'reporter'];
+
+function isManagerRole(role: string | undefined): boolean {
+  return role === 'owner' || role === 'superadmin';
+}
+
+function canReachRow(callerRole: string | undefined, targetRole: string): boolean {
+  if (callerRole === 'owner') return true;
+  if (callerRole === 'superadmin') return targetRole !== 'owner' && targetRole !== 'superadmin';
+  return false;
+}
+
+/* A legacy row still on Contributor (or Editor) shows its own value selected, and
+   picking anything else moves it off for good because that value is not in `base`. */
+function roleOptionsFor(callerRole: string | undefined, current?: string): string[] {
+  const base: string[] = callerRole === 'owner' ? OWNER_ROLES : SUPERADMIN_ROLES;
+  return current && base.indexOf(current) === -1 ? [current, ...base] : base;
+}
 
 /* One door, one key: the roster screen is the Seats row of the desk's own
    catalogue, and the server insists on it for every write below. */
@@ -79,6 +109,7 @@ export function roleKeys(catalogue: Catalogue | null, role: string): string[] {
 
 export function AccessPane({ seated }: { seated: boolean }) {
   const { can, isOwner, session, noteGate } = useSession();
+  const callerRole = session?.role;
   const [seats, setSeats] = useState<Seat[] | null>(null);
   const [counts, setCounts] = useState<Record<string, number> | null>(null);
   const [catalogue, setCatalogue] = useState<Catalogue | null>(null);
@@ -143,6 +174,7 @@ export function AccessPane({ seated }: { seated: boolean }) {
         catalogue={catalogue}
         labelOf={labelOf}
         isOwner={isOwner}
+        callerRole={callerRole}
         mine={picked === session?.user.username}
         onChanged={load}
         onBack={() => setPicked(null)}
@@ -180,6 +212,15 @@ export function AccessPane({ seated }: { seated: boolean }) {
           noteGate={noteGate}
         />
       )}
+
+      <div className="block">
+        <h3>Roles on this desk</h3>
+        {GUIDE_ROLES.map((key) => (
+          <p className="hint" key={key} style={{ margin: '4px 0' }}>
+            <b>{ROLE_LABEL[key]}:</b> {ROLE_NOTES[key]}
+          </p>
+        ))}
+      </div>
 
       <div className="lib-bar">
         <div className="lib-chips">
@@ -228,7 +269,7 @@ export function AccessPane({ seated }: { seated: boolean }) {
         <div className="block daccess">
           <p className="hint">
             News Editor seats active: {seats.filter((r) => r.role === 'news' && r.is_enabled).length} (3 to 5 recommended to start; create as many as needed).
-            Reporters and contributors file drafts only. New grants use only the five current roles.
+            Reporters file drafts only. Contributor is not offered for new seats.
           </p>
           <table className="table table--stack" id="rosterTable">
             <thead>
@@ -247,7 +288,7 @@ export function AccessPane({ seated }: { seated: boolean }) {
             <tbody>
               {seats.map((row) => {
                 const mine = row.username === session?.user.username;
-                const editable = can(GATE) && isOwner && !mine;
+                const editable = can(GATE) && canReachRow(callerRole, row.role) && !mine;
                 return (
                   <tr key={row.username}>
                     <td data-label="Seat">
@@ -270,7 +311,7 @@ export function AccessPane({ seated }: { seated: boolean }) {
                           ? <span className="chip chip--on">Authenticator set</span>
                           : <span className="chip chip--clock">No authenticator</span>}
                         {row.must_change_password && <span className="chip chip--clock">Password not theirs yet</span>}
-                        {!isOwner && <span className="chip">Above your reach</span>}
+                        {!canReachRow(callerRole, row.role) && <span className="chip">Above your reach</span>}
                         {mine && <span className="chip">You</span>}
                       </div>
                     </td>
@@ -279,7 +320,7 @@ export function AccessPane({ seated }: { seated: boolean }) {
                         <button type="button" className="btn btn--ghost btn--sm" title="Opens the seat screen for this person." onClick={() => setPicked(row.username)}>
                           Open
                         </button>
-                        <button type="button" className="btn btn--ghost btn--sm" title="Opens this seat so its screens can be changed. Only an Owner seat that holds the roster key can use it, and not on their own seat."
+                        <button type="button" className="btn btn--ghost btn--sm" title="Opens this seat so its screens can be changed. Only an Owner seat, or an Administrator seat on staff below it, can use it, and not on their own seat."
                           disabled={!editable}
                           onClick={() => setPicked(row.username)}
                         >
@@ -293,7 +334,7 @@ export function AccessPane({ seated }: { seated: boolean }) {
             </tbody>
           </table>
           <p className="hint" style={{ marginTop: 6 }}>
-            {seats.length} seats on this publication. Only an Owner seat creates, moves or ends one.
+            {seats.length} seats on this publication. Owner moves any seat; Administrator (Super Admin) creates and moves staff below it.
           </p>
         </div>
       )}
@@ -327,7 +368,8 @@ function GrantForm({
   onError: (err: unknown) => void;
   noteGate: (err: unknown) => boolean;
 }) {
-  const { isOwner } = useSession();
+  const { session } = useSession();
+  const callerRole = session?.role;
   const [mode, setMode] = useState<'new' | 'existing'>('new');
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
@@ -446,19 +488,11 @@ function GrantForm({
             className="select" id="grantRole" value={role}
             onChange={(event) => setRole(event.target.value)}
           >
-            {(isOwner ? GRANT_ROLES : [role]).map((value) => (
+            {roleOptionsFor(callerRole).map((value) => (
               <option key={value} value={value}>{ROLE_LABEL[value] || value}</option>
             ))}
           </select>
-          <p className="hint">
-            {role === 'reporter' || role === 'contributor'
-              ? 'Reporters and contributors file drafts only. They cannot publish, feature or schedule.'
-              : role === 'news'
-                ? 'News Editor publishes and schedules news items, tags and sub-sections. Create 3 to 5 to start, or as many as needed.'
-                : role === 'opinion'
-                  ? 'Opinion Editor publishes opinion articles, manages labels, alerts and Opinion top placement, but cannot publish news.'
-                  : 'Owner / Super Admin holds full control over both content lines, seats, ads, alerts and settings.'}
-          </p>
+          <p className="hint">{ROLE_NOTES[role] || ''}</p>
         </div>
       </div>
       {mode === 'new' && (
@@ -483,7 +517,7 @@ function GrantForm({
         </div>
       )}
       {role === 'owner' ? (
-        <p className="note">An Owner is the super admin and opens every screen, so there is nothing to tick.</p>
+        <p className="note">An Owner opens every screen on the desk, so there is nothing to tick.</p>
       ) : (
         <div className="daccess-screens">
           <div className="daccess-screens-head">
@@ -545,13 +579,53 @@ function GrantForm({
  * they open"; this is where a role, a screen or a door is actually signed, and it
  * is far enough from the list that a scroll cannot carry it away mid-click.
  */
+function AccountDetails({ seat, busy, onSave }: {
+  seat: Seat;
+  busy: boolean;
+  onSave: (body: { name: string; email: string }) => Promise<void>;
+}) {
+  const [name, setName] = useState(seat.name === seat.username ? '' : seat.name);
+  const [email, setEmail] = useState(seat.email || '');
+  const dirty = name.trim() !== (seat.name === seat.username ? '' : seat.name) || email.trim().toLowerCase() !== (seat.email || '').toLowerCase();
+  return (
+    <div className="block" style={{ marginTop: 10 }}>
+      <h3>Account details</h3>
+      <div className="grid-2">
+        <div className="field">
+          <label className="label" htmlFor="seatFullName">Name</label>
+          <input className="input" id="seatFullName" value={name} autoComplete="off"
+            onChange={(e) => setName(e.target.value)} placeholder={seat.username} />
+        </div>
+        <div className="field">
+          <label className="label" htmlFor="seatLoginEmail">Email (sign-in address)</label>
+          <input className="input" id="seatLoginEmail" type="email" value={email} autoComplete="off"
+            onChange={(e) => setEmail(e.target.value)} />
+        </div>
+      </div>
+      <ConfirmButton
+        question={`Save account details for @${seat.username}?`}
+        detail={email.trim().toLowerCase() !== seat.email.toLowerCase()
+          ? `Their sign-in address becomes ${email.trim().toLowerCase()}. They use the new address at their next sign-in.`
+          : 'Only the display name changes; their sign-in address stays as it is.'}
+        className="btn btn--sm"
+        title="Saves the name and email on this staff account. They use the new email to sign in next time."
+        disabled={busy || !dirty || !email.trim()}
+        onConfirm={() => onSave({ name: name.trim(), email: email.trim() })}
+      >
+        Save details
+      </ConfirmButton>
+    </div>
+  );
+}
+
 function SeatDesk({
-  username, catalogue, labelOf, isOwner, mine, onChanged, onBack,
+  username, catalogue, labelOf, isOwner, callerRole, mine, onChanged, onBack,
 }: {
   username: string;
   catalogue: Catalogue | null;
   labelOf: (key: string) => string;
   isOwner: boolean;
+  callerRole?: string;
   mine: boolean;
   onChanged: () => void;
   onBack: () => void;
@@ -578,7 +652,7 @@ function SeatDesk({
     load();
   }, [load]);
 
-  const editable = can(GATE) && isOwner && !mine;
+  const editable = can(GATE) && canReachRow(callerRole, seat?.role || '') && !mine;
 
   const mutate = useCallback(
     async (path: string, body: Record<string, unknown>, done: string) => {
@@ -684,8 +758,12 @@ function SeatDesk({
               shut the door you are standing in.
             </p>
           )}
-          {!isOwner && !mine && (
-            <p className="note">Only an Owner seat moves another seat. This view reads, it does not sign.</p>
+          {!mine && !editable && (
+            <p className="note">
+              {isManagerRole(callerRole)
+                ? 'Only the Owner moves an Owner or Administrator seat. This view reads, it does not sign.'
+                : 'Only an Owner or Administrator (Super Admin) seat moves another seat. This view reads, it does not sign.'}
+            </p>
           )}
 
           {editable && (
@@ -694,20 +772,27 @@ function SeatDesk({
               <AskSelect
                 id="seatRole"
                 value={seat.role}
-                disabled={busy || seat.role === 'owner'}
-                options={(GRANT_ROLES as string[]).indexOf(seat.role) !== -1 ? GRANT_ROLES : [seat.role as Role, ...GRANT_ROLES]}
+                disabled={busy}
+                options={roleOptionsFor(callerRole, seat.role)}
                 title={`Change @${seat.username} to a ${ROLE_LABEL[seat.role]} seat?`}
                 body="The screens they reach move with the role. Nothing else about the account changes, and the next sign-in still needs their authenticator."
                 onPick={(next) => mutate(`admin/staff/${seat.username}/`, { role: next },
                   `${seat.username} is now a ${ROLE_LABEL[next]}.`)}
               />
-              {seat.role === 'owner' && (
-                <p className="hint">An Owner seat holds every screen; there is nothing to narrow it to.</p>
-              )}
+              <p className="hint">{ROLE_NOTES[seat.role] || ''}</p>
             </div>
           )}
 
-          {can(GATE) && isOwner && (
+          {editable && (
+            <AccountDetails
+              key={`${seat.username}:${seat.email}:${seat.name}`}
+              seat={seat}
+              busy={busy}
+              onSave={(body) => mutate(`admin/staff/${seat.username}/`, body, `${seat.username}'s account details are saved.`)}
+            />
+          )}
+
+          {can(GATE) && isManagerRole(callerRole) && canReachRow(callerRole, seat.role) && (
             <ConfirmButton
               question={seat.is_enabled
                 ? `Switch @${seat.username}'s seat off?`
@@ -729,7 +814,7 @@ function SeatDesk({
             </ConfirmButton>
           )}
 
-          {can(GATE) && isOwner && seat.enrolled && (
+          {can(GATE) && isManagerRole(callerRole) && canReachRow(callerRole, seat.role) && seat.enrolled && (
             <ConfirmButton
               question={`Unbind @${seat.username}'s authenticator?`}
               detail="The code on their phone stops working at once. They must scan a new one at the next sign-in, and the recovery codes you gave them still work until then."
@@ -743,7 +828,7 @@ function SeatDesk({
             </ConfirmButton>
           )}
 
-          {can(GATE) && isOwner && seat.is_enabled && !mine && (
+          {can(GATE) && canReachRow(callerRole, seat.role) && seat.is_enabled && !mine && (
             <ConfirmButton
               question={`End @${seat.username}'s access to the desk?`}
               detail="Every open session is revoked immediately and the seat cannot be signed back in. Their reader account and their letters are not touched, this only shuts the desk door."
@@ -762,7 +847,7 @@ function SeatDesk({
         <div className="dseat-keys">
           <h3>Screens</h3>
           {seat.role === 'owner' ? (
-            <p className="note">An Owner is the super admin and holds all {seat.permissions.length} screens.</p>
+            <p className="note">An Owner holds all {seat.permissions.length} screens on the desk.</p>
           ) : !editable ? (
             <div className="dkey-list">
               {seat.permissions.map((key) => (
@@ -827,7 +912,7 @@ function AskSelect({
 }: {
   id: string;
   value: string;
-  options: Role[];
+  options: string[];
   title: string;
   body: string;
   disabled: boolean;
@@ -838,10 +923,9 @@ function AskSelect({
   return (
     <>
       <select
-        className="select" id={id} defaultValue={value} disabled={disabled || working}
+        className="select" id={id} value={value} disabled={disabled || working}
         onChange={(event) => {
           setNext(event.target.value);
-          event.target.value = value;
         }}
       >
         {options.map((role) => (

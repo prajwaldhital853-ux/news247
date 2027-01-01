@@ -2,7 +2,7 @@
 
 /** The ladder on the staff roster: owner, editor, reporter, contributor, ad manager,
     and the two line editors the first desk kept. */
-export type Role = 'owner' | 'editor' | 'reporter' | 'contributor' | 'admanager' | 'opinion' | 'news';
+export type Role = 'owner' | 'superadmin' | 'editor' | 'reporter' | 'contributor' | 'admanager' | 'opinion' | 'news';
 
 /** Every sentence the API is allowed to answer a write with, so the shell can tell a
     closed door apart from a wrong password without reading prose. */

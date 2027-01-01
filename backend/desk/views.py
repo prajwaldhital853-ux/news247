@@ -745,7 +745,8 @@ def piece_bulk(request):
 
 
 REVIEW_ROLE_LABELS = {
-    'owner': 'Super Admin',
+    'owner': 'Owner',
+    'superadmin': 'Administrator (Super Admin)',
     'editor': 'Editor',
     'opinion': 'Opinion editor',
     'news': 'News editor',
@@ -930,9 +931,11 @@ def seats(request):
         return Response({'detail': 'Staff only.'}, status=403)
     if request.method == 'GET':
         return Response({'seats': SeatSerializer(Seat.objects.select_related('user'), many=True).data})
-    if role != 'owner':
+    if role not in ('owner', 'superadmin'):
         # A closed door goes grey, not missing (8.6).
         return Response({'detail': 'Your role cannot open this desk.'}, status=403)
+    if role == 'superadmin' and request.data.get('role') not in ('opinion', 'news', 'reporter'):
+        return Response({'detail': 'Administrator seats open Opinion Editor, News Editor and Reporter roles only.'}, status=403)
     serializer = SeatSerializer(data=request.data, context={'request': request})
     if not serializer.is_valid():
         return Response(serializer.errors, status=400)
@@ -1608,7 +1611,7 @@ def seat_edit(request, seat_id):
         audit(request.user, 'seat_delete', name)
         return Response({'ok': True})
     moved = []
-    if 'role' in request.data and request.data['role'] in ('owner', 'opinion', 'news', 'reporter', 'contributor'):
+    if 'role' in request.data and request.data['role'] in ('owner', 'superadmin', 'opinion', 'news', 'reporter'):
         old_role = seat.role
         seat.role = request.data['role']
         seat.save()

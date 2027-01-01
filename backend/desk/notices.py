@@ -23,6 +23,7 @@ ROLE_KINDS = {
     'opinion': ('review', 'scheduled', 'inbox', 'alerts'),
     'reporter': ('inbox',),
     'contributor': ('inbox',),
+    'superadmin': (),
     'admanager': (),
 }
 

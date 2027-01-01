@@ -26,8 +26,11 @@ from .journal import record
 from .models import StaffAccount
 
 ROLES = {choice for choice, _label in StaffAccount.Role.choices}
-# 8.1 three publishing roles plus 8.2 filing-only reporters and contributors; legacy editor/admanager rows keep working.
-GRANTABLE_ROLES = ('owner', 'opinion', 'news', 'reporter', 'contributor')
+# New seats: Owner, Administrator (Super Admin) and the publishing/filing desk roles.
+# Contributor is retired for new grants (client 4:44 note); legacy contributor rows
+# keep working until moved to another role. Editor/admanager rows likewise stay legacy.
+GRANTABLE_ROLES = ('owner', 'superadmin', 'opinion', 'news', 'reporter')
+_ROLE_ERROR = 'Choose Owner, Administrator (Super Admin), Opinion Editor, News Editor or Reporter.'
 # The username is what the person types at the door, so it is checked here rather
 # than trusted to a form in the console: dots and underscores only, and nothing
 # that reads as two accounts when said out loud.
@@ -78,7 +81,10 @@ def _clean_keys(values, field):
 
 
 def _superadmins_left(exclude_pk=None):
-    rows = StaffAccount.objects.filter(is_enabled=True, user__is_superuser=True, user__is_active=True)
+    rows = StaffAccount.objects.filter(
+        Q(user__is_superuser=True) | Q(role=StaffAccount.Role.OWNER),
+        is_enabled=True, user__is_active=True,
+    )
     if exclude_pk:
         rows = rows.exclude(pk=exclude_pk)
     return rows.count()
@@ -127,10 +133,12 @@ def _target(request, username):
     staff = StaffAccount.objects.filter(user=user).first()
     target_role = user_role(user, staff)
     if target_role is not None and target_role not in rbac.MANAGEABLE[caller.effective_role]:
-        return staff, caller, rbac.denial(
-            'permission_required',
-            'Only the Owner moves seats.',
+        detail = (
+            'Only the Owner can move an Owner or Administrator seat.'
+            if caller.effective_role == rbac.SUPERADMIN
+            else 'Only an Owner or Administrator seat moves staff accounts.'
         )
+        return staff, caller, rbac.denial('permission_required', detail)
     return staff, caller, None
 
 
@@ -185,11 +193,11 @@ def staff_directory(request):
 def staff_grant(request):
     """Give an existing account a seat: role, optional extra keys, optional deny list."""
     username = (request.data.get('username') or '').strip()
-    role = (request.data.get('role') or StaffAccount.Role.CONTRIBUTOR).strip()
+    role = (request.data.get('role') or '').strip()
     if not username:
         return Response({'detail': 'Choose the account by username.'}, status=400)
     if role not in GRANTABLE_ROLES:
-        return Response({'detail': 'Choose a role: Owner, Opinion Editor, News Editor, Reporter or Contributor (8.1, 8.2).'}, status=400)
+        return Response({'detail': _ROLE_ERROR}, status=400)
     user = User.objects.filter(username__iexact=username).first()
     if user is None:
         return Response(
@@ -202,7 +210,7 @@ def staff_grant(request):
     if error is not None:
         return error
     if role not in rbac.MANAGEABLE[caller.effective_role]:
-        return rbac.denial('permission_required', 'Only the Owner hands out seats.')
+        return rbac.denial('permission_required', 'Your seat cannot hand out that role.')
     if _editing_self(existing, caller) and user_role(user, existing) != role:
         return Response(_SELF_EDIT, status=400)
     try:
@@ -217,7 +225,7 @@ def staff_grant(request):
     staff.revoked_at = None
     staff.granted_by = caller.user
     if role != rbac.OWNER:
-        # A superadmin holds everything; storing grants on that seat would be a
+        # An Owner holds every screen; storing grants on that seat would be a
         # second, contradicting answer to the same question.
         staff.granted_keys = granted_keys
         staff.denied_keys = denied_keys
@@ -247,16 +255,16 @@ def staff_create(request):
     username = (data.get('username') or '').strip()
     name = (data.get('name') or '').strip()[:60]
     email = (data.get('email') or '').strip().lower()
-    role = (data.get('role') or StaffAccount.Role.CONTRIBUTOR).strip()
+    role = (data.get('role') or '').strip()
     password = str(data.get('password') or '')
 
     if not _USERNAME.match(username):
         return Response({'detail': 'Use 3-30 letters, numbers, dots or underscores for the username.'}, status=400)
     if role not in GRANTABLE_ROLES:
-        return Response({'detail': 'Choose a role: Owner, Opinion Editor, News Editor, Reporter or Contributor (8.1, 8.2).'}, status=400)
+        return Response({'detail': _ROLE_ERROR}, status=400)
     caller = request.staff_account
     if role not in rbac.MANAGEABLE[caller.effective_role]:
-        return rbac.denial('permission_required', 'Only the Owner hands out seats.')
+        return rbac.denial('permission_required', 'Your seat cannot hand out that role.')
     if User.objects.filter(username__iexact=username).exists():
         return Response({'detail': f'The username {username} is already taken on the platform.'}, status=409)
     # The address is not a nicety. Staff sign in with it and nothing else, and it
@@ -328,23 +336,49 @@ def staff_update(request, username):
     if staff is None:
         return Response(_NO_SEAT, status=400)
     data = request.data
-    if _editing_self(staff, caller) and any(field in data for field in ('role', 'granted_keys', 'denied_keys')):
+    if _editing_self(staff, caller) and any(field in data for field in ('role', 'granted_keys', 'denied_keys', 'name', 'email')):
         return Response(_SELF_EDIT, status=400)
     fields = []
+    user_fields = []
     detail_parts = []
 
     if 'role' in data:
         role = (data.get('role') or '').strip()
         if role not in GRANTABLE_ROLES:
-            return Response({'detail': 'Choose a role: Owner, Opinion Editor, News Editor, Reporter or Contributor (8.1, 8.2).'}, status=400)
+            return Response({'detail': _ROLE_ERROR}, status=400)
         if role not in rbac.MANAGEABLE[caller.effective_role]:
-            return rbac.denial('permission_required', 'Only the Owner sets a seat\'s role.')
+            return rbac.denial('permission_required', 'Your seat cannot set that role.')
+        if staff.user.is_superuser and role != rbac.OWNER:
+            return Response({'detail': 'This platform superuser login always holds the Owner role.'}, status=400)
         if staff.effective_role == rbac.OWNER and role != rbac.OWNER and _superadmins_left(staff.pk) == 0:
             return Response(_LAST_CLIENT, status=400)
         old_role = staff.role
         staff.role = role
         fields.append('role')
         detail_parts.append(f'role: {old_role} -> {role}')
+
+    if 'name' in data:
+        name = str(data.get('name') or '').strip()[:60]
+        staff.user.first_name = name
+        user_fields.append('first_name')
+        detail_parts.append('name updated')
+
+    if 'email' in data:
+        email = str(data.get('email') or '').strip().lower()
+        if not email:
+            return Response({'detail': 'A staff account needs an email address: it signs the person in.'}, status=400)
+        try:
+            validate_email(email)
+        except DjangoValidationError:
+            return Response({'detail': 'That is not an email address.'}, status=400)
+        if User.objects.filter(email__iexact=email).exclude(pk=staff.user.pk).exists():
+            return Response({'detail': 'That email address already belongs to an account.'}, status=400)
+        staff.user.email = email
+        user_fields.append('email')
+        detail_parts.append('email updated')
+
+    if user_fields:
+        staff.user.save(update_fields=user_fields)
 
     if 'is_enabled' in data:
         enabled = bool(data.get('is_enabled'))
@@ -366,9 +400,10 @@ def staff_update(request, username):
                 return Response({'detail': str(exc)}, status=400)
             fields.append(field)
 
-    if not fields:
+    if not fields and not user_fields:
         return Response({'detail': 'Nothing to change.'}, status=400)
-    staff.save(update_fields=fields)
+    if fields:
+        staff.save(update_fields=fields)
     if not staff.is_enabled and staff.user.is_staff:
         # Turning a seat off is also taking the console away in the main app,
         # where the same `is_staff` flag opens the admin endpoints.

@@ -1,10 +1,10 @@
 """Role-based access control for the desk console.
 
-Seven seats, one catalogue. The Owner is the super admin and holds every key,
-and is the only seat that may create or move other seats. An editor works every
-desk but the ad board and the roster; a reporter or a news editor writes and
-publishes news, a contributor files opinion, an opinion editor also owns the
-sections and the audience desks, and the ad manager holds the ad board alone.
+Owner sits above every other seat and holds every key. Administrator (Super Admin)
+runs accounts, permissions and site upkeep, with no publishing or featuring. An
+editor works every desk but the ad board and the roster; a reporter or a news editor
+writes and publishes news, a contributor files opinion, an opinion editor also owns
+the sections and the audience desks, and the ad manager holds the ad board alone.
 
 The catalogue is data, not code: it mirrors the desk's own screen table, so the
 drawer renders its toggles from `/api/admin/permissions/` and a new screen later
@@ -19,6 +19,7 @@ from .models import StaffAccount
 from .tokens import ADMIN_COOKIE, read_admin_token
 
 OWNER = StaffAccount.Role.OWNER
+SUPERADMIN = StaffAccount.Role.SUPERADMIN
 EDITOR = StaffAccount.Role.EDITOR
 REPORTER = StaffAccount.Role.REPORTER
 CONTRIBUTOR = StaffAccount.Role.CONTRIBUTOR
@@ -27,7 +28,8 @@ OPINION = StaffAccount.Role.OPINION
 NEWS = StaffAccount.Role.NEWS
 
 ROLE_LABELS = {
-    OWNER: 'Owner / super admin',
+    OWNER: 'Owner',
+    SUPERADMIN: 'Administrator (Super Admin)',
     EDITOR: 'Editor',
     REPORTER: 'Reporter / author',
     CONTRIBUTOR: 'Contributor',
@@ -50,7 +52,7 @@ GROUPS = (
 # key, label, group, roles holding it by default. One row per desk screen, and
 # the role list is the desk's own per-seat screen table read as data.
 CATALOG = (
-    ('dashboard', 'Dashboard', 'dashboard', (OWNER, EDITOR, ADMANAGER)),
+    ('dashboard', 'Dashboard', 'dashboard', (OWNER, SUPERADMIN, EDITOR, ADMANAGER)),
     ('today', 'Today', 'news', (OWNER, EDITOR, REPORTER, CONTRIBUTOR, OPINION, NEWS)),
     ('new', 'Compose', 'news', (OWNER, EDITOR, REPORTER, CONTRIBUTOR, OPINION, NEWS)),
     ('scheduled', 'Schedule', 'news', (OWNER, EDITOR, REPORTER, OPINION, NEWS)),
@@ -63,8 +65,8 @@ CATALOG = (
     ('alerts', 'Alerts', 'audience', (OWNER, OPINION)),
     ('readers', 'Readers', 'audience', (OWNER, EDITOR, OPINION)),
     ('inbox', 'Inbox', 'mail', (OWNER, EDITOR, REPORTER, CONTRIBUTOR, OPINION, NEWS)),
-    ('editors', 'Seats', 'admin', (OWNER,)),
-    ('activity', 'Activity', 'admin', (OWNER, EDITOR)),
+    ('editors', 'Seats', 'admin', (OWNER, SUPERADMIN)),
+    ('activity', 'Activity', 'admin', (OWNER, EDITOR, SUPERADMIN)),
 )
 
 ALL_KEYS = tuple(key for key, _label, _group, _roles in CATALOG)
@@ -75,11 +77,12 @@ ROLE_DEFAULTS = {
     role: frozenset(key for key, _label, _group, roles in CATALOG if role in roles)
     for role in ROLE_LABELS
 }
-# What a caller holding each key is allowed to do to a roster row of each role.
-# The Owner is the only seat that creates or moves seats: the dropdown is theirs
-# alone, and every other seat reaches nobody.
+# What a caller is allowed to do to a roster row of each role. Owner reaches every
+# row (never its own role or screen list, which is guarded in views_staff). Super
+# Admin reaches staff below it and never an Owner or another Administrator seat.
 MANAGEABLE = {
-    OWNER: {OWNER, EDITOR, REPORTER, CONTRIBUTOR, ADMANAGER, OPINION, NEWS},
+    OWNER: {OWNER, SUPERADMIN, EDITOR, REPORTER, CONTRIBUTOR, ADMANAGER, OPINION, NEWS},
+    SUPERADMIN: {EDITOR, REPORTER, CONTRIBUTOR, ADMANAGER, OPINION, NEWS},
     EDITOR: set(),
     REPORTER: set(),
     CONTRIBUTOR: set(),

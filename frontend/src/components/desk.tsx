@@ -20,7 +20,7 @@ import type { DeskPiece } from './desk-admin';
 
 /* ------------------------------------------------------------------ roles */
 
-type Role = 'owner' | 'editor' | 'reporter' | 'contributor' | 'admanager' | 'opinion' | 'news';
+type Role = 'owner' | 'superadmin' | 'editor' | 'reporter' | 'contributor' | 'admanager' | 'opinion' | 'news';
 type TabName =
   | 'dashboard'
   | 'today'
@@ -44,6 +44,7 @@ type Src = 'idle' | 'api' | 'mock';
    only (5). */
 const PERMS: Record<Role, TabName[]> = {
   owner: ['dashboard', 'today', 'new', 'scheduled', 'library', 'history', 'sections', 'homepage', 'taxonomy', 'ads', 'alerts', 'readers', 'inbox', 'editors', 'activity'],
+  superadmin: ['dashboard', 'editors', 'activity'],
   editor: ['dashboard', 'today', 'new', 'scheduled', 'library', 'history', 'sections', 'taxonomy', 'alerts', 'readers', 'inbox', 'activity'],
   reporter: ['today', 'new', 'library', 'history', 'inbox'],
   contributor: ['today', 'new', 'library', 'history', 'inbox'],
@@ -53,7 +54,8 @@ const PERMS: Record<Role, TabName[]> = {
 };
 
 const ROLE_NOTES: Record<Role, string> = {
-  owner: 'Super admin: every desk, and the only role that can create seats.',
+  owner: 'Owner: every desk and publishing line, and full authority over every seat including Administrator.',
+  superadmin: 'Administrator (Super Admin): staff accounts, publishing permissions and workflows, and site operations. Does not publish.',
   editor: 'Editor: works both lines, approves what reporters file, and publishes.',
   reporter: 'Reporter: files news under their own byline. An editor decides what publishes.',
   contributor: 'Contributor: files opinion under their own byline. An editor decides what publishes.',
@@ -64,15 +66,16 @@ const ROLE_NOTES: Record<Role, string> = {
 
 /* The seats the owner can hand out, by the value the API stores. */
 const SEAT_ROLES: [string, string][] = [
-  ['owner', 'Owner / Super Admin'],
+  ['owner', 'Owner'],
+  ['superadmin', 'Administrator (Super Admin)'],
   ['opinion', 'Opinion editor'],
   ['news', 'News editor'],
   ['reporter', 'Reporter (drafts only)'],
-  ['contributor', 'Contributor (drafts only)'],
 ];
 
 const SEAT_LABEL: Record<string, string> = {
-  owner: 'Owner / Super Admin',
+  owner: 'Owner',
+  superadmin: 'Administrator (Super Admin)',
   editor: 'Editor',
   reporter: 'Reporter / author',
   contributor: 'Contributor',
