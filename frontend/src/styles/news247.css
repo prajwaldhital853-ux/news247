@@ -2329,7 +2329,7 @@ svg.donut { width: 132px; height: 132px; flex: none; }
 /* Saved-copy status and reader's explicit original-text choice (5.3, 5.9, 5.10). */
 .tr-note {
   margin-top: 16px; padding: 13px 15px; max-width: 680px;
-  border: 1px solid var(--line); border-left: 3px solid var(--accent);
+  border: 1px solid var(--line);
   background: var(--field); font-family: var(--sans);
   display: flex; flex-direction: column; align-items: flex-start; gap: 10px;
 }
@@ -2337,10 +2337,13 @@ svg.donut { width: 132px; height: 132px; flex: none; }
 .tr-note .tr-note-k { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
 .tr-lang-bar { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; }
 .tr-lang-bar span { flex: 1 1 260px; font-size: 13.5px; color: var(--muted); }
+/* The bar's button is pinned in both states so its letters never sit on their own colour:
+   field at rest, ink filled with paper letters on hover. */
+.tr-note .btn--ghost { background: var(--field); border-color: var(--line); color: var(--ink); }
+.tr-note .btn--ghost:hover { background: var(--ink); border-color: var(--ink); color: var(--paper); }
 
 /* Right-to-left readiness (Arabic and other RTL scripts when enabled via EDITION_LANGUAGES). */
 [dir="rtl"] .read, [dir="rtl"] .prose, [dir="rtl"] .tr-note { text-align: right; }
-[dir="rtl"] .tr-note { border-left: 1px solid var(--line); border-right: 3px solid var(--accent); }
 [dir="rtl"] .toolbar, [dir="rtl"] .byline, [dir="rtl"] .kicker-row { direction: rtl; }
 [dir="rtl"] .toolbar-k, [dir="rtl"] .kicker, [dir="rtl"] .chip { letter-spacing: 0; }
 
