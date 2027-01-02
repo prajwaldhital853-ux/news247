@@ -2387,10 +2387,10 @@ svg.donut { width: 132px; height: 132px; flex: none; }
   .mark-name { font-size: 17px; }
 }
 
-/* 14.5: river rows stay compact while keeping the exact 2.2 element sequence.
-   The crop is bounded by its own width, never clamped by a height, so a wide column
-   cannot squash the picture into a band. */
-.card--seq .shot { width: min(100%, 540px); aspect-ratio: 16 / 9; max-height: none; margin-top: 10px; }
+/* 14.5: a river row keeps the exact 2.2 element sequence, and its picture covers the
+   column the way the lead's does. The crop is bounded by its own width, never clamped by
+   a height, so a wide column cannot squash it into a band. */
+.card--seq .shot { width: 100%; aspect-ratio: 16 / 9; max-height: none; margin-top: 12px; }
 .feature--seq .shot { width: 100%; aspect-ratio: 21 / 9; max-height: none; }
 
 /* Wide screens: the identity, the link columns and the fine print stack on the left
