@@ -2385,9 +2385,20 @@ svg.donut { width: 132px; height: 132px; flex: none; }
   .mark-tag { display: none; }
 }
 @media (max-width: 620px) {
+  /* The badge holds its square: with the mark on a zero flex basis the name won the row
+     and the picture collapsed to a sliver between 400 and 500 device px. */
+  .masthead-in { gap: 8px; }
+  .mark { flex: 0 1 auto; min-width: 0; }
+  .logo, .logo-img { flex: 0 0 auto; }
   .logo-img { height: 34px; }
   .mark-text { margin-inline-start: 9px; }
   .mark-name { font-size: 17px; }
+  /* The doors keep clear of the rule the bar closes on. */
+  .tagrail { margin-top: 12px; }
+}
+@media (max-width: 480px) {
+  .mark-name { font-size: 16px; }
+  .menu-btn { font-size: 0; gap: 0; padding: 9px 11px; }
 }
 
 /* 14.5: a river row keeps the exact 2.2 element sequence, and its picture covers the

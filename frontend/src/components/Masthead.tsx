@@ -131,7 +131,7 @@ export function Masthead() {
             <i></i><span>{ui(theme === 'dark' ? 'Light' : 'Dark')}</span>
           </button>
         </div>
-        <button className="menu-btn" aria-expanded={open ? 'true' : 'false'} aria-controls="links" onClick={() => setOpen(!open)}>
+        <button className="menu-btn" aria-label={ui('Menu')} aria-expanded={open ? 'true' : 'false'} aria-controls="links" onClick={() => setOpen(!open)}>
           {ui('Menu')}
         </button>
       </div>
