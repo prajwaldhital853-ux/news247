@@ -96,7 +96,7 @@ class Piece(models.Model):
     body = models.TextField(blank=True)
     # An ad band every N top-level blocks; 0 keeps the text clean (1.2). A sensitive
     # story flips no_ads and no band ever lands in it.
-    ads_every = models.PositiveSmallIntegerField(default=0)
+    ads_every = models.PositiveSmallIntegerField(default=3)
     no_ads = models.BooleanField(default=False)
     # What the desk changed after publication; published_at never moves for it (4.6).
     correction = models.TextField(blank=True, default='')

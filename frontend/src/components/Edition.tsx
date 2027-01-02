@@ -2,7 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
-import { LANG_CODES, Lang, RTL_LANGS, TABLES, THOUSAND, fmtViews as fmtViewsFn, locDate as locDateFn, locNum as locNumFn, tr as trFn, txt as txtFn, ui as uiFn } from '@/lib/i18n';
+import { CardTextSource, LANG_CODES, Lang, RTL_LANGS, TABLES, THOUSAND, fmtViews as fmtViewsFn, locDate as locDateFn, locNum as locNumFn, tr as trFn, txt as txtFn, ui as uiFn } from '@/lib/i18n';
 import { LANG_KEY, THEME_KEY } from '@/lib/store';
 
 interface EditionCtx {
@@ -12,7 +12,7 @@ interface EditionCtx {
   setTheme: (t: 'light' | 'dark') => void;
   ui: (s: string) => string;
   tr: (s: string) => string;
-  txt: (item: { title: string; dek: string; title_card?: string; title_ne?: string; dek_ne?: string }) => { title: string; dek: string };
+  txt: (item: CardTextSource) => { title: string; dek: string };
   locNum: (n: number | string) => string;
   locDate: (when: string) => string;
   fmtViews: (n: number) => string;

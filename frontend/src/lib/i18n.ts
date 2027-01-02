@@ -15,6 +15,50 @@ const NUM = data.i18n.numerals as {
 const MAPS = data.i18n.maps as Record<string, Record<string, string>>;
 const NE: Record<string, string> = { ...MAPS.ne };
 for (const [k, v] of Object.entries(MAPS.neFile || {})) NE[k] = v;
+
+const CHROME_EXTRA: Record<string, Record<string, string>> = {
+  ne: {
+    'We take guest contributions on politics, economics, international affairs, society and sports. 700 to 1,200 words, one photograph if you have the rights to it.': 'हामी राजनीति, अर्थतन्त्र, अन्तर्राष्ट्रिय मामिला, समाज र खेलकुदमा अतिथि योगदान लिन्छौँ। ७०० देखि १,२०० शब्द, हक तपाईंसँग भए एक तस्बिर।',
+    'Letter language': 'पत्रको भाषा',
+    'Independent opinion publication with a daily news desk': 'दैनिक समाचार डेस्क रहेको स्वतन्त्र विचार प्रकाशन',
+    'Most read news': 'सबैभन्दा बढी पढिएका समाचार',
+  },
+  hi: {
+    'We take guest contributions on politics, economics, international affairs, society and sports. 700 to 1,200 words, one photograph if you have the rights to it.': 'हम राजनीति, अर्थशास्त्र, अंतरराष्ट्रीय मामलों, समाज और खेल पर अतिथि लेख लेते हैं। 700 से 1,200 शब्द, अधिकार आपके पास हो तो एक तस्वीर।',
+    'Letter language': 'पत्र की भाषा',
+    'Independent opinion publication with a daily news desk': 'दैनिक समाचार डेस्क वाला स्वतंत्र विचार प्रकाशन',
+    'Most read news': 'सबसे अधिक पढ़े गए समाचार',
+  },
+  zh: {
+    'We take guest contributions on politics, economics, international affairs, society and sports. 700 to 1,200 words, one photograph if you have the rights to it.': '我们征集政治、经济、国际关系、社会及体育方面的客座稿件。700至1,200词，如您拥有版权可附一张照片。',
+    'Letter language': '邮件语言',
+    'Independent opinion publication with a daily news desk': '设有每日新闻编辑部的独立观点刊物',
+    'Most read news': '最多阅读的新闻',
+  },
+  es: {
+    'We take guest contributions on politics, economics, international affairs, society and sports. 700 to 1,200 words, one photograph if you have the rights to it.': 'Aceptamos colaboraciones de invitados sobre política, economía, asuntos internacionales, sociedad y deportes. De 700 a 1.200 palabras, una fotografía si tiene los derechos.',
+    'Letter language': 'Idioma de la carta',
+    'Independent opinion publication with a daily news desk': 'Publicación independiente de opinión con redacción diaria de noticias',
+    'Most read news': 'Noticias más leídas',
+  },
+  ru: {
+    'We take guest contributions on politics, economics, international affairs, society and sports. 700 to 1,200 words, one photograph if you have the rights to it.': 'Мы принимаем авторские колонки о политике, экономике, международных делах, обществе и спорте. От 700 до 1200 слов, одна фотография, если у вас есть права на неё.',
+    'Letter language': 'Язык рассылки',
+    'Independent opinion publication with a daily news desk': 'Независимое издание мнений с ежедневным отделом новостей',
+    'Most read news': 'Самые читаемые новости',
+  },
+  fr: {
+    'We take guest contributions on politics, economics, international affairs, society and sports. 700 to 1,200 words, one photograph if you have the rights to it.': 'Nous acceptons des contributions extérieures sur la politique, l’économie, les affaires internationales, la société et le sport. De 700 à 1 200 mots, une photographie si vous en détenez les droits.',
+    'Letter language': 'Langue de la lettre',
+    'Independent opinion publication with a daily news desk': 'Publication indépendante d’opinion dotée d’une rédaction d’information quotidienne',
+    'Most read news': 'Infos les plus lues',
+  },
+};
+Object.entries(CHROME_EXTRA).forEach(([code, rows]) => {
+  if (MAPS[code]) Object.assign(MAPS[code], rows);
+  else MAPS[code] = { ...rows };
+});
+Object.assign(NE, CHROME_EXTRA.ne);
 const TABLES: Record<string, Record<string, string> | undefined> = {
   ne: NE,
   hi: MAPS.hi,
@@ -31,11 +75,12 @@ export const CATS = data.taxonomies.CATS as string[];
 export const LABELS = data.taxonomies.LABELS as string[];
 
 /* The river's doors. The pair is [tag, label, nepali]: the Nepali half is the desk's
-   own label and the dictionary carries every other edition. */
+   own label and the dictionary carries every other edition.
+   1.5 (the revised line) sets two main buttons, Opinions and News; Editorial is not a
+   door of its own, it is a sub-section the Opinion editor opens (3.2). */
 export const HOME_TAGS: [string, string, string?][] = [
   ['opinion', 'Opinion', 'विचार'],
   ['news', 'News', 'समाचार'],
-  ['editorial', 'Editorial', 'सम्पादकीय'],
 ];
 export const THOUSAND = (data.i18n.numerals as { THOUSAND: Record<string, string> }).THOUSAND;
 
@@ -63,16 +108,36 @@ export function pieceLabelText(
     return tr(lang, 'News');
   }
   if (item.label === 'Featured by the Desk') return tr(lang, 'Featured by the Desk');
-  if (item.label === 'Editorial') return tr(lang, 'Editorial');
+  /* 1.5: an editorial is an Opinion sub-section, so its line carries the Opinion prefix
+     the way a subject label does. */
+  if (item.label === 'Editorial') return `${tr(lang, 'Opinion')}: ${tr(lang, 'Editorial')}`;
   if (item.label === 'Commentary') return tr(lang, 'Commentary');
   if (item.label === 'Guest contribution') return tr(lang, 'Guest Contribution');
   const sub = item.subject === 'International' ? 'International relations' : item.subject;
   return `${tr(lang, 'Opinion')}: ${tr(lang, sub)}`;
 }
 
-/* The English the author filed, or the Nepali the desk wrote beside it. */
-export function txt(lang: Lang, item: { title: string; dek: string; title_card?: string; title_ne?: string; dek_ne?: string }) {
-  const alt = lang === 'ne' && item.title_ne ? { title: item.title_ne, dek: item.dek_ne } : null;
+export interface CardTextSource {
+  title: string;
+  dek: string;
+  title_card?: string;
+  title_ne?: string;
+  dek_ne?: string;
+  lang?: string;
+  texts?: Record<string, { title: string; dek: string }>;
+}
+
+/* Saved, desk-approved translations ride on the card payload; a reader's edition never
+   mixes an unapproved copy into a headline (5.3, 5.10). */
+export function txt(lang: Lang, item: CardTextSource) {
+  const srcLang = (item.lang || 'en').toLowerCase();
+  if (lang !== srcLang) {
+    const saved = item.texts && item.texts[lang];
+    if (saved && saved.title) {
+      return { title: saved.title, dek: saved.dek || item.dek };
+    }
+  }
+  const alt = lang === 'ne' && srcLang !== 'ne' && item.title_ne ? { title: item.title_ne, dek: item.dek_ne } : null;
   return {
     /* A card wears the desk's short headline when it filed one; the article page keeps
        the full title. */

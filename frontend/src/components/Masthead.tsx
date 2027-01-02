@@ -46,11 +46,17 @@ export function subjectsIndex(): Promise<SubjectsIndex | null> {
 
 type Ui = (s: string) => string;
 
-function Logo() {
+function Logo({ tagline }: { tagline: string }) {
   return (
-    <span className="logo">
-      <img className="logo-img" src="/news24-badge.webp" alt="NEWS-24.TODAY" width={256} height={256} />
-    </span>
+    <>
+      <span className="logo">
+        <img className="logo-img" src="/news24-badge.webp" alt="NEWS-24.TODAY" width={256} height={256} />
+      </span>
+      <span className="mark-text">
+        <strong className="mark-name">NNA Media Nepal</strong>
+        <small className="mark-tag">{tagline}</small>
+      </span>
+    </>
   );
 }
 
@@ -94,7 +100,7 @@ export function Masthead() {
   return (
     <div className="masthead">
       <div className="wrap masthead-in">
-        <a className="mark" href="/" aria-label="NNA Media Nepal home"><Logo /></a>
+        <a className="mark" href="/" aria-label="NNA Media Nepal home"><Logo tagline={ui('Independent opinion publication with a daily news desk')} /></a>
         <form className="quicksearch" action="/search" role="search">
           <input type="search" name="q" aria-label={ui('Search')} placeholder={ui('Search articles, authors, subjects')} />
           <button type="submit" className="btn btn--sm">{ui('Go')}</button>

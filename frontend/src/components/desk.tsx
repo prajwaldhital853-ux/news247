@@ -54,8 +54,8 @@ const PERMS: Record<Role, TabName[]> = {
 };
 
 const ROLE_NOTES: Record<Role, string> = {
-  owner: 'Owner: every desk and publishing line, and full authority over every seat including Administrator.',
-  superadmin: 'Administrator (Super Admin): staff accounts, publishing permissions and workflows, and site operations. Does not publish.',
+  owner: 'Super admin: every desk and publishing line, and full authority over every seat including Administrator.',
+  superadmin: 'Administrator: staff accounts below Administrator, Dashboard and Activity. Does not publish or feature.',
   editor: 'Editor: works both lines, approves what reporters file, and publishes.',
   reporter: 'Reporter: files news under their own byline. An editor decides what publishes.',
   contributor: 'Contributor: files opinion under their own byline. An editor decides what publishes.',
@@ -66,16 +66,16 @@ const ROLE_NOTES: Record<Role, string> = {
 
 /* The seats the owner can hand out, by the value the API stores. */
 const SEAT_ROLES: [string, string][] = [
-  ['owner', 'Owner'],
-  ['superadmin', 'Administrator (Super Admin)'],
+  ['owner', 'Super admin'],
+  ['superadmin', 'Administrator'],
   ['opinion', 'Opinion editor'],
   ['news', 'News editor'],
   ['reporter', 'Reporter (drafts only)'],
 ];
 
 const SEAT_LABEL: Record<string, string> = {
-  owner: 'Owner',
-  superadmin: 'Administrator (Super Admin)',
+  owner: 'Super admin',
+  superadmin: 'Administrator',
   editor: 'Editor',
   reporter: 'Reporter / author',
   contributor: 'Contributor',
@@ -344,7 +344,7 @@ interface SeatRow {
 }
 
 const MOCK_SEATS: SeatRow[] = [
-  { id: -1, name: 'Owner', seat: 'Super admin', status: 'Active', removable: false },
+  { id: -1, name: 'Super admin', seat: 'Super admin', status: 'Active', removable: false },
   { id: -2, name: 'S. Maharjan', seat: 'Opinion editor', status: 'Active', removable: true },
   { id: -3, name: 'P. Karki', seat: 'News editor', status: 'Active', removable: true },
   { id: -4, name: 'N. Adhikari', seat: 'News editor', status: 'Active', removable: true },
@@ -462,7 +462,7 @@ function mapSeatRow(r: SeatApiRow, i: number): SeatRow {
     name: r.name || 'Editor',
     seat: r.seat || SEAT_LABEL[role] || SEAT_LABEL.news,
     status: r.active === false || r.status === 'Asleep' ? 'Asleep' : 'Active',
-    removable: role !== 'owner' && r.name !== 'Owner',
+    removable: role !== 'owner' && r.name !== 'Super admin',
   };
 }
 
@@ -1256,7 +1256,7 @@ export function Desk() {
      reviewer's own line: an opinion editor clears opinion pieces, a news editor clears
      news, owner and editor clear both (5, client note). The desk API enforces this too. */
   const canApproveThis = canPublish && (c.kind === 'article' ? okArticle : okNews);
-  const lineReviewLabel = c.kind === 'news' ? 'Owner + News editors' : 'Owner + Opinion editors';
+  const lineReviewLabel = c.kind === 'news' ? 'Super admin + News editors' : 'Super admin + Opinion editors';
   const reviewTargetLabel = c.reviewTo && c.reviewTo !== 'line'
     ? (reviewers.find((r) => r.username === c.reviewTo)?.label || c.reviewTo)
     : lineReviewLabel;
@@ -3345,7 +3345,7 @@ export function Desk() {
                       <option value={c.reviewTo}>{c.reviewTo}</option>
                     )}
                   </select>
-                  <p className="hint">Every desk seat (Super Admin, Opinion or News editor, Editor, Reporter, Contributor) can send for review on their line. Pick the group or one named editor. A named choice rings their bell and opens this piece on click; Super Admin also sees every filing for oversight.</p>
+                  <p className="hint">Super admin, Opinion editor, News editor and Reporter seats can send for review on their line. Pick the group or one named editor. A named choice rings their bell and opens this piece on click; Super admin also sees every filing for oversight.</p>
                 </div>
 
                 <div className="actions desk-actions">
@@ -3423,7 +3423,7 @@ export function Desk() {
                       title={!c.title.trim()
                         ? 'Add a headline before publishing or scheduling.'
                         : goLive
-                          ? 'Reporters and contributors file for review; Owner and Editors publish.'
+                          ? 'Reporters file for review; editors and Super admin publish.'
                           : c.publish === 'later'
                             ? 'Schedule it. Holds the piece until its moment on the clock.'
                             : 'Publish. Puts the piece live on the site.'}
@@ -3780,8 +3780,8 @@ export function Desk() {
               <>
             <h2>Seats</h2>
             <div className={`note${reqClass('editors')}`} data-requires="editors">
-              Only the super admin creates or removes a seat. Three to five news editors is the plan, so no single
-              absence stops the news line.
+              A Super admin creates or removes any seat. An Administrator creates and manages Opinion editor,
+              News editor and Reporter seats. Three to five news editors is the plan, so no single absence stops the news line.
             </div>
             {seatsSrc === 'mock' && <p className="hint">{DEMO_PANE_NOTE}</p>}
 
@@ -3901,7 +3901,7 @@ export function Desk() {
               </div>
               <p className="hint">
                 Staff sign in on the separate staff door with their authenticator, never as readers. Seats start at 3 to 5
-                News Editors if you like, and an Owner can create as many as needed (8.4).
+                News Editors if you like, and a Super admin can create as many as needed (8.4).
               </p>
               <div className="actions">
                 <ConfirmButton
@@ -3922,20 +3922,24 @@ export function Desk() {
               <h3>What each seat may do</h3>
               <ul className="list">
                 <li>
-                  <a href="#">Super admin</a>
+                  <span>Super admin</span>
                   <span>Both lines, every desk, seats, ad slots, alerts</span>
                 </li>
                 <li>
-                  <a href="#">Opinion editor</a>
+                  <span>Administrator</span>
+                  <span>Dashboard, Opinion editor, News editor and Reporter seats, and Activity. Does not publish</span>
+                </li>
+                <li>
+                  <span>Opinion editor</span>
                   <span>Articles, the label of a piece, what is featured on the Opinion page, alerts</span>
                 </li>
                 <li>
-                  <a href="#">News editor</a>
+                  <span>News editor</span>
                   <span>News items, their tags, sub-sections and their schedule. Cannot publish an article</span>
                 </li>
                 <li>
-                  <a href="#">Reporter and contributor</a>
-                  <span>File drafts only. They cannot publish, feature or schedule</span>
+                  <span>Reporter</span>
+                  <span>Files drafts for review only. Cannot publish, feature or schedule</span>
                 </li>
               </ul>
               <p className="hint" style={{ marginTop: 10 }}>

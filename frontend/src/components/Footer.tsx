@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { useEdition } from './Edition';
-import { AFFAIRS } from '@/lib/i18n';
+import { AFFAIRS, LANGS } from '@/lib/i18n';
 import { letterPrefs, saveLetterPrefs } from '@/lib/store';
 import { apiUrl } from '@/lib/config';
 import { useMenu } from './home';
@@ -19,13 +19,18 @@ const publicHref = (href: string) => !href.startsWith('/admin') && !href.startsW
 
 export function Footer() {
   const { ui, lang, toast } = useEdition();
-  const [prefs, setPrefs] = useState<string[]>(() => letterPrefs(AFFAIRS));
+  const [prefs, setPrefs] = useState<string[]>(() => letterPrefs([]));
   const [email, setEmail] = useState('');
+  const [subLang, setSubLang] = useState<string>(lang);
   const [subjects, setSubjects] = useState<string[]>(AFFAIRS);
   const doors = useMenu('footer', []).filter(([href]) => publicHref(href));
   const cols: [string, [string, string][]][] = doors.length
     ? [['From the desk', doors], ...FOOT]
     : FOOT;
+
+  useEffect(() => {
+    setSubLang(lang);
+  }, [lang]);
 
   useEffect(() => {
     fetch(apiUrl('/api/subjects/'))
@@ -56,7 +61,7 @@ export function Footer() {
       const res = await fetch(apiUrl('/api/letter/subscribe/'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, subjects: picked }),
+        body: JSON.stringify({ email, subjects: picked, lang: subLang }),
       });
       if (!res.ok) throw new Error();
       const d = await res.json().catch(() => ({}));
@@ -72,6 +77,15 @@ export function Footer() {
   return (
     <div className="footer">
       <div className="wrap footer-in">
+        <div className="footer-brand">
+          <span className="logo">
+            <img className="logo-img" src="/news24-badge.webp" alt="NEWS-24.TODAY" width={256} height={256} />
+          </span>
+          <span className="mark-text">
+            <strong className="mark-name">NNA Media Nepal</strong>
+            <small className="mark-tag">{ui('Independent opinion publication with a daily news desk')}</small>
+          </span>
+        </div>
         <div className="footer-cols">
           {cols.map(([heading, links]) => (
             <div key={heading}>
@@ -98,6 +112,19 @@ export function Footer() {
               );
             })}
           </div>
+          <label className="sub-lang-label" htmlFor="footLetterLang">
+            {ui('Letter language')}
+            <select
+              className="lang-sub-sel"
+              id="footLetterLang"
+              value={subLang}
+              onChange={(e) => setSubLang(e.target.value)}
+            >
+              {LANGS.map(([code, name]) => (
+                <option key={code} value={code}>{name}</option>
+              ))}
+            </select>
+          </label>
           <div className="signup-row">
             <input
               className="input"

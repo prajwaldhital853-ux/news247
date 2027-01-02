@@ -19,7 +19,7 @@ export default function WritePage() {
         <section className="prose-lite">
           <h2>What fits</h2>
           <ul>
-            <li>Politics, economics, international affairs, and society. If the piece needs a paragraph of background before it can argue, it belongs on a news item instead, and the desk can publish that as news rather than opinion.</li>
+            <li>Politics, economics, international affairs, society and sports. If the piece needs a paragraph of background before it can argue, it belongs on a news item instead, and the desk can publish that as news rather than opinion.</li>
             <li>700 to 1200 words. Longer pieces run when the argument cannot be shorter, not when it is merely long.</li>
             <li>Your own analysis or your own reporting. We do not rewrite another outlet&apos;s work, and we will not publish a piece that does.</li>
             <li>One photograph if you hold the rights to it, with a credit line. Otherwise the desk chooses.</li>
@@ -27,7 +27,7 @@ export default function WritePage() {
 
           <h2>How the pitch goes</h2>
           <p>Send the argument in two sentences, the evidence you intend to use, and who you are. The desk answers every pitch within five working days. Nothing runs without your sign-off on the final text, and the label on your piece says <em>Guest contribution</em> so a reader knows whose view it is.</p>
-          <p>We publish in the language you write in. If you write in Nepali, it stays Nepali, and the reader picks the edition of the site around it.</p>
+          <p>We publish in the language you write in. If you write in Nepali, your Nepali text stays the original on the record; readers in other editions see your piece in their chosen language once a saved translation has been reviewed and approved by the desk, with your original governing on any difference.</p>
 
           <h2>Send it</h2>
           <PitchForm />

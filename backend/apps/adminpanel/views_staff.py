@@ -30,7 +30,7 @@ ROLES = {choice for choice, _label in StaffAccount.Role.choices}
 # Contributor is retired for new grants (client 4:44 note); legacy contributor rows
 # keep working until moved to another role. Editor/admanager rows likewise stay legacy.
 GRANTABLE_ROLES = ('owner', 'superadmin', 'opinion', 'news', 'reporter')
-_ROLE_ERROR = 'Choose Owner, Administrator (Super Admin), Opinion Editor, News Editor or Reporter.'
+_ROLE_ERROR = 'Choose Super admin, Administrator, Opinion Editor, News Editor or Reporter.'
 # The username is what the person types at the door, so it is checked here rather
 # than trusted to a form in the console: dots and underscores only, and nothing
 # that reads as two accounts when said out loud.
@@ -39,7 +39,7 @@ _SELF_EDIT = {
     'detail': 'Your own seat is edited by another staff account, so a bad click cannot lock you out.',
 }
 _LAST_CLIENT = {
-    'detail': 'The newsroom needs at least one Owner seat. Appoint one first.',
+    'detail': 'The newsroom needs at least one Super admin seat. Appoint one first.',
 }
 _NO_SEAT = {'detail': 'That account never held a seat.'}
 # The literal sub-paths under the roster. They are not usernames, and a seat that
@@ -59,6 +59,7 @@ def _row(staff):
         'denied_keys': staff.denied_keys,
         'permissions': rbac.permissions_for(staff),
         'granted_by': staff.granted_by.username if staff.granted_by else None,
+        'granted_by_name': (staff.granted_by.get_full_name() or staff.granted_by.username) if staff.granted_by else None,
         'granted_at': staff.granted_at,
         'revoked_at': staff.revoked_at,
         'last_admin_login_at': staff.last_admin_login_at,
@@ -134,9 +135,9 @@ def _target(request, username):
     target_role = user_role(user, staff)
     if target_role is not None and target_role not in rbac.MANAGEABLE[caller.effective_role]:
         detail = (
-            'Only the Owner can move an Owner or Administrator seat.'
+            'Only the Super admin can move a Super admin or Administrator seat.'
             if caller.effective_role == rbac.SUPERADMIN
-            else 'Only an Owner or Administrator seat moves staff accounts.'
+            else 'Only a Super admin or Administrator seat moves staff accounts.'
         )
         return staff, caller, rbac.denial('permission_required', detail)
     return staff, caller, None
@@ -349,7 +350,7 @@ def staff_update(request, username):
         if role not in rbac.MANAGEABLE[caller.effective_role]:
             return rbac.denial('permission_required', 'Your seat cannot set that role.')
         if staff.user.is_superuser and role != rbac.OWNER:
-            return Response({'detail': 'This platform superuser login always holds the Owner role.'}, status=400)
+            return Response({'detail': 'This platform superuser login always holds the Super admin role.'}, status=400)
         if staff.effective_role == rbac.OWNER and role != rbac.OWNER and _superadmins_left(staff.pk) == 0:
             return Response(_LAST_CLIENT, status=400)
         old_role = staff.role
@@ -393,7 +394,7 @@ def staff_update(request, username):
     for field in ('granted_keys', 'denied_keys'):
         if field in data:
             if staff.effective_role == rbac.OWNER:
-                return Response({'detail': 'The Owner already holds every permission.'}, status=400)
+                return Response({'detail': 'The Super admin already holds every permission.'}, status=400)
             try:
                 setattr(staff, field, _clean_keys(data.get(field), field))
             except ValueError as exc:
@@ -458,7 +459,7 @@ def staff_delete(request, username):
     if caller.effective_role != rbac.OWNER:
         return rbac.denial(
             'permission_required',
-            'Only the Owner deletes a staff account. Switch the seat off, or revoke its access, instead.',
+            'Only the Super admin deletes a staff account. Switch the seat off, or revoke its access, instead.',
         )
     staff, _caller, error = _target(request, username)
     if error is not None:
@@ -468,7 +469,7 @@ def staff_delete(request, username):
     user = staff.user
     if user.pk == caller.user.pk:
         return Response(
-            {'detail': 'Your own seat is not yours to erase. Appoint another Owner seat first, '
+            {'detail': 'Your own seat is not yours to erase. Appoint another Super admin seat first, '
                        'then delete this one from there.'},
             status=400,
         )

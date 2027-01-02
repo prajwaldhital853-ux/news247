@@ -94,7 +94,7 @@ const LETTER_LANGS: { code: string; name: string }[] = [
 export function LetterLine() {
   const { ui, lang, toast } = useEdition();
   const [subjects, setSubjects] = useState<string[]>(AFFAIRS);
-  const [prefs, setPrefs] = useState<string[]>(() => letterPrefs(AFFAIRS));
+  const [prefs, setPrefs] = useState<string[]>(() => letterPrefs([]));
   const [email, setEmail] = useState('');
   const [letLang, setLetLang] = useState<string>(
     () => (LETTER_LANGS.some((l) => l.code === lang) ? lang : 'en'),
@@ -468,7 +468,7 @@ export function ReadPage({ piece, preview = false }: { piece: PieceDetail; previ
           <span>
             {showOriginal
               ? ui('You are viewing the original article.')
-              : ui('Original governs. Where a translation differs from the filed text, the original governs.')}
+              : ui('You are reading a saved translation the desk approved. Where it differs from the filed text, the original governs.')}
           </span>
           <button type="button" className="btn btn--ghost btn--sm" onClick={() => setOrigFor(showOriginal ? null : langKey)}>
             {showOriginal ? ui('Back to the selected language') : ui('Read the original article')}

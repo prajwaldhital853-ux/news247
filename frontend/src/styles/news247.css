@@ -310,6 +310,22 @@ a.author-name:hover { color: var(--accent); }
 .author-line--page .author-disc { width: 46px; height: 46px; font-size: 16px; }
 .author-line--page .author-name { font-size: 15px; }
 .author-line--page { margin: 14px 0 4px; }
+
+/* The About roster. Two columns of names on a wide page, one on a phone, each row the same
+   disc the byline carries so a face and a name read together. */
+.crew { margin: 30px 0 4px; }
+.crew h3 {
+  font-family: var(--sans); font-size: 12px; font-weight: 700; letter-spacing: 0.09em;
+  text-transform: uppercase; color: var(--muted); margin: 18px 0 10px;
+}
+.crew-list {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px 22px;
+}
+.crew-list li { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.crew-who { display: flex; flex-direction: column; min-width: 0; }
+.crew-who .author-name { font-size: 14.5px; }
+.crew-beats { font-size: 12.5px; color: var(--muted); }
 .feature--seq .shot { width: 100%; aspect-ratio: 16 / 9; max-height: 440px; }
 .home-sep { margin-top: 10px; }
 .home-sep + .home-sep { margin-top: 34px; }
@@ -2356,3 +2372,68 @@ svg.donut { width: 132px; height: 132px; flex: none; }
 .preview-exact .aside { display: none; }
 .preview-exact .read { max-width: none; width: 100%; }
 .seg button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* 1.2: publication name and description beside the badge in the running header. */
+.mark-text { display: flex; flex-direction: column; justify-content: center; margin-inline-start: 12px; line-height: 1.15; }
+.mark-name { font-family: var(--serif); font-size: 25px; font-weight: 700; letter-spacing: -0.01em; color: var(--ink); }
+.mark-tag { font-size: 12.5px; color: var(--muted); margin-top: 4px; white-space: nowrap; }
+.logo-img { height: 54px; }
+@media (max-width: 1180px) {
+  .mark-tag { display: none; }
+}
+@media (max-width: 620px) {
+  .logo-img { height: 34px; }
+  .mark-text { margin-inline-start: 9px; }
+  .mark-name { font-size: 17px; }
+}
+
+/* 14.5: river rows stay compact while keeping the exact 2.2 element sequence.
+   The crop is bounded by its own width, never clamped by a height, so a wide column
+   cannot squash the picture into a band. */
+.card--seq .shot { width: min(100%, 540px); aspect-ratio: 16 / 9; max-height: none; margin-top: 10px; }
+.feature--seq .shot { width: 100%; aspect-ratio: 21 / 9; max-height: none; }
+
+/* Wide screens: the identity, the link columns and the fine print stack on the left
+   and the letter form holds the right, so the footer ends when its tallest part does
+   instead of trailing a half-empty band under the links. */
+@media (min-width: 1080px) {
+  .footer-in { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 26%); gap: 16px 44px; align-items: start; }
+  .footer-brand { grid-column: 1; grid-row: 1; }
+  .footer-cols { grid-column: 1; grid-row: 2; }
+  .footer .fine { grid-column: 1; grid-row: 3; max-width: none; margin-top: 6px; }
+  .footer .news-signup { grid-column: 2; grid-row: 1 / span 3; margin-top: 0; border-top: 0; padding-top: 0; }
+}
+
+/* The footer repeats the running-header lockup so the publication name reads there
+   too. The header sets its type in ink-on-paper, which disappears on the dark bar,
+   so the foot carries its own colours and a badge scaled to the columns below it. */
+.footer-brand {
+  display: flex; align-items: center; gap: 14px;
+  border-bottom: 1px solid #26262a; padding-bottom: 20px; margin-bottom: 22px;
+}
+.footer-brand .logo-img { height: 46px; }
+.footer .mark-name { color: #fff; font-size: 22px; }
+.footer .mark-tag { color: #9a9aa1; font-size: 13px; white-space: normal; display: block; }
+@media (max-width: 620px) {
+  .footer-brand .logo-img { height: 38px; }
+  .footer .mark-name { font-size: 19px; }
+}
+
+/* The side box keeps its own scroll but its heading stays in view, and the dead band
+   above it is closed to the height of the running header. */
+@media (min-width: 1080px) {
+  .aside { top: 124px; max-height: calc(100vh - 140px); }
+  .aside .panel > h4 {
+    position: sticky; top: 0; z-index: 2; background: var(--paper);
+    margin: -14px -14px 10px; padding: 14px 14px 8px;
+  }
+}
+
+/* 18.2: newsletter edition choice on the footer form. */
+.news-signup .sub-lang-label { display: block; font-size: 12.5px; color: #9a9aa1; margin: 0 0 10px; }
+.news-signup .lang-sub-sel {
+  display: block; width: 100%; margin-top: 4px; background: #17171a;
+  border: 1px solid #2e2e33; color: #fff; border-radius: 4px; padding: 8px 10px; font: inherit; font-size: 14px;
+}
+.read .news-signup .sub-lang-label { color: var(--muted); }
+.read .news-signup .lang-sub-sel { background: var(--field); border-color: var(--line); color: var(--ink); }

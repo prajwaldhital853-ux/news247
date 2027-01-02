@@ -116,6 +116,7 @@ export interface Piece {
   author_photo?: string;
   place: string;
   lang: string;
+  texts?: Record<string, { title: string; dek: string }>;
   translation_of: number | null;
   mins: number;
   mins_locked: boolean;

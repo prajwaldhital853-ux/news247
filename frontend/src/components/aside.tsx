@@ -10,6 +10,7 @@ interface ShelvesPayload {
   opinionWeek?: Piece[];
   archiveShelf?: Piece[];
   mostRead?: Piece[];
+  mostReadNews?: Piece[];
 }
 
 let shelvesRead: Promise<ShelvesPayload | null> | null = null;
@@ -127,14 +128,14 @@ export function MostReadAside() {
   const [sideAd, setSideAd] = useState<AdCreative | null>(null);
   useEffect(() => {
     let on = true;
-    void shelvesData().then((d) => { if (on && d) setMostRead((d.mostRead || d.opinionWeek || []).slice(0, 10)); });
+    void shelvesData().then((d) => { if (on && d) setMostRead((d.mostReadNews || []).slice(0, 10)); });
     void adsSlots().then((slots) => { if (on) setSideAd(slots['3'] || null); });
     return () => { on = false; };
   }, []);
   return (
     <aside className="aside">
       <div className="panel">
-        <h4>{ui('Most read articles')}</h4>
+        <h4>{ui('Most read news')}</h4>
         <ul className="list">
           {mostRead.map((item) => <PlainCard key={item.slug} item={item} />)}
         </ul>
@@ -156,7 +157,7 @@ export function OpinionsAside() {
     <aside className="aside">
       <div className="panel">
         <h4>{ui('Write for us')}</h4>
-        <p>{ui('We take guest contributions on politics, economics, international affairs and society. 700 to 1,200 words, one photograph if you have the rights to it.')}</p>
+        <p>{ui('We take guest contributions on politics, economics, international affairs, society and sports. 700 to 1,200 words, one photograph if you have the rights to it.')}</p>
         <p style={{ marginTop: '10px' }}>
           <a className="btn btn--ghost btn--sm" href="/write">{ui('How to pitch')}</a>
         </p>

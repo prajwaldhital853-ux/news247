@@ -43,7 +43,7 @@ export default function ContactPage() {
           <h2>Write to the desk</h2>
           <ContactForm />
 
-          <p className="hint" style={{ marginTop: 16 }}>Published by NepTech Solutions, Kathmandu. Working days are Sunday to Friday. Mail sent to a writer&apos;s own address, where a piece prints one, does not reach the desk.</p>
+          <p className="hint" style={{ marginTop: 16 }}>Published by NNA Media Nepal, Kathmandu, Nepal. Working days are Sunday to Friday. Mail sent to a writer&apos;s own address, where a piece prints one, does not reach the desk.</p>
         </section>
 
         <aside className="aside">

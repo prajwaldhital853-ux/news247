@@ -10,6 +10,7 @@ class PieceSerializer(serializers.ModelSerializer):
     date_iso = serializers.SerializerMethodField()
     status = serializers.SerializerMethodField()
     ads_enabled = serializers.SerializerMethodField()
+    texts = serializers.SerializerMethodField()
 
     class Meta:
         model = Piece
@@ -23,8 +24,24 @@ class PieceSerializer(serializers.ModelSerializer):
             'correction', 'correction_at', 'in_letter', 'no_push', 'translate_on_publish',
             'writer_signoff', 'writer_signoff_at',
             'featured', 'trending', 'archived', 'deleted_at', 'submitted_at',
-            'when', 'time', 'date_iso', 'status',
+            'when', 'time', 'date_iso', 'status', 'texts',
         ]
+
+    def get_texts(self, obj):
+        rows = getattr(obj, '_prefetched_objects_cache', {}).get('auto_texts')
+        if rows is None:
+            rows = list(obj.auto_texts.filter(status__in=('approved', 'published'), needs_review=False).exclude(title=''))
+        from editions.service import source_hash_of
+        sync = getattr(obj, 'translation_sync', True)
+        cur_hash = source_hash_of(obj) if sync and 'body' in obj.__dict__ else None
+        out = {}
+        for r in rows:
+            if r.status not in ('approved', 'published') or r.needs_review or not r.title:
+                continue
+            if sync and cur_hash is not None and r.source_hash and r.source_hash != cur_hash:
+                continue
+            out[r.lang] = {'title': r.title, 'dek': r.dek or ''}
+        return out
 
     def get_ads_enabled(self, obj):
         from alerts.push import piece_ads_enabled

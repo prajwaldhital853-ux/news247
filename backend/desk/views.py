@@ -456,7 +456,7 @@ def piece_edit(request, piece_id):
         (request.data.get('scheduled_at') not in (None, ''))
         or (piece.published and request.data.get('status') == 'draft')
     ):
-        return Response({'detail': 'Publishing, scheduling and pulling a live piece stay with the Owner and Editors (8.2).'}, status=403)
+        return Response({'detail': 'Publishing, scheduling and pulling a live piece stay with the Super admin and editors (8.2).'}, status=403)
     allowed = ['label', 'subject', 'section', 'tags', 'sponsored', 'title', 'dek',
                'title_card', 'title_ne', 'dek_ne', 'kicker', 'author', 'author_photo', 'place', 'lang',
                'mins', 'mins_locked', 'clickable', 'font_family', 'font_size',
@@ -745,8 +745,8 @@ def piece_bulk(request):
 
 
 REVIEW_ROLE_LABELS = {
-    'owner': 'Owner',
-    'superadmin': 'Administrator (Super Admin)',
+    'owner': 'Super admin',
+    'superadmin': 'Administrator',
     'editor': 'Editor',
     'opinion': 'Opinion editor',
     'news': 'News editor',
@@ -782,7 +782,7 @@ def review_recipients(request):
         return Response({'detail': 'Staff only.'}, status=403)
     kind = Piece.KIND_NEWS if request.GET.get('kind') == Piece.KIND_NEWS else Piece.KIND_ARTICLE
     rows = [
-        {'username': u.get_username(), 'role': role, 'label': f'{u.get_username()} ({REVIEW_ROLE_LABELS.get(role, role)})'}
+        {'username': u.get_username(), 'role': role, 'label': f"{u.get_full_name() or u.get_username()} ({REVIEW_ROLE_LABELS.get(role, role)})"}
         for u, role in review_recipient_users(kind)
     ]
     return Response({'reviewers': rows})
@@ -1215,7 +1215,7 @@ def section_edit(request, section_id):
     for flag in ('ads_on', 'alerts_on', 'auto_translate'):
         if flag in request.data:
             if flag == 'ads_on' and role != 'owner':
-                return Response({'detail': 'Ad slot switches are the Owner\'s call (8.1).'}, status=403)
+                return Response({'detail': 'Ad slot switches are the Super admin\'s call (8.1).'}, status=403)
             setattr(row, flag, bool(request.data[flag]))
     if row.group in SUB_GROUPS:
         row.in_letter = False

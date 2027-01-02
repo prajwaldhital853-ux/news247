@@ -445,7 +445,7 @@ export function TaxonomyPane({ seated, owner }: { seated: boolean; owner: boolea
             type="button"
             disabled={!!off}
             className={`tag${door === id ? ' is-on' : ''}`}
-            title={off ? 'Only an Owner or Super Admin edits the reader menu. Your role sees the door greyed out.' : `Opens the ${label} list below so you can work on it.`}
+            title={off ? 'Only the Super admin edits the reader menu. Your role sees the door greyed out.' : `Opens the ${label} list below so you can work on it.`}
             aria-pressed={door === id}
             onClick={() => setDoor(id)}
           >

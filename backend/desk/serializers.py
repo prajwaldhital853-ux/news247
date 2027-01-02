@@ -19,7 +19,7 @@ class SeatSerializer(serializers.ModelSerializer):
 
     def validate_role(self, value):
         if value not in ('owner', 'superadmin', 'opinion', 'news', 'reporter'):
-            raise serializers.ValidationError('Choose Owner, Administrator (Super Admin), Opinion Editor, News Editor or Reporter.')
+            raise serializers.ValidationError('Choose Super admin, Administrator, Opinion Editor, News Editor or Reporter.')
         return value
 
     def create(self, validated_data):

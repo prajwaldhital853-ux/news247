@@ -184,7 +184,7 @@ def admin_login(request):
     if user.is_suspended:
         # rbac reads the same flag on every desk, but a suspended seat that types
         # the right password at this door deserves to be told why it will not open.
-        return rbac.denial('staff_disabled', 'This staff account is suspended. The Owner can reinstate it.')
+        return rbac.denial('staff_disabled', 'This staff account is suspended. The Super admin can reinstate it.')
 
     staff = StaffAccount.for_user(user)
     if not staff.is_enabled:
@@ -563,7 +563,7 @@ def admin_recovery(request):
     queue_event_email(
         user.email, 'Your News247 staff password changed', 'Your staff password changed',
         f'The password on the staff seat @{user.username} was reset with an emailed code. '
-        f'{kicked} signed-in session(s) were closed. If this was not you, the Owner must revoke '
+        f'{kicked} signed-in session(s) were closed. If this was not you, the Super admin must revoke '
         'the seat before the next sign-in.',
     )
     response = Response({

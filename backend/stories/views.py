@@ -206,10 +206,11 @@ def piece_list(request):
     row = HomeSetting.load()
     page = _int_arg(request.GET.get('page'), 1, 1, 1000000)
     size = _int_arg(request.GET.get('size'), row.river_page or 8, 1, 48)
-    base = ranked(filter_name, pool, scope).defer('body')
+    base = ranked(filter_name, pool, scope).defer('body').prefetch_related('auto_texts')
     bounds = _month_bounds(request.GET.get('month'))
     if bounds is not None:
-        base = base.filter(published_at__gte=bounds[0], published_at__lt=bounds[1])
+        # An archive month reads strictly newest first (3.7 governs Opinion leads, not month pages).
+        base = base.filter(published_at__gte=bounds[0], published_at__lt=bounds[1]).order_by('-published_at', '-pk')
     total = base.count()
     start = (page - 1) * size
     items = list(base[start:start + size])
@@ -254,7 +255,7 @@ def front_lead(qs):
 def _home_payload():
     row = HomeSetting.load()
     slots = {}
-    for slot in HomeSlot.objects.select_related('piece').defer('piece__body').all():
+    for slot in HomeSlot.objects.select_related('piece').prefetch_related('piece__auto_texts').defer('piece__body').all():
         if slot.piece.published and not slot.piece.deleted_at:
             slots.setdefault(slot.band, []).append(PieceSerializer(slot.piece).data)
     topics = {t.name: t for t in Tag.objects.all()}
@@ -322,7 +323,7 @@ def _live_bands_payload():
     day_start = timezone.localtime(timezone.now()).replace(hour=0, minute=0, second=0, microsecond=0)
 
     river_pool = Piece.objects.filter(
-        published=True, deleted_at__isnull=True).exclude(rank__gte=90)
+        published=True, deleted_at__isnull=True).exclude(rank__gte=90).prefetch_related('auto_texts')
     tallies = list(
         Hit.objects.filter(at__gte=day_start, piece__in=river_pool)
         .values('piece_id').annotate(n=Count('pk')).order_by('-n')[:60]
@@ -397,10 +398,14 @@ def shelves(request):
     if payload is not None:
         return Response(payload)
     row = HomeSetting.load()
-    opinion = list(ranked('article').defer('body')[:row.aside_week])
+    opinion = list(ranked('article').defer('body').prefetch_related('auto_texts')[:row.aside_week])
     most_read = list(
         Piece.objects.filter(published=True, deleted_at__isnull=True, kind=Piece.KIND_ARTICLE)
-        .defer('body').order_by('-views', '-published_at', '-pk')[:10]
+        .defer('body').prefetch_related('auto_texts').order_by('-views', '-published_at', '-pk')[:10]
+    )
+    most_read_news = list(
+        Piece.objects.filter(published=True, deleted_at__isnull=True, kind=Piece.KIND_NEWS)
+        .defer('body').prefetch_related('auto_texts').order_by('-views', '-published_at', '-pk')[:10]
     )
     need_shelf = max(1, row.shelf_count or 5)
     shelf = list(
@@ -418,6 +423,7 @@ def shelves(request):
     payload = {
         'opinionWeek': PieceSerializer(opinion, many=True).data,
         'mostRead': PieceSerializer(most_read, many=True).data,
+        'mostReadNews': PieceSerializer(most_read_news, many=True).data,
         'archiveShelf': PieceSerializer(shelf, many=True).data,
     }
     cache.set(CACHE_SHELVES, payload, 20)

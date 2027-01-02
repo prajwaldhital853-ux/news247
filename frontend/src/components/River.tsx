@@ -24,9 +24,15 @@ const SUBJECT_NAMES = new Set([
   'society', 'sports',
 ]);
 
+/* 1.5: the news desk page wears the same two doors as the home river. */
 export const NEWS_TAGS: [string, string, string?][] = [
+  ['opinion', 'Opinion', 'विचार'],
   ['news', 'News', 'समाचार'],
 ];
+
+/* 1.5 / 3.2: Editorial is not a main button. It rides under Opinion as a sub-section,
+   next to the subject buttons, and filters the articles the desk labelled Editorial. */
+const EDITORIAL_SUB: [string, string, string?] = ['editorial', 'Editorial', 'सम्पादकीय'];
 
 function normalizeTag(raw: string | null, chips: [string, string, string?][], fallback: string): string {
   if (!raw || raw === 'all') return chips.some(([t]) => t === 'all') ? 'all' : fallback;
@@ -257,11 +263,13 @@ export function River({
 
   const index = mainTags.length ? mainTags : tags;
   const inNewsCtx = active === 'news' || active.startsWith('sub:');
-  const inOpinionCtx = active === 'opinion' || active.startsWith('cat:') || active.startsWith('osub:');
+  const inOpinionCtx = active === 'opinion' || active === 'editorial'
+    || active.startsWith('cat:') || active.startsWith('osub:');
 
   const tagChip = ([tag, label, ne]: [string, string, string?], isSub = false) => {
     const on = tag === active
-      || (!isSub && tag === 'opinion' && (active.startsWith('cat:') || active.startsWith('osub:')))
+      || (!isSub && tag === 'opinion'
+        && (active.startsWith('cat:') || active.startsWith('osub:') || active === 'editorial'))
       || (!isSub && tag === 'news' && active.startsWith('sub:'));
     return (
       <button
@@ -285,6 +293,7 @@ export function River({
     } else if (inOpinionCtx) {
       const baseCats = tagCats.length ? tagCats : OPINION_CATS;
       const seen = new Set(baseCats.map(([t]) => t));
+      if (!tags.some(([t]) => t === EDITORIAL_SUB[0])) subChips.push(EDITORIAL_SUB);
       for (const c of baseCats) subChips.push(c);
       for (const s of osubs) {
         if (SUBJECT_NAMES.has(s.toLowerCase())) continue;

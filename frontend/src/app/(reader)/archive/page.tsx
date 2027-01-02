@@ -17,7 +17,7 @@ const MONTH_NAMES = [
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
 
-const MONTH_SIZE = 12;
+const MONTH_SIZE = 48;
 
 /* The archive asks the database for the picked month one page at a time instead of
    pulling the whole published pool into the browser and slicing it by date string. */

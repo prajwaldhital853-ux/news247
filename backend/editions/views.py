@@ -55,7 +55,7 @@ def translate_piece(request, slug):
             'slug': human.slug,
         })
 
-    rows = list(piece.auto_texts.filter(lang=lang).exclude(title=''))
+    rows = list(piece.auto_texts.filter(lang=lang).exclude(title='').exclude(body=''))
     cur_hash = source_hash_of(piece)
 
     def _fresh(r):

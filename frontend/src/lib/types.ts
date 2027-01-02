@@ -66,6 +66,7 @@ export interface Seat {
   denied_keys: string[];
   permissions: string[];
   granted_by: string | null;
+  granted_by_name?: string | null;
   granted_at: string;
   revoked_at: string | null;
   last_admin_login_at: string | null;

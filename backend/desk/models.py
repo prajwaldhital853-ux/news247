@@ -8,8 +8,8 @@ class Seat(models.Model):
     already on file keep working (5)."""
 
     ROLE_CHOICES = [
-        ('owner', 'Owner'),
-        ('superadmin', 'Administrator (Super Admin)'),
+        ('owner', 'Super admin'),
+        ('superadmin', 'Administrator'),
         ('editor', 'Editor'),
         ('reporter', 'Reporter / author'),
         ('contributor', 'Contributor'),

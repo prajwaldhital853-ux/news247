@@ -735,7 +735,7 @@ export function LibraryPane({
                   <span className="hint" style={{ display: 'block' }}>
                     To: {p.review_to && p.review_to !== 'line'
                       ? p.review_to
-                      : p.kind === 'news' ? 'Owner + News editors' : 'Owner + Opinion editors'}
+                      : p.kind === 'news' ? 'Super admin + News editors' : 'Super admin + Opinion editors'}
                     {p.submitted_by ? ` (filed by ${p.submitted_by})` : ''}
                   </span>
                 )}
@@ -986,7 +986,7 @@ export function SectionsPane({ seated, role = 'owner' }: { seated: boolean; role
                       />
                       <span>In the river</span>
                     </label>
-                    <label className="door-switch" title={isSubGroup(r.group) ? 'A sub-section sits inside its section page; letter ticks stay the subject beats.' : !isOwner ? 'Only an owner switches a beat in or out of the letter.' : 'Offer this beat in the letter.'}>
+                    <label className="door-switch" title={isSubGroup(r.group) ? 'A sub-section sits inside its section page; letter ticks stay the subject beats.' : !isOwner ? 'Only the Super admin switches a beat in or out of the letter.' : 'Offer this beat in the letter.'}>
                       <input
                         className="switch"
                         type="checkbox"
@@ -1001,7 +1001,7 @@ export function SectionsPane({ seated, role = 'owner' }: { seated: boolean; role
                 </td>
                 <td data-label="Section options">
                   <div className="door-switches">
-                    <label className="door-switch" title={isOwner ? 'Allow ad slots on pieces in this section.' : 'Only an owner changes ad switches.'}>
+                    <label className="door-switch" title={isOwner ? 'Allow ad slots on pieces in this section.' : 'Only the Super admin changes ad switches.'}>
                       <input type="checkbox" className="switch" aria-label={`Ads in ${r.label}`} disabled={!isOwner} checked={r.ads_on !== false} onChange={(e) => void patch(r, { ads_on: e.target.checked })} />
                       <span>Ads</span>
                     </label>
@@ -1180,7 +1180,7 @@ export function ReadersPane({ seated }: { seated: boolean }) {
     const ok = await send('/api/desk/readers/held/', 'POST', { delivery_id: deliveryId, lang, action });
     toast(ok
       ? (action === 'skip' ? 'That group is skipped and will not get this letter.' : 'The English original is going out to that group.')
-      : 'The desk API refused that. Owner or editor seats only.');
+      : 'The desk API refused that. Super admin or editor seats only.');
     if (ok) reload();
   };
 

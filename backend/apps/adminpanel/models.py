@@ -24,8 +24,8 @@ class StaffAccount(models.Model):
     """
 
     class Role(models.TextChoices):
-        OWNER = 'owner', 'Owner'
-        SUPERADMIN = 'superadmin', 'Administrator (Super Admin)'
+        OWNER = 'owner', 'Super admin'
+        SUPERADMIN = 'superadmin', 'Administrator'
         EDITOR = 'editor', 'Editor'
         REPORTER = 'reporter', 'Reporter / author'
         CONTRIBUTOR = 'contributor', 'Contributor'

@@ -117,6 +117,7 @@ export function PitchForm() {
             <option>Economics</option>
             <option>International affairs</option>
             <option>Society</option>
+            <option>Sports</option>
           </select>
         </div>
       </div>

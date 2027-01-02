@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { AdDemoCta } from '@/components/pageforms';
+import { Crew } from '@/components/taxonomy';
 
 export const metadata: Metadata = {
   title: 'About us. NNA Media Nepal',
@@ -20,11 +21,13 @@ export default function AboutPage() {
         <section className="prose-lite" id="mission">
           <h2>What we publish</h2>
           <p>Two kinds of thing. Articles, which are editorials, signed opinion columns, commentary and guest contributions; and news items, which the desk reports and which carry no opinion in the text. The label above every headline tells you which one you are reading, and the label is not a decoration: an editorial speaks for the publication, a signed column speaks for its writer, and a guest contribution speaks for neither of us.</p>
-          <p>The paper reads in seven editions: English, Nepali, Hindi, Chinese, Spanish, Russian and French. Pick one at the top of any page and the whole site follows it, including the dates and the numbers. A piece runs in the edition it was filed in, and until the desk files it in yours you read that original rather than a machine&apos;s guess at it. Nothing is published in an edition nobody at the desk can read.</p>
+          <p>The paper reads in seven editions: English, Nepali, Hindi, Chinese, Spanish, Russian and French. Pick one at the top of any page and the whole site follows it, including the dates and the numbers. A piece keeps the language it was filed in as its original. Where a saved translation into your edition has been reviewed, approved or published by the desk, you read that translation; translations are prepared with machine assistance and checked by the desk, and where a translation differs from the filed text, the original governs. Where no approved edition exists yet in your language, the page says so and offers the original only when you choose it.</p>
 
           <h2>How the desk is arranged</h2>
           <p id="staff">One super admin holds the publication, the settings and the staff seats. An opinion editor runs the articles and chooses what is featured on the Opinion page. News editors run the daily news line, and there are several of them on purpose, so that a single absence cannot stop the publication. Editors may schedule a piece in advance; the schedule is kept in Nepal time and the site says so out loud.</p>
           <p>Every published piece keeps its history. An editor who changes a headline can put the earlier one back, and the earlier text is never thrown away. Nothing on this site is deleted to solve a problem.</p>
+
+          <Crew />
 
           <h2 id="independence">Editorial independence</h2>
           <p>The desk decides what runs. Owners, advertisers and sponsors do not see a piece before it is published and cannot pull it down afterwards. Where a subject involves the publication&apos;s own funding, we say so inside the piece.</p>
@@ -32,13 +35,13 @@ export default function AboutPage() {
           <p>If we get a fact wrong, we correct it at the foot of the piece, name what was wrong, and keep the date of the first publication visible. We do not quietly rewrite history.</p>
 
           <h2 id="disclaimer">Legal disclaimer</h2>
-          <p>Articles are the personal views of their writers and do not necessarily reflect the position of NNA Media Nepal or of NepTech Solutions. Nothing published here is legal, medical, investment or tax advice.</p>
-          <p>Photographs are either taken for the publication, supplied with written permission by the person or office named in the caption, or used under a licence that permits it. A credit is printed on the page. If a rightsholder believes an image or a text has been used wrongly, the contact page carries the address and a removal is made without waiting for a legal notice.</p>
+          <p>Articles are the personal views of their writers and do not necessarily reflect the position of NNA Media Nepal. Nothing published here is legal, medical, investment or tax advice.</p>
+          <p>Photographs are either taken for the publication, supplied with written permission by the person or office named in the caption, or used under a licence that permits it. The written permission or licence for every image is held on file with the desk before the picture goes up, and a credit is printed on the page. If a rightsholder believes an image or a text has been used wrongly, the contact page carries the address and a removal is made without waiting for a legal notice.</p>
           <p>Every piece keeps one URL across all seven language editions. Menus, buttons and labels follow the edition picker, and a saved translation is shown only once the desk has reviewed, approved or published it in the content management system. If a translation is still awaiting review, has been flagged after a change to the original, or has not been approved or published, the page says so plainly and offers the original only when you choose to read it. Advertiser copy is never auto-translated. Where a translation differs from the filed text, the original governs.</p>
           <p>External links are pointed at for context. We do not control them and we do not answer for what they say. Advertisements on this site are marked as such; a reader who clicks one is dealing with the advertiser, not with the publication.</p>
           <p>This site keeps no reader account, asks no reader to log in, and does not comment on what readers say about each other, because there are no comments. What it stores in a browser is small and limited to four things: the list of pieces you saved for yourself, the language edition you read in, the light or dark theme you picked, and the subjects you ticked for the free email letter. Nothing else is kept in your browser, and your saved list never leaves it.</p>
 
-          <p className="hint" style={{ marginTop: 22 }}>Published by <strong>NepTech Solutions</strong>, Kathmandu, Nepal. Contact, corrections and complaints: <a href="/contact">the contact page</a>.</p>
+          <p className="hint" style={{ marginTop: 22 }}>Published by <strong>NNA Media Nepal</strong>, Kathmandu, Nepal. Contact, corrections and complaints: <a href="/contact">the contact page</a>.</p>
         </section>
 
         <aside className="aside">

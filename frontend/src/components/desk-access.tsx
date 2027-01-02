@@ -18,8 +18,8 @@ type State = 'default' | 'allow' | 'deny';
 const CYCLE: Record<State, State> = { default: 'allow', allow: 'deny', deny: 'default' };
 
 export const ROLE_LABEL: Record<string, string> = {
-  owner: 'Owner',
-  superadmin: 'Administrator (Super Admin)',
+  owner: 'Super admin',
+  superadmin: 'Administrator',
   editor: 'Editor',
   reporter: 'Reporter / author',
   contributor: 'Contributor',
@@ -30,16 +30,16 @@ export const ROLE_LABEL: Record<string, string> = {
 
 export const ROLE_NOTES: Record<string, string> = {
   owner: 'Above every other role. Publishes and features on Opinion and News, and holds every power over staff accounts: view, edit details and roles, reduce permissions, suspend at once, delete permanently, override an Administrator, revoke an Administrator\'s access, and restore access.',
-  superadmin: 'Runs website maintenance and technical support, creates staff accounts, manages publishing permissions and content workflows, and handles website operations. Never publishes or features: articles belong to Opinion Editors and news to News Editors (and the Owner).',
+  superadmin: 'Creates and manages staff seats below Administrator (Opinion editor, News editor, Reporter) and checks site numbers and the activity log. Never publishes or features: articles belong to Opinion Editors and news to News Editors (and the Super admin).',
   opinion: 'Publishes and features opinion articles, manages labels, subjects, Opinion top placement and alerts. Cannot publish news.',
   news: 'Publishes and schedules news items, tags and sub-sections. Cannot publish or feature opinion articles.',
-  reporter: 'Files news drafts under their own byline only. An editor or the Owner approves and publishes.',
+  reporter: 'Files news drafts under their own byline only. An editor or the Super admin approves and publishes.',
   contributor: 'Drafts only; cannot publish or feature. Not offered for new seats.',
   editor: 'Works both content lines and approves what reporters file (earlier seat type, kept for existing holders).',
   admanager: 'Opens the ad slots and nothing else (earlier seat type, kept for existing holders).',
 };
 
-const GUIDE_ROLES = ['owner', 'superadmin', 'opinion', 'news', 'reporter', 'contributor'];
+const GUIDE_ROLES = ['owner', 'superadmin', 'opinion', 'news', 'reporter'];
 const OWNER_ROLES: Role[] = ['owner', 'superadmin', 'opinion', 'news', 'reporter'];
 const SUPERADMIN_ROLES: Role[] = ['opinion', 'news', 'reporter'];
 
@@ -269,7 +269,7 @@ export function AccessPane({ seated }: { seated: boolean }) {
         <div className="block daccess">
           <p className="hint">
             News Editor seats active: {seats.filter((r) => r.role === 'news' && r.is_enabled).length} (3 to 5 recommended to start; create as many as needed).
-            Reporters file drafts only. Contributor is not offered for new seats.
+            Reporters file drafts only; an editor approves and publishes.
           </p>
           <table className="table table--stack" id="rosterTable">
             <thead>
@@ -320,7 +320,7 @@ export function AccessPane({ seated }: { seated: boolean }) {
                         <button type="button" className="btn btn--ghost btn--sm" title="Opens the seat screen for this person." onClick={() => setPicked(row.username)}>
                           Open
                         </button>
-                        <button type="button" className="btn btn--ghost btn--sm" title="Opens this seat so its screens can be changed. Only an Owner seat, or an Administrator seat on staff below it, can use it, and not on their own seat."
+                        <button type="button" className="btn btn--ghost btn--sm" title="Opens this seat so its screens can be changed. Only a Super admin seat, or an Administrator seat on staff below it, can use it, and not on their own seat."
                           disabled={!editable}
                           onClick={() => setPicked(row.username)}
                         >
@@ -334,7 +334,7 @@ export function AccessPane({ seated }: { seated: boolean }) {
             </tbody>
           </table>
           <p className="hint" style={{ marginTop: 6 }}>
-            {seats.length} seats on this publication. Owner moves any seat; Administrator (Super Admin) creates and moves staff below it.
+            {seats.length} seats on this publication. Super admin moves any seat; Administrator creates and moves staff below it.
           </p>
         </div>
       )}
@@ -517,7 +517,7 @@ function GrantForm({
         </div>
       )}
       {role === 'owner' ? (
-        <p className="note">An Owner opens every screen on the desk, so there is nothing to tick.</p>
+        <p className="note">A Super admin opens every screen on the desk, so there is nothing to tick.</p>
       ) : (
         <div className="daccess-screens">
           <div className="daccess-screens-head">
@@ -546,7 +546,7 @@ function GrantForm({
             : `Make @${username.trim()} a ${ROLE_LABEL[role]}?`}
           detail={mode === 'new'
             ? `This creates the account itself, not just a seat on it: the username becomes theirs, and ${email.trim() || 'the address above'} gets a letter with the temporary password, the desk link and the ${openCount} screen(s) this seat opens. Nobody, including you, can read that password back afterwards, so the letter is the copy that lasts.`
-            : 'This turns a reader account into staff. They can sign in to this desk as soon as they set up an authenticator, and everything they do is written under their name. An Owner seat can lock you out of this screen.'}
+            : 'This turns a reader account into staff. They can sign in to this desk as soon as they set up an authenticator, and everything they do is written under their name. A Super admin seat can lock you out of this screen.'}
           className="btn"
           title={mode === 'new'
             ? 'Creates the account and the seat together, and posts the temporary password to the email above.'
@@ -737,7 +737,7 @@ function SeatDesk({
           <p className="hint">
             {ROLE_LABEL[seat.role] || seat.role} seat · {seat.permissions.length} screens · last in{' '}
             {ago(seat.last_admin_login_at)}
-            {seat.granted_by ? ` · granted by ${seat.granted_by}` : ''}
+            {seat.role !== 'owner' && seat.granted_by ? ` · granted by ${seat.granted_by_name || seat.granted_by}` : ''}
           </p>
         </div>
         <div className="lib-acts">
@@ -761,8 +761,8 @@ function SeatDesk({
           {!mine && !editable && (
             <p className="note">
               {isManagerRole(callerRole)
-                ? 'Only the Owner moves an Owner or Administrator seat. This view reads, it does not sign.'
-                : 'Only an Owner or Administrator (Super Admin) seat moves another seat. This view reads, it does not sign.'}
+                ? 'Only the Super admin moves a Super admin or Administrator seat. This view reads, it does not sign.'
+                : 'Only a Super admin or Administrator seat moves another seat. This view reads, it does not sign.'}
             </p>
           )}
 
@@ -847,7 +847,7 @@ function SeatDesk({
         <div className="dseat-keys">
           <h3>Screens</h3>
           {seat.role === 'owner' ? (
-            <p className="note">An Owner holds all {seat.permissions.length} screens on the desk.</p>
+            <p className="note">A Super admin holds all {seat.permissions.length} screens on the desk.</p>
           ) : !editable ? (
             <div className="dkey-list">
               {seat.permissions.map((key) => (
@@ -1100,7 +1100,7 @@ function SeatErase({
     <div className="dseat-erase">
       <h3>Delete this seat for good</h3>
       <p className="hint">
-        Owner only. Revoking keeps the person and their history; this destroys the account behind the
+        Super admin only. Revoking keeps the person and their history; this destroys the account behind the
         seat too, and nothing of it comes back.
       </p>
       <div className="field">
@@ -1122,7 +1122,7 @@ function SeatErase({
         question={`Delete @${username}'s account for good?`}
         detail="The account behind the seat goes too: the pieces, the letters and the messages leave with the login, and nothing of it comes back."
         className="btn daccess-danger"
-        title="Owner only. Deletes the account behind this seat for good, with the reason and the username typed above."
+        title="Super admin only. Deletes the account behind this seat for good, with the reason and the username typed above."
         disabled={busy || !ready}
         onConfirm={() => onMutate(`admin/staff/${username}/delete/`,
           { reason: reason.trim(), confirm: typed.trim() },

@@ -1,5 +1,6 @@
 import { River } from "@/components/River";
 import { AdSlot1, OpinionsAside } from "@/components/aside";
+import { HOME_TAGS } from "@/lib/i18n";
 
 export const metadata = {
   title: "Opinions. NNA Media Nepal",
@@ -7,9 +8,10 @@ export const metadata = {
     "Editorials, opinion pieces, commentary and guest contributions on politics, economics, international relations, society and sports.",
 };
 
-/* 2.3: the Opinion sub-labels, followed by any extra sub-sections the Opinion Editor opens. */
+/* 2.3: the Opinion sub-labels, followed by any extra sub-sections the Opinion Editor opens.
+   1.5: two main buttons ride above them (Opinion, News), and the desk's own Editorial
+   sub-section joins the sub-row from the river, like Politics or Economics. */
 const SUBJECT_TAGS: [string, string, string?][] = [
-  ['opinion', 'Opinion', 'विचार'],
   ['cat:Politics', 'Opinion politics', 'विचार राजनीति'],
   ['cat:Economics', 'Opinion economics', 'विचार अर्थतन्त्र'],
   ['cat:International', 'Opinion international relations', 'विचार अन्तर्राष्ट्रिय सम्बन्ध'],
@@ -28,12 +30,12 @@ export default function OpinionsPage() {
       <div className="layout layout--2">
         <section>
           <River
-            tags={SUBJECT_TAGS}
+            tags={[...HOME_TAGS, ...SUBJECT_TAGS]}
             showSubs={true}
             subPool="opinion"
             pool="opinion"
             underLeadAd={<AdSlot1 />}
-            endNote="That is every opinion we have run this month. The archive holds the rest."
+            endNote="That is every opinion we have run. The archive holds the rest."
             moreLabel="Load older"
           />
         </section>

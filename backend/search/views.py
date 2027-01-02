@@ -53,7 +53,7 @@ def search(request):
         qs = qs.filter(section__iexact=section)
     if kind in KIND_MAP:
         qs = qs.filter(kind=KIND_MAP[kind])
-    qs = qs.defer('body').order_by('-published_at', '-pk')
+    qs = qs.defer('body').prefetch_related('auto_texts').order_by('-published_at', '-pk')
     total = qs.count()
     start = (page - 1) * size
     items = list(qs[start:start + size])

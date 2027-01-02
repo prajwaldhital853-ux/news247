@@ -34,6 +34,55 @@ function Waiting() {
   );
 }
 
+/* The About page's roster (Wyne's note: About needs space for the news crew). It reads the
+   same register the bylines and the /author pages read, so a name appears here the moment the
+   desk turns the profile on and leaves it the moment the desk takes it off. */
+const CREW_ROLES: [string, string][] = [
+  ['editor', 'Editor'],
+  ['staff', 'Staff reporter'],
+  ['columnist', 'Columnist'],
+  ['contributor', 'Guest contributor'],
+];
+
+export function Crew() {
+  const { ui } = useEdition();
+  const cfg = useHome();
+  if (!cfg) return <div className="skeleton" aria-hidden="true"><i /><i /><i /></div>;
+  const rows = cfg.columnists;
+  if (!rows.length) return null;
+  return (
+    <div className="crew" id="crew">
+      <h2>{ui('Newsroom crew')}</h2>
+      {CREW_ROLES.map(([role, label]) => {
+        const people = rows.filter((c) => c.role === role);
+        if (!people.length) return null;
+        return (
+          <div className="crew-group" key={role}>
+            <h3>{ui(label)}</h3>
+            <ul className="crew-list">
+              {people.map((p) => (
+                <li key={p.slug}>
+                  {p.photo ? (
+                    <span className="author-disc"><img src={imgSrc(p.photo) || ''} alt="" /></span>
+                  ) : (
+                    <span className="author-disc">
+                      <span>{p.name.split(/\s+/).map((w) => w[0] || '').slice(0, 2).join('').toUpperCase()}</span>
+                    </span>
+                  )}
+                  <span className="crew-who">
+                    <a className="author-name" href={`/author/${p.slug}`}>{p.name}</a>
+                    {p.beats.length > 0 && <span className="crew-beats">{p.beats.map((b) => ui(b)).join(', ')}</span>}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function TopicView({ slug }: { slug: string }) {
   const { ui } = useEdition();
   const cfg = useHome();

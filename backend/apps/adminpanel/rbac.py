@@ -28,8 +28,8 @@ OPINION = StaffAccount.Role.OPINION
 NEWS = StaffAccount.Role.NEWS
 
 ROLE_LABELS = {
-    OWNER: 'Owner',
-    SUPERADMIN: 'Administrator (Super Admin)',
+    OWNER: 'Super admin',
+    SUPERADMIN: 'Administrator',
     EDITOR: 'Editor',
     REPORTER: 'Reporter / author',
     CONTRIBUTOR: 'Contributor',
